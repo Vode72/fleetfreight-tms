@@ -41,6 +41,9 @@ def _carrier(engine: Engine, name: str = "Demo Carrier Oy", **kw: Any) -> uuid.U
     values = {"name": name, "type": "subcontractor", "country": "FI", **kw}
     if values["type"] != "own":
         values.setdefault("agreement", "contract")
+    # agreement=None: leave the column out (NULL, or a schema before D98 in migration tests).
+    if values.get("agreement", "") is None:
+        del values["agreement"]
     return _insert(engine, "carriers", **values)
 
 
