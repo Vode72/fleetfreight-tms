@@ -107,7 +107,8 @@ def test_subcontractor_needs_name_and_country(test_engine: Engine) -> None:
             _insert(
                 test_engine,
                 "carriers",
-                **{"type": "subcontractor", "name": "Demo X", "country": "DE"} | values,
+                **{"type": "subcontractor", "name": "Demo X", "country": "DE", "agreement": "spot"}
+                | values,
             )
 
 

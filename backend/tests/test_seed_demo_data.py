@@ -48,6 +48,7 @@ def test_seed_is_idempotent(test_engine: Engine) -> None:
         "customers",
         "locations",
         "carriers",
+        "carrier_rates",
         "drivers",
         "driver_qualifications",
         "trucks",
@@ -99,6 +100,10 @@ def test_seed_content(test_engine: Engine) -> None:
     assert q("SELECT count(*) FROM customers WHERE pallet_exchange_agreed") == 1
     assert 3 <= q("SELECT count(*) FROM carriers") <= 4
     assert q("SELECT count(*) FROM carriers WHERE type = 'own'") == 1
+    # D98: own / contract / spot marker; only the domestic contract carrier has a rate.
+    assert q("SELECT count(*) FROM carriers WHERE type = 'own' AND agreement IS NULL") == 1
+    assert q("SELECT count(*) FROM carriers WHERE agreement = 'contract'") == 1
+    assert q("SELECT count(*) FROM carriers WHERE agreement = 'spot'") == 1
     assert 6 <= q("SELECT count(*) FROM drivers") <= 8
     # D31-D33: five terminals, all with docks; cold storage and plugs in Central, Tampere, Oulu.
     assert q("SELECT count(*) FROM locations WHERE type = 'terminal'") == 5
@@ -1630,3 +1635,45 @@ def test_linehauls_arrive_and_close_within_opening_hours() -> None:
             arrival_weekday = (weekday - 1 + lh.arrival_day) % 7 + 1
             assert is_open(lh.destination, arrival_weekday, lh.arrives), (lh, weekday)
             assert is_open(lh.origin, weekday, lh.cutoff), (lh, weekday)
+
+
+def test_seed_carrier_rate_and_both_price_cases(test_engine: Engine) -> None:
+    """Demo subcontractor: 1,20 EUR/km and 150 EUR per Job (D98); both rules decide a case."""
+    from domain.carrier_rates import (
+        CarrierMarker,
+        CarrierRate,
+        PriceRule,
+        PriceWarning,
+        domestic_price,
+        rate_on,
+    )
+
+    _run(test_engine)
+    with test_engine.connect() as conn:
+        rows = conn.execute(
+            text(
+                "SELECT c.name, r.valid_from, r.valid_until, r.km_price_e4,"
+                " r.minimum_charge_cents, r.currency FROM carrier_rates r"
+                " JOIN carriers c ON c.id = r.carrier_id"
+            )
+        ).all()
+    assert [(r.name, r.km_price_e4, r.minimum_charge_cents, r.currency) for r in rows] == [
+        ("Demo Kuljetus Oy", 12000, 15000, "EUR")
+    ]
+    rates = [CarrierRate(*tuple(r)[1:]) for r in rows]
+    rate = rate_on(rates, TODAY)
+    contract = CarrierMarker.CONTRACT
+    short = domestic_price(contract, 30, 10, rate)
+    assert (short.km_amount, short.rule, short.amount) == (
+        Decimal("48.00"),
+        PriceRule.MINIMUM,
+        Decimal("150.00"),
+    )
+    long = domestic_price(contract, 100, 30, rate)
+    assert (long.rule, long.amount) == (PriceRule.KM, Decimal("156.00"))
+    assert domestic_price(contract, 125, 0, rate).rule is PriceRule.KM  # the km rule from 125 km on
+    assert [e[4] for e in seed.DEMO_PRICE_EXAMPLES] == [PriceRule.MINIMUM, PriceRule.KM]
+    # The spot carrier has no rate: its price is agreed per Job (a warning until agreed).
+    assert domestic_price(CarrierMarker.SPOT, 30, 10).warnings == (
+        PriceWarning.AGREED_PRICE_MISSING,
+    )

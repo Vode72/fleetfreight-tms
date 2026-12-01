@@ -166,7 +166,7 @@ def _old_fd(engine: Engine) -> dict[str, object]:
     from tests.test_fleet_db import _equipment, _trailer
     from tests.test_registers_db import _carrier, _insert
 
-    carrier = _carrier(engine, "Demo Reefer Migration Oy")
+    carrier = _carrier(engine, "Demo Reefer Migration Oy", agreement=None)
     unit = _trailer(engine, carrier, body_type="reefer", model_code="FD", partition=True)
     front = _insert(
         engine,
@@ -332,7 +332,7 @@ def test_evaporator_migration_follows_the_model_code(test_engine: Engine) -> Non
 
     cfg = _at_fleet_tables(test_engine)
     try:
-        carrier = _carrier(test_engine, "Demo Reefer Codes Oy")
+        carrier = _carrier(test_engine, "Demo Reefer Codes Oy", agreement=None)
         fb = _trailer(test_engine, carrier, body_type="reefer", model_code="FB")
         fd = _trailer(test_engine, carrier, body_type="reefer", model_code="FD", partition=True)
         fb_rear = _insert(
@@ -385,7 +385,7 @@ def test_evaporator_migration_stops_on_an_fs_with_two_machines(test_engine: Engi
 
     cfg = _at_fleet_tables(test_engine)
     try:
-        carrier = _carrier(test_engine, "Demo Reefer Side Oy")
+        carrier = _carrier(test_engine, "Demo Reefer Side Oy", agreement=None)
         fs = _trailer(test_engine, carrier, body_type="reefer", model_code="FS", side_doors=True)
         for position in ("front", "rear"):
             _insert(

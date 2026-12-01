@@ -146,7 +146,8 @@ REGISTER_TABLES = (
     " line_departure_calls, line_departures, line_schedule_calls, line_schedules,"
     " line_route_stops, line_routes, vessel_adr_classes, vessels, line_operators,"
     " equipment_qualifications, compartments, reefer_evaporators, reefer_units, load_units,"
-    " dollies, trucks, driver_qualifications, drivers, carriers, locations, customers"
+    " dollies, trucks, driver_qualifications, drivers, carrier_rates, carriers, locations,"
+    " customers"
 )
 
 
