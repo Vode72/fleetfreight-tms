@@ -112,6 +112,7 @@ from db.models import (
 from db.session import get_engine
 from domain.carrier_rates import (
     CarrierAgreement,
+    CarrierMarker,
     PriceRule,
     domestic_price,
     rate_on,
@@ -1407,13 +1408,13 @@ CARRIERS: tuple[tuple[str, CarrierType, str, str, int, int, CarrierAgreement | N
 # Domestic rate periods (D98): carrier, valid from, valid until (None = open-ended), km price
 # `*_e4` per km, minimum charge per Job `*_cents`. Invented demo prices. The domestic subcontractor
 # charges 1,20 EUR/km with a minimum of 150 EUR per Job, so the minimum decides below 125 km and
-# the km price from 125 km on. The spot carrier Demo Trans GmbH has no rate: its Jobs show the
-# warning "rate missing" (never a block).
+# the km price from 125 km on. Rates are always in euros. The spot carrier Demo Trans GmbH has no
+# rate: its price is agreed per Job before the Job is opened.
 CARRIER_RATES: tuple[tuple[str, date, date | None, int, int], ...] = (
     ("Demo Kuljetus Oy", date(2026, 1, 1), None, 12000, 15000),
 )
 
-# Both pricing cases on the demo rate (checked when seeding; no Jobs exist before 2C-2):
+# Both pricing cases of the contract carrier (checked when seeding; no Jobs exist before 2C-2):
 # Job, carrier, loaded km, empty km, deciding rule, amount in cents.
 DEMO_PRICE_EXAMPLES: tuple[tuple[str, str, int, int, PriceRule, int], ...] = (
     # 40 km x 1,20 = 48 EUR < 150 EUR: the minimum decides.
@@ -3160,7 +3161,8 @@ def _seed_carrier_rates(
             for r in rows
         ]
         start = min(r[1] for r in CARRIER_RATES if r[0] == carrier_name)
-        price = domestic_price(loaded, empty, rate_on(specs, start))
+        # A contract Job is priced with the rate valid on its opening day (D98), here the start.
+        price = domestic_price(CarrierMarker.CONTRACT, loaded, empty, rate_on(specs, start))
         if (
             price.rule is not rule
             or price.amount is None

@@ -87,7 +87,7 @@ Toteutusjärjestys: 1. tietomalli (laajennetaan olemassa olevia tauluja, ei rinn
 
 | # | Kokonaisuus | Nyt (tämä PR) | 2C-2 |
 |---|---|---|---|
-| 1 | Vetäjän valinta ja kotimaan veloitus (B, D98) | `carriers.agreement` (sopimus / spot, oma = tyhjä) ja `carrier_rates` jaksoina (km-hinta `*_e4`, minimi `*_cents`), revisio fe88a53ffce9; `domain/carrier_rates.py` (merkki, `rate_on`, `domestic_price` per Job, `price_jobs`) ja `domain/money.py`; demo: Demo Kuljetus Oy sopimus 1,20 €/km ja 150 € / Job, Demo Trans GmbH spot ilman hinnastoa | Jobin kotimaan km (kuormattu + tyhjä) legeistä, hinta kuljetustilaukseen ja ratkaissut sääntö näkyviin |
+| 1 | Vetäjän valinta ja kotimaan veloitus (B, D98) | `carriers.agreement` (sopimus / spot, oma = tyhjä) ja `carrier_rates` jaksoina (km-hinta `*_e4`, minimi `*_cents`, vain EUR), revisiot fe88a53ffce9 ja 10744b89c6a5; `domain/carrier_rates.py` (merkki, `rate_on`, `domestic_price` per Job merkin mukaan: oma / sopimus / spot, `price_jobs`, `opening_blockers`) ja `domain/money.py`; demo: Demo Kuljetus Oy sopimus 1,20 €/km ja 150 € / Job, Demo Trans GmbH spot ilman hinnastoa | Jobin kotimaan km (kuormattu + tyhjä) legeistä; Jobille spotin sovittu hinta (esto avattaessa, jos puuttuu) ja sopimuksen avauspäivän hinnasto lukittuna; hinta kuljetustilaukseen ja ratkaissut sääntö näkyviin |
 | 2 | Korjaustila ja versiointi (A, D97) | kirjataan D97:ään | korjaustilan sarakkeet ja tripin versio `trips`-tauluun, "Aloita / Päätä korjaus", muutosilmoituksen kysyminen |
 | 3 | Solmukentät (C, D99) | kirjataan D99:ään | `nodes`-taulun kentät: pysäköintipaikka, noudettavissa alkaen, lämpökone päälle, asetuslämpö ja lastauksen maksimilämpö (`Numeric(4,1)`), purun aikaikkuna ja aikatyyppi (D80), ennakkoilmoitus (kanava, numero, milloin), paluupaikka |
 | 4 | Kuljettajaviesti, kuljetustilaus ja lähetysloki (C, D99) | kirjataan D99:ään | `instruction_dispatches` (kuka, milloin, tripin versio, dokumentti, kanava, kuittaus), pohjat FI/EN, validoinnin estot ja varoitukset |
@@ -112,7 +112,7 @@ Toteutusjärjestys: 1. tietomalli (laajennetaan olemassa olevia tauluja, ei rinn
   - **Korjaustila (D97):** tripin versio ja korjaustilan sarakkeet; vahvistettu tai lähetetty trippi lukittu, "Aloita korjaus" → "Päätä korjaus" nostaa versiota ja kysyy muutosilmoituksesta
   - **Solmukentät (D99):** pysäköintipaikka, noudettavissa alkaen, lämpökone päälle, asetuslämpö ja lastauksen maksimilämpö `Numeric(4,1)`, purun aikaikkuna ja aikatyyppi (D80), ennakkoilmoitus, paluupaikka
   - **Lähetysloki (D99):** `instruction_dispatches`
-  - **Kotimaan veloitus (D98):** Jobin kotimaan km legeistä → `domain.carrier_rates.price_jobs`; puuttuva hinnasto varoituksena
+  - **Kotimaan veloitus (D98):** Jobin kotimaan km legeistä → `domain.carrier_rates.price_jobs`; `jobs`-tauluun spotin sovittu hinta `*_cents` ja sopimuksen lukittu km-hinta ja minimi (avauspäivän jakso); avaaminen estetään `opening_blockers`-tuloksella; puuttuva hinnasto varoituksena
 - **Valmis kun:** D65:n skenaario (Jyväskylä–Vantaa–Lübeck) voidaan kirjata kantaan riveinä, ja liput täsmäävät alirivien kanssa
 
 ### Tilakoneet (R3, D50, D53) · tulossa

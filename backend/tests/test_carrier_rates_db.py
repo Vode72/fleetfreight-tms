@@ -51,6 +51,7 @@ def test_rate_defaults_and_open_end(test_engine: Engine) -> None:
         {"km_price_e4": -1},
         {"minimum_charge_cents": -1},
         {"currency": "eur"},
+        {"currency": "SEK"},  # D98: always euros (revision 10744b89c6a5)
     ],
 )
 def test_rate_checks(test_engine: Engine, values: dict[str, Any]) -> None:
@@ -82,7 +83,7 @@ def test_upgrade_gives_existing_subcontractors_a_contract(test_engine: Engine) -
     from tests.test_registers_archiving_db import _config
 
     cfg = _config(test_engine)
-    command.downgrade(cfg, "6b0acbaf3f8c")
+    command.downgrade(cfg, "6b0acbaf3f8c")  # before D98
     try:
         with test_engine.begin() as conn:
             conn.execute(

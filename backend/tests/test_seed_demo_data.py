@@ -1639,7 +1639,14 @@ def test_linehauls_arrive_and_close_within_opening_hours() -> None:
 
 def test_seed_carrier_rate_and_both_price_cases(test_engine: Engine) -> None:
     """Demo subcontractor: 1,20 EUR/km and 150 EUR per Job (D98); both rules decide a case."""
-    from domain.carrier_rates import CarrierRate, PriceRule, PriceWarning, domestic_price, rate_on
+    from domain.carrier_rates import (
+        CarrierMarker,
+        CarrierRate,
+        PriceRule,
+        PriceWarning,
+        domestic_price,
+        rate_on,
+    )
 
     _run(test_engine)
     with test_engine.connect() as conn:
@@ -1655,15 +1662,18 @@ def test_seed_carrier_rate_and_both_price_cases(test_engine: Engine) -> None:
     ]
     rates = [CarrierRate(*tuple(r)[1:]) for r in rows]
     rate = rate_on(rates, TODAY)
-    short = domestic_price(30, 10, rate)
+    contract = CarrierMarker.CONTRACT
+    short = domestic_price(contract, 30, 10, rate)
     assert (short.km_amount, short.rule, short.amount) == (
         Decimal("48.00"),
         PriceRule.MINIMUM,
         Decimal("150.00"),
     )
-    long = domestic_price(100, 30, rate)
+    long = domestic_price(contract, 100, 30, rate)
     assert (long.rule, long.amount) == (PriceRule.KM, Decimal("156.00"))
-    assert domestic_price(125, 0, rate).rule is PriceRule.KM  # the km rule from 125 km on
+    assert domestic_price(contract, 125, 0, rate).rule is PriceRule.KM  # the km rule from 125 km on
     assert [e[4] for e in seed.DEMO_PRICE_EXAMPLES] == [PriceRule.MINIMUM, PriceRule.KM]
-    # The spot carrier has no rate: a warning, not an error.
-    assert domestic_price(30, 10, rate_on([], TODAY)).warnings == (PriceWarning.RATE_MISSING,)
+    # The spot carrier has no rate: its price is agreed per Job (a warning until agreed).
+    assert domestic_price(CarrierMarker.SPOT, 30, 10).warnings == (
+        PriceWarning.AGREED_PRICE_MISSING,
+    )

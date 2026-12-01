@@ -737,7 +737,7 @@ class CarrierRate(Base):
         CheckConstraint(
             "km_price_e4 >= 0 AND minimum_charge_cents >= 0", name="ck_carrier_rates_amounts"
         ),
-        CheckConstraint("currency ~ '^[A-Z]{3}$'", name="ck_carrier_rates_currency"),
+        CheckConstraint("currency = 'EUR'", name="ck_carrier_rates_currency"),
         ExcludeConstraint(
             ("carrier_id", "="),
             (text("daterange(valid_from, valid_until, '[]')"), "&&"),
