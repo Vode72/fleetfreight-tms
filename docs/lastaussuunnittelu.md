@@ -61,7 +61,7 @@ kirjoiteta muistista.
 
 | Tulos | Milloin |
 |---|---|
-| BLOCKED | kollit päällekkäin tai kuormatilan ulkopuolella; lattiapinta, korkeus tai paino ylittyy; painopiste kuormanjakokäyrän yläpuolella millä tahansa legillä; lattian tai kelakourun pistekuorma ylittyy; kielletty yhteenlastaus (ADR, elintarvike ja kemikaali, D56) |
+| BLOCKED | kollit päällekkäin tai kuormatilan ulkopuolella; lattiapinta, korkeus tai paino ylittyy; kuorman paino ylittää kuormanjakokaavion sallitun painon painopisteen kohdalla millä tahansa legillä; lattian tai kelakourun pistekuorma ylittyy; kielletty yhteenlastaus (ADR, elintarvike ja kemikaali, D56) |
 | RISK | lähellä rajaa (oletus 85 %, asetus); LIFO-järjestys väärin; pinoamissääntöä rikotaan; sivuttainen epätasapaino; tukematon väli tai varmistamaton takapinta; käsittelymerkintää ei noudateta |
 | OPEN | kollin mitat puuttuvat, tai kuormatilan kuormanjakokaavio, akseliston paikka, lattian tai kelakourun rajat puuttuvat (ei arvausta) |
 
@@ -88,7 +88,8 @@ Rajat kirjataan lähteistä kuten maiden painorajat (D89, D90).
 - **Jatkuva tarkistus:** painojakauma ja säännöt päivittyvät jokaisen siirron jälkeen. Siirto, joka tekisi
   kuormasta vaarallisen (BLOCKED), estetään ja kolli palaa paikalleen.
 - **Kumoa ja versiot:** muutokset voi kumota. Suunnitelma lukitaan, kun lastaus alkaa; muutokset sen jälkeen
-  tehdään uutena versiona (sääntö 9). Hyväksytty suunnitelma ei muutu automaattisesti.
+  tehdään korjaustilassa kuten tripillä (D97: "Aloita korjaus" → muokkaus → "Päätä korjaus", joka nostaa
+  versiota) eikä toteutuneita kuittauksia poisteta (sääntö 9). Hyväksytty suunnitelma ei muutu automaattisesti.
 - **Lastaussuunta:** verhokapelliperävaunun voi lastata sivulta, jolloin LIFO-sääntö koskee vain
   takaovelta purettavia kolleja.
 
@@ -123,8 +124,9 @@ Käyttöliittymä etenee samassa järjestyksessä vaiheen 4 jälkeen: 2D-näkym�
 (three.js, ladataan vasta näkymää avattaessa), lastaajan kuittaukset ja PDF-lastausohje. Plan Check -säännöt
 vaiheessa 5.
 
-**Työnjako:** selain hoitaa geometrian heti (imu, törmäykset, tiivistys), backend tarkistaa painot ja säännöt
-jokaisen pudotuksen jälkeen. Säännöt ovat vain backendissä, ja vastaus tulee alle sekunnissa.
+**Työnjako:** selain hoitaa geometrian heti käyttökokemusta varten (imu, törmäykset, tiivistys). Backendin
+`evaluate` tarkistaa jokaisen pudotuksen jälkeen kaikki säännöt, myös päällekkäisyyden ja kuormatilan rajat,
+ja sen tulos ratkaisee. Tavoite on, että vastaus tulee alle sekunnissa (ei vielä mitattu).
 
 ## 10. Luonnokset
 
