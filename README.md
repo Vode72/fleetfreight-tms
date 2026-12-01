@@ -40,4 +40,4 @@ React · TypeScript · Vite · Python · FastAPI · PostgreSQL · Alembic · pyt
 
 ## Status
 
-Phase 1 complete; phase 2 (data model) in progress: user preferences, data model v1 and parties/locations registers done; fleet registers next. See [docs/suunnitelma.md](docs/suunnitelma.md) (Finnish) for the decision register, data model and roadmap, and [backend/README.md](backend/README.md) for running the app.
+Phase 1 complete; phase 2 (data model) in progress. Done: user preferences, data model v1, parties and locations, fleet, countries and road restrictions with official sources, secure parking, border crossings, ports and wash places, ferry and rail lines with departures, routing suggestions and LTL linehauls, cargo crime risk and border waits, and carrier agreements with domestic rates. Next: customs areas and ADR rules, then orders, trips, nodes, legs and jobs. See [docs/suunnitelma.md](docs/suunnitelma.md) (Finnish) for the decision register, data model and roadmap, and [backend/README.md](backend/README.md) for running the app.

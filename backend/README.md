@@ -73,7 +73,12 @@ signed-in user's own preferences (any role) and returns the updated `/auth/me` b
   Settings are listed in `.env.example`.
 - Demo master data (fictional; not in migrations; development only; idempotent, existing rows are
   never overwritten): own company, 5 terminals, 15 ports (incl. two Lübeck quays under their port
-  area), 3 rail terminals, 3 customs offices, customers with sites, carriers, drivers and qualifications (validity days are counted from the
+  area), 3 rail terminals, 3 customs offices, secure parking areas with certificates, border crossings with
+  their status history and invented wait observations (D92, D95), trailer storage terms and wash places (D93),
+  ferry and rail lines with vessels, weekly schedules and eight weeks of departures (D94), routing
+  suggestions and LTL linehauls (D96), cargo crime reports and risk areas (D95), customers with sites,
+  carriers (own / contract / spot) with a domestic rate for the contract carrier (D98), drivers and
+  qualifications (validity days are counted from the
   first seed run, so one qualification is already expired and one is soon expiring), and the fleet:
   own carrier with 5 tractors (one with a low fifth wheel for mega trailers), 3 rigid trucks (box with
   tail lift, thermo, and a combination truck with a drawbar hitch) with fixed bodies, and a dolly;
@@ -97,7 +102,8 @@ signed-in user's own preferences (any role) and returns the updated `/auth/me` b
   Contents now: 13 countries (FI, SE, EE, LV, LT, PL, DE, NL, BE, DK, FR, ES, IT), holidays
   2026-2027 for DE, FR and PL, and driving bans for DE (Sundays and holidays, summer Saturdays),
   FR (weekends and holidays, 2026 extra Saturdays), PL (holidays, holiday eves 2026-2027, summer
-  2026) and IT (2026 calendar). Country rules, Spain's section bans and limits come next.
+  2026) and IT (2026 calendar); country rules (speed limits, weights and lengths, HCT, toll systems,
+  D87, D89) and Spain's section bans, Basque Country and Catalonia (D84).
 
 - Driver qualifications are validity periods (history is kept; overlapping periods of one driver
   and type are rejected by the database). `GDP_TRAINING_DEFAULT_VALIDITY_MONTHS` (default 12)

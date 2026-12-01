@@ -1,6 +1,6 @@
 # Vaihe 2: tietomalli
 
-Tila: **käynnissä** (2A, tietomalli v1, 2B-1, 2B-2 ja 2B-3a valmiit; 2B-3b valmis; 2B-3c osat 1 ja 2 tehty, seuraavaksi osa 3; kuljetusliikkeen merkki ja kotimaan hinnasto D98 tehty, D97–D100 Ehdotus) · Päivitetty 1.12.2026
+Tila: **käynnissä** (2A, tietomalli v1, 2B-1, 2B-2 ja 2B-3a valmiit; 2B-3b ja 2B-3e valmiit; 2B-3c osat 1 ja 2 tehty, seuraavaksi osa 3; kuljetusliikkeen merkki ja kotimaan hinnasto D98 tehty, D97–D100 Ehdotus) · Päivitetty 1.12.2026
 
 Tavoite: koko tietomalli v1 (`suunnitelma.md` luku 3) Alembic-revisioina, tilakoneet testeineen ja
 yhdistetty demodata, jonka päälle vaiheen 4 läpimenevä polku rakennetaan. Taulut luodaan luvun 3
@@ -72,7 +72,7 @@ Neljä PR:ää järjestyksessä a → b → c → d, kukin oma revisionsa, demod
 - **Myöhemmin:** junan kuormaprofiili (vaihe 5), RID junan vaarallisille aineille (D46)
 - **Valmis kun:** demon linjavuorot ja reititysehdotukset ovat kannassa, ja versioidut taulut tukevat voimassaoloa
 
-#### 2B-3e Rahtirikosriski ja rajajonot (D95)
+#### 2B-3e Rahtirikosriski ja rajajonot (D95) · valmis, PR #39 ja #42
 - **PR (2B-3e):** `cargo_crime_reports` ja `cargo_crime_counts` (luettu kuukausiraportti ja ilmoitusmäärät maittain; nimeämätön maa = ei riviä, tuntematon), `risk_areas` (maa, ISO 3166-2 -alue, valinnainen tie, taso 1–5, peruste, data tai asiantuntija-arvio, jaksot D67) ja `border_wait_observations` (rajanylitys, suunta, havaintoaika, odotus, lähdetyyppi; demo-merkintä kiinteä), revisio 7767d6908268. `domain/risks.py`: maan taso nimettyjen kuukausien mediaanina asetuksin (ikkuna 12 kk, vähintään 3 kk, alarajat demoarvoja), korkeampi taso voittaa, odotusarvio viikonpäivän ja paikallisen tunnin mediaanina ilman demoarvojen sekoittamista. Demo: TAPA EMEA:n luvut 12/2025–9/2026 (trans.info), Benelux-tiet TT Clubin raportista, Lyonin seutu ja AP-7 demoarvioina, Svinesundin keksityt jonohavainnot
 - **Valmis kun:** maan taso voidaan laskea kannan raporteista, riskialueet ja jonohavainnot ovat kannassa lähteineen tai merkittyinä demoarvoiksi ✓
 
