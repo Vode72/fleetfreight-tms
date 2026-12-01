@@ -507,7 +507,8 @@ Tarkempi suunnitelma, alavaiheet ja valmis-kriteerit: `vaihe-2.md`.
 - [x] 2B-3c-2 reititysehdotukset ja LTL-runkolinjat (D96), PR #41
 - [x] 2B-3e rahtirikosriski ja rajajonot (D95), PR #39 ja #42
 - [x] Kuljetusliikkeen merkki ja kotimaan hinnasto (D98; D97–D100 Ehdotus), PR #43
-- [ ] Rekisterinäkymät: API ja listanäkymät vetoautoille, kuormatiloille ja terminaaleille (D81 mobiili), sitten turvaparkkien karttahaku
+- [x] Rekisterinäkymät, lukuosa: API ja listanäkymät vetoautoille, kuormatiloille ja terminaaleille (D81 mobiili), haara `feat/register-views`
+- [ ] Rekisterinäkymien muokkaus omana PR:nään, sitten turvaparkkien karttahaku
 - [ ] 2C-1 orderit, 2C-2 tripit, Nodet, legit, Jobit ja lauttavaraus, 2C-3 kulut (2B-3c-3 ja 2B-3d silloin kun 2C tarvitsee)
 - [ ] Alembic-revisiot luvun 3 "Tietomalli v1" mukaisessa järjestyksessä: perusrekisterit, kuorma, keikka, resurssit ja ajoaika, kylmä, tulli ja dokumentit, kulut ja lavasaldot
 - [ ] Orderin tullitiedot, tullitapahtumat Nodeissa ja T1-tavararivit (D48)

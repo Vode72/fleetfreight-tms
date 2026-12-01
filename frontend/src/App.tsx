@@ -1,8 +1,10 @@
+import type { ReactNode } from "react";
 import { Route, Routes } from "react-router";
 
 import { AuthProvider } from "./auth/AuthProvider";
 import { RequireAuth } from "./auth/RequireAuth";
 import { RequireRole } from "./auth/RequireRole";
+import { RegistersPage } from "./features/registers/RegistersPage";
 import { AppLayout } from "./layout/AppLayout";
 import { NAV_SECTIONS } from "./layout/navigation";
 import { DashboardPage } from "./pages/DashboardPage";
@@ -11,6 +13,11 @@ import { LoginPage } from "./pages/LoginPage";
 import { NotFoundPage } from "./pages/NotFoundPage";
 import { PlaceholderPage } from "./pages/PlaceholderPage";
 import { PwaNotices } from "./pwa/PwaNotices";
+
+/** Views that are built; every other navigation item shows a placeholder for now. */
+const PAGES: Partial<Record<string, ReactNode>> = {
+  "/registers": <RegistersPage />,
+};
 
 /** Routes only. The router itself is provided by main.tsx (or by tests). `/login` is the only public route. */
 export function App() {
@@ -23,7 +30,7 @@ export function App() {
             <Route index element={<DashboardPage />} />
             {NAV_SECTIONS.flatMap((section) => section.items.map((item) => ({ item, roles: section.roles }))).map(
               ({ item, roles }) => {
-                const page = <PlaceholderPage titleKey={item.labelKey} />;
+                const page = PAGES[item.path] ?? <PlaceholderPage titleKey={item.labelKey} />;
                 return (
                   <Route
                     key={item.path}

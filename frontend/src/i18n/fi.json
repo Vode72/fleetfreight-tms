@@ -25,7 +25,8 @@
     "sections": {
       "loadPlanning": "Kuormasuunnittelu",
       "trafficPlanning": "Liikennesuunnittelu",
-      "administration": "Hallinta"
+      "administration": "Hallinta",
+      "registers": "Rekisterit"
     },
     "items": {
       "orders": "Orderit",
@@ -37,7 +38,8 @@
       "routeRisk": "Reitti ja riskit",
       "fleetPartners": "Kalusto ja kumppanit",
       "pricing": "Hinnoittelu",
-      "settings": "Asetukset"
+      "settings": "Asetukset",
+      "registers": "Rekisterit"
     }
   },
   "dashboard": {
@@ -146,5 +148,98 @@
     "later": "Myöhemmin",
     "install": "Asenna sovellus",
     "installHelp": "Asenna selaimen valikosta (esimerkiksi Firefoxissa valikon kautta lisäämällä sivusto sovelluksena, jos toiminto on käytettävissä)."
+  },
+  "registers": {
+    "title": "Rekisterit",
+    "tabsLabel": "Rekisterilistat",
+    "tabs": {
+      "trucks": "Vetoautot",
+      "loadUnits": "Kuormatilat",
+      "terminals": "Terminaalit"
+    },
+    "search": "Hae",
+    "searchHint": {
+      "trucks": "Rekisterinumero",
+      "loadUnits": "Rekisterinumero tai auto",
+      "terminals": "Nimi tai kaupunki"
+    },
+    "includeArchived": "Näytä arkistoidut",
+    "filters": {
+      "type": "Tyyppi",
+      "bodyType": "Korityyppi",
+      "country": "Maa",
+      "allTypes": "Kaikki tyypit",
+      "allBodyTypes": "Kaikki korityypit",
+      "allCountries": "Kaikki maat"
+    },
+    "loading": "Ladataan…",
+    "error": "Listaa ei voitu ladata.",
+    "retry": "Yritä uudelleen",
+    "empty": "Ei osumia.",
+    "total_one": "{{count}} rivi",
+    "total_other": "{{count}} riviä",
+    "range": "{{from}}–{{to}} / {{total}}",
+    "pagination": "Sivut",
+    "previous": "Edellinen",
+    "next": "Seuraava",
+    "archived": "Arkistoitu",
+    "yes": "Kyllä",
+    "no": "Ei",
+    "none": "–",
+    "locationMissing": "Sijainti puuttuu",
+    "columns": {
+      "registration": "Rekisterinumero",
+      "type": "Tyyppi",
+      "carrier": "Kuljetusliike",
+      "length": "Pituus (m)",
+      "maxGross": "Kokonaismassa (kg)",
+      "maxCombination": "Yhdistelmän massa (kg)",
+      "axles": "Akselit",
+      "features": "Ominaisuudet",
+      "home": "Kotipaikka",
+      "bodyType": "Kori",
+      "truck": "Auto",
+      "internalLength": "Sisäpituus (m)",
+      "ldm": "LDM",
+      "pallets": "Lavapaikat",
+      "ownership": "Omistus",
+      "name": "Nimi",
+      "city": "Kaupunki",
+      "country": "Maa",
+      "docks": "Lastauslaiturit",
+      "coldStorage": "Kylmävarasto",
+      "temperature": "Lämpötila (°C)",
+      "reeferPlugs": "Lämpökonepistokkeet",
+      "location": "Sijainti",
+      "status": "Tila"
+    },
+    "features": {
+      "lowFifthWheel": "Matala vetopöytä",
+      "drawbarHitch": "Vetokoukku",
+      "tailLift": "Perälauta",
+      "sideDoors": "Sivuovet"
+    },
+    "truckType": {
+      "tractor": "Vetoauto",
+      "rigid_truck": "Kuorma-auto"
+    },
+    "loadUnitType": {
+      "trailer": "Traileri",
+      "fixed_body": "Kiinteä kori"
+    },
+    "bodyType": {
+      "curtainsider": "Pressu",
+      "mega": "Mega",
+      "side_opening": "Sivuaukeava",
+      "box": "Umpikori",
+      "reefer": "Lämpökori"
+    },
+    "ownership": {
+      "own": "Oma",
+      "leased": "Leasing",
+      "rented": "Vuokrattu",
+      "partner": "Kumppani",
+      "customer_owned": "Asiakkaan"
+    }
   }
 }

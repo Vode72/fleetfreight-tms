@@ -78,6 +78,57 @@ export interface paths {
         patch: operations["update_preferences_auth_me_preferences_patch"];
         trace?: never;
     };
+    "/trucks": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Trucks */
+        get: operations["list_trucks_trucks_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/load-units": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Load Units */
+        get: operations["list_load_units_load_units_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/terminals": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Terminals */
+        get: operations["list_terminals_terminals_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/health": {
         parameters: {
             query?: never;
@@ -99,6 +150,11 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        /**
+         * BodyType
+         * @enum {string}
+         */
+        BodyType: "curtainsider" | "mega" | "side_opening" | "box" | "reefer";
         /** HTTPValidationError */
         HTTPValidationError: {
             /** Detail */
@@ -117,6 +173,58 @@ export interface components {
              */
             database: "ok" | "error";
         };
+        /** LoadUnitItem */
+        LoadUnitItem: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Registration */
+            registration: string;
+            type: components["schemas"]["LoadUnitType"];
+            body_type: components["schemas"]["BodyType"];
+            /**
+             * Carrier Id
+             * Format: uuid
+             */
+            carrier_id: string;
+            /** Carrier Name */
+            carrier_name: string;
+            /** Truck Registration */
+            truck_registration: string | null;
+            /** Internal Length M */
+            internal_length_m: string;
+            /** Ldm */
+            ldm: string | null;
+            /** Pallet Places */
+            pallet_places: number | null;
+            /** Max Gross Weight Kg */
+            max_gross_weight_kg: number | null;
+            /** Tail Lift */
+            tail_lift: boolean;
+            /** Side Doors */
+            side_doors: boolean;
+            ownership: components["schemas"]["Ownership"];
+            /** Archived At */
+            archived_at: string | null;
+        };
+        /** LoadUnitPage */
+        LoadUnitPage: {
+            /** Total */
+            total: number;
+            /** Limit */
+            limit: number;
+            /** Offset */
+            offset: number;
+            /** Items */
+            items: components["schemas"]["LoadUnitItem"][];
+        };
+        /**
+         * LoadUnitType
+         * @enum {string}
+         */
+        LoadUnitType: "trailer" | "fixed_body";
         /** LoginRequest */
         LoginRequest: {
             /** Email */
@@ -140,6 +248,18 @@ export interface components {
             language?: string | null;
         };
         /**
+         * Ownership
+         * @description Who owns the load unit, relative to its holder (`load_units.carrier_id`).
+         *
+         *     The carrier is always the holder: the one that operates the unit and plans its trips.
+         *     - own: the holder owns it.
+         *     - leased / rented: the holder uses it under a lease or rental (lease dates apply).
+         *     - partner: it belongs to a partner (subcontractor) carrier, which is also the holder.
+         *     - customer_owned: it belongs to a customer or a line operator (their unit, used by the holder).
+         * @enum {string}
+         */
+        Ownership: "own" | "leased" | "rented" | "partner" | "customer_owned";
+        /**
          * PreferencesUpdate
          * @description Only the fields that are sent are changed; an explicit null resets a field to the default.
          */
@@ -155,6 +275,97 @@ export interface components {
          * @enum {string}
          */
         Role: "admin" | "planner" | "viewer";
+        /** TerminalItem */
+        TerminalItem: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Name */
+            name: string;
+            /** Postal Code */
+            postal_code: string | null;
+            /** City */
+            city: string | null;
+            /** Country */
+            country: string;
+            /** Loading Docks */
+            loading_docks: number;
+            /** Cold Storage */
+            cold_storage: boolean;
+            /** Temperature Min */
+            temperature_min: string | null;
+            /** Temperature Max */
+            temperature_max: string | null;
+            /** Reefer Plug Count */
+            reefer_plug_count: number | null;
+            /** Has Coordinates */
+            has_coordinates: boolean;
+            /** Archived At */
+            archived_at: string | null;
+        };
+        /** TerminalPage */
+        TerminalPage: {
+            /** Total */
+            total: number;
+            /** Limit */
+            limit: number;
+            /** Offset */
+            offset: number;
+            /** Items */
+            items: components["schemas"]["TerminalItem"][];
+        };
+        /** TruckItem */
+        TruckItem: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Registration */
+            registration: string;
+            type: components["schemas"]["TruckType"];
+            /**
+             * Carrier Id
+             * Format: uuid
+             */
+            carrier_id: string;
+            /** Carrier Name */
+            carrier_name: string;
+            /** Length M */
+            length_m: string;
+            /** Max Gross Weight Kg */
+            max_gross_weight_kg: number;
+            /** Max Combination Weight Kg */
+            max_combination_weight_kg: number | null;
+            /** Axles */
+            axles: number;
+            /** Low Fifth Wheel */
+            low_fifth_wheel: boolean;
+            /** Drawbar Hitch */
+            drawbar_hitch: boolean;
+            /** Home Location Name */
+            home_location_name: string | null;
+            /** Archived At */
+            archived_at: string | null;
+        };
+        /** TruckPage */
+        TruckPage: {
+            /** Total */
+            total: number;
+            /** Limit */
+            limit: number;
+            /** Offset */
+            offset: number;
+            /** Items */
+            items: components["schemas"]["TruckItem"][];
+        };
+        /**
+         * TruckType
+         * @enum {string}
+         */
+        TruckType: "tractor" | "rigid_truck";
         /** ValidationError */
         ValidationError: {
             /** Location */
@@ -287,6 +498,114 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["MeResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_trucks_trucks_get: {
+        parameters: {
+            query?: {
+                search?: string | null;
+                type?: components["schemas"]["TruckType"] | null;
+                carrier_id?: string | null;
+                include_archived?: boolean;
+                limit?: number;
+                offset?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TruckPage"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_load_units_load_units_get: {
+        parameters: {
+            query?: {
+                search?: string | null;
+                type?: components["schemas"]["LoadUnitType"] | null;
+                body_type?: components["schemas"]["BodyType"] | null;
+                carrier_id?: string | null;
+                include_archived?: boolean;
+                limit?: number;
+                offset?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LoadUnitPage"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_terminals_terminals_get: {
+        parameters: {
+            query?: {
+                search?: string | null;
+                country?: string | null;
+                include_archived?: boolean;
+                limit?: number;
+                offset?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TerminalPage"];
                 };
             };
             /** @description Validation Error */
