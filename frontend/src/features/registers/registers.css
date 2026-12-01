@@ -1,0 +1,188 @@
+/* Register lists (rekisterinäkymät). Colours only from theme tokens (D9, D10). */
+
+.register-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: var(--space-4);
+  margin-bottom: var(--space-4);
+}
+
+.register-field {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  font-size: var(--font-size-sm);
+}
+
+.register-field input {
+  min-width: 16rem;
+  font: inherit;
+  font-size: var(--font-size-md);
+  color: var(--text-main);
+  background: var(--panel-bg);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-md);
+  padding: var(--space-2) var(--space-3);
+}
+
+.register-field select {
+  font-size: var(--font-size-md);
+}
+
+.register-check {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-3);
+  min-height: 2rem;
+}
+
+.register-count {
+  margin: 0 0 var(--space-3);
+  font-size: var(--font-size-sm);
+}
+
+.register-error {
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+  padding: var(--space-3) var(--space-4);
+  color: var(--severity-red);
+  background: var(--severity-red-bg);
+  border: 1px solid var(--severity-red);
+  border-radius: var(--radius-md);
+}
+
+.register-table-wrap {
+  overflow-x: auto;
+  background: var(--panel-bg);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+}
+
+.register-table {
+  width: 100%;
+  border-collapse: collapse;
+  white-space: nowrap;
+}
+
+.register-table th,
+.register-table td {
+  padding: var(--space-3) var(--space-4);
+  text-align: left;
+  border-bottom: 1px solid var(--border);
+}
+
+.register-table thead th {
+  position: sticky;
+  top: 0;
+  font-size: var(--font-size-sm);
+  font-weight: 600;
+  background: var(--panel-header);
+}
+
+.register-table tbody th {
+  font-weight: 600;
+}
+
+.register-table [data-numeric] {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.register-table tbody tr:hover {
+  background: var(--surface-hover);
+}
+
+.register-table tbody tr:last-child > * {
+  border-bottom: 0;
+}
+
+[data-archived] {
+  color: var(--text-muted);
+}
+
+.register-badge {
+  margin-left: var(--space-3);
+  padding: 0 var(--space-2);
+  font-size: var(--font-size-xs);
+  font-weight: 400;
+  color: var(--text-muted-strong);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+}
+
+.register-warning {
+  color: var(--severity-orange);
+}
+
+.register-pager {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--space-4);
+  margin-top: var(--space-4);
+}
+
+/* Phone (D81): cards instead of the table. Breakpoint matches PHONE_QUERY in useMediaQuery.ts. */
+.register-cards {
+  display: grid;
+  gap: var(--space-3);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.register-card {
+  padding: var(--space-4);
+  background: var(--panel-bg);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+}
+
+.register-card h3 {
+  margin-bottom: var(--space-3);
+  font-size: var(--font-size-lg);
+}
+
+.register-card dl {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: var(--space-3) var(--space-4);
+  margin: 0;
+}
+
+.register-card dt {
+  font-size: var(--font-size-xs);
+  color: var(--text-muted);
+}
+
+.register-card dd {
+  margin: 0;
+}
+
+@media (max-width: 640px) {
+  .register-toolbar {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .register-field input,
+  .register-field select {
+    min-width: 0;
+    width: 100%;
+    min-height: var(--touch-target);
+  }
+
+  .register-check {
+    min-height: var(--touch-target);
+  }
+
+  .register-pager {
+    justify-content: space-between;
+  }
+
+  .register-pager button {
+    min-height: var(--touch-target);
+  }
+}

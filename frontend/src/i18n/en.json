@@ -25,7 +25,8 @@
     "sections": {
       "loadPlanning": "Load planning",
       "trafficPlanning": "Traffic planning",
-      "administration": "Administration"
+      "administration": "Administration",
+      "registers": "Registers"
     },
     "items": {
       "orders": "Orders",
@@ -37,7 +38,8 @@
       "routeRisk": "Route & risk",
       "fleetPartners": "Fleet & partners",
       "pricing": "Pricing",
-      "settings": "Settings"
+      "settings": "Settings",
+      "registers": "Registers"
     }
   },
   "dashboard": {
@@ -146,5 +148,95 @@
     "later": "Later",
     "install": "Install app",
     "installHelp": "To install, use your browser's menu (for example Firefox: open the menu and choose to add the site as an app, where available)."
+  },
+  "registers": {
+    "title": "Registers",
+    "tabsLabel": "Register lists",
+    "tabs": {
+      "trucks": "Trucks",
+      "loadUnits": "Load units",
+      "terminals": "Terminals"
+    },
+    "search": "Search",
+    "searchHint": {
+      "trucks": "Registration",
+      "loadUnits": "Registration or truck",
+      "terminals": "Name or city"
+    },
+    "includeArchived": "Show archived",
+    "filters": {
+      "type": "Type",
+      "bodyType": "Body type",
+      "allTypes": "All types",
+      "allBodyTypes": "All body types"
+    },
+    "loading": "Loading…",
+    "error": "The list could not be loaded.",
+    "retry": "Try again",
+    "empty": "No rows match.",
+    "total_one": "{{count}} row",
+    "total_other": "{{count}} rows",
+    "range": "{{from}}–{{to}} of {{total}}",
+    "pagination": "Pages",
+    "previous": "Previous",
+    "next": "Next",
+    "archived": "Archived",
+    "yes": "Yes",
+    "no": "No",
+    "none": "–",
+    "locationMissing": "Location missing",
+    "columns": {
+      "registration": "Registration",
+      "type": "Type",
+      "carrier": "Carrier",
+      "length": "Length (m)",
+      "maxGross": "Max gross weight (kg)",
+      "maxCombination": "Combination max (kg)",
+      "axles": "Axles",
+      "features": "Features",
+      "home": "Home base",
+      "bodyType": "Body",
+      "truck": "Truck",
+      "internalLength": "Internal length (m)",
+      "ldm": "LDM",
+      "pallets": "Pallet places",
+      "ownership": "Ownership",
+      "name": "Name",
+      "city": "City",
+      "country": "Country",
+      "docks": "Loading docks",
+      "coldStorage": "Cold storage",
+      "temperature": "Temperature (°C)",
+      "reeferPlugs": "Reefer plugs",
+      "location": "Location"
+    },
+    "features": {
+      "lowFifthWheel": "Low fifth wheel",
+      "drawbarHitch": "Drawbar hitch",
+      "tailLift": "Tail lift",
+      "sideDoors": "Side doors"
+    },
+    "truckType": {
+      "tractor": "Tractor",
+      "rigid_truck": "Rigid truck"
+    },
+    "loadUnitType": {
+      "trailer": "Trailer",
+      "fixed_body": "Fixed body"
+    },
+    "bodyType": {
+      "curtainsider": "Curtainsider",
+      "mega": "Mega",
+      "side_opening": "Side opening",
+      "box": "Box",
+      "reefer": "Reefer"
+    },
+    "ownership": {
+      "own": "Own",
+      "leased": "Leased",
+      "rented": "Rented",
+      "partner": "Partner",
+      "customer_owned": "Customer owned"
+    }
   }
 }

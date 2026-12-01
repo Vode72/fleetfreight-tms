@@ -1,0 +1,33 @@
+"""Shared rules for read-only register lists: search terms and paging (rekisterinäkymät).
+
+Pure functions so they can be tested without the database (CLAUDE.md, rule 6).
+"""
+
+DEFAULT_LIMIT = 50
+MAX_LIMIT = 200
+MAX_SEARCH_LENGTH = 100
+# Deep offsets make the database skip rows one by one; registers never need more than this.
+MAX_OFFSET = 100_000
+
+# Escape character for ILIKE patterns; pass as `escape=LIKE_ESCAPE` with `like_pattern`.
+LIKE_ESCAPE = "\\"
+
+
+def like_pattern(term: str | None) -> str | None:
+    """Case-insensitive "contains" pattern for ILIKE, or None when there is nothing to search.
+
+    The user's text is matched literally: the LIKE wildcards `%` and `_` and the escape
+    character itself are escaped, so "50%" finds "50%" and not everything starting with "50".
+    Use with `escape="\\"` in the query.
+    """
+    if term is None:
+        return None
+    cleaned = term.strip()
+    if not cleaned:
+        return None
+    escaped = (
+        cleaned.replace(LIKE_ESCAPE, LIKE_ESCAPE * 2)
+        .replace("%", LIKE_ESCAPE + "%")
+        .replace("_", LIKE_ESCAPE + "_")
+    )
+    return f"%{escaped}%"

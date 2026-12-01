@@ -7,7 +7,7 @@ import { renderApp } from "../test/renderApp";
 import { SIDEBAR_STORAGE_KEY } from "./useSidebarCollapsed";
 
 describe("navigation", () => {
-  it("renders landmarks and the three sections with their links", async () => {
+  it("renders landmarks and the sections with their links", async () => {
     await renderApp();
 
     expect(screen.getByRole("banner")).toBeInTheDocument();
@@ -22,6 +22,7 @@ describe("navigation", () => {
         en.nav.items.fleetTimeline,
         en.nav.items.routeRisk,
       ],
+      [en.nav.sections.registers]: [en.nav.items.registers],
       [en.nav.sections.administration]: [en.nav.items.fleetPartners, en.nav.items.pricing, en.nav.items.settings],
     };
     for (const [section, links] of Object.entries(expected)) {

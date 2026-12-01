@@ -41,6 +41,11 @@ export const NAV_SECTIONS: readonly NavSection[] = [
     ],
   },
   {
+    id: "registers",
+    labelKey: "nav.sections.registers",
+    items: [{ path: "/registers", labelKey: "nav.items.registers", icon: "fleet" }],
+  },
+  {
     id: "administration",
     labelKey: "nav.sections.administration",
     roles: ["admin"],
