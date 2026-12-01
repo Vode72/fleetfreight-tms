@@ -167,10 +167,8 @@
     "filters": {
       "type": "Type",
       "bodyType": "Body type",
-      "country": "Country",
       "allTypes": "All types",
-      "allBodyTypes": "All body types",
-      "allCountries": "All countries"
+      "allBodyTypes": "All body types"
     },
     "loading": "Loading…",
     "error": "The list could not be loaded.",
@@ -210,8 +208,7 @@
       "coldStorage": "Cold storage",
       "temperature": "Temperature (°C)",
       "reeferPlugs": "Reefer plugs",
-      "location": "Location",
-      "status": "Status"
+      "location": "Location"
     },
     "features": {
       "lowFifthWheel": "Low fifth wheel",

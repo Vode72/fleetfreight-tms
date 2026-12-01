@@ -167,10 +167,8 @@
     "filters": {
       "type": "Tyyppi",
       "bodyType": "Korityyppi",
-      "country": "Maa",
       "allTypes": "Kaikki tyypit",
-      "allBodyTypes": "Kaikki korityypit",
-      "allCountries": "Kaikki maat"
+      "allBodyTypes": "Kaikki korityypit"
     },
     "loading": "Ladataan…",
     "error": "Listaa ei voitu ladata.",
@@ -210,8 +208,7 @@
       "coldStorage": "Kylmävarasto",
       "temperature": "Lämpötila (°C)",
       "reeferPlugs": "Lämpökonepistokkeet",
-      "location": "Sijainti",
-      "status": "Tila"
+      "location": "Sijainti"
     },
     "features": {
       "lowFifthWheel": "Matala vetopöytä",

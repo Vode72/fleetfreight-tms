@@ -6,8 +6,11 @@ Pure functions so they can be tested without the database (CLAUDE.md, rule 6).
 DEFAULT_LIMIT = 50
 MAX_LIMIT = 200
 MAX_SEARCH_LENGTH = 100
+# Deep offsets make the database skip rows one by one; registers never need more than this.
+MAX_OFFSET = 100_000
 
-_LIKE_ESCAPE = "\\"
+# Escape character for ILIKE patterns; pass as `escape=LIKE_ESCAPE` with `like_pattern`.
+LIKE_ESCAPE = "\\"
 
 
 def like_pattern(term: str | None) -> str | None:
@@ -23,11 +26,8 @@ def like_pattern(term: str | None) -> str | None:
     if not cleaned:
         return None
     escaped = (
-        cleaned.replace(_LIKE_ESCAPE, _LIKE_ESCAPE * 2)
-        .replace("%", _LIKE_ESCAPE + "%")
-        .replace("_", _LIKE_ESCAPE + "_")
+        cleaned.replace(LIKE_ESCAPE, LIKE_ESCAPE * 2)
+        .replace("%", LIKE_ESCAPE + "%")
+        .replace("_", LIKE_ESCAPE + "_")
     )
     return f"%{escaped}%"
-
-
-LIKE_ESCAPE = _LIKE_ESCAPE

@@ -21,7 +21,14 @@ from app.auth.deps import AuthContext, current_context
 from db.models import Carrier, Customer, LoadUnit, Location, Truck
 from db.session import get_session
 from domain.equipment import BodyType, LoadUnitType, Ownership, TruckType
-from domain.listing import DEFAULT_LIMIT, LIKE_ESCAPE, MAX_LIMIT, MAX_SEARCH_LENGTH, like_pattern
+from domain.listing import (
+    DEFAULT_LIMIT,
+    LIKE_ESCAPE,
+    MAX_LIMIT,
+    MAX_OFFSET,
+    MAX_SEARCH_LENGTH,
+    like_pattern,
+)
 from domain.locations import LocationType
 
 router = APIRouter(tags=["registers"])
@@ -32,7 +39,7 @@ ReaderDep = Annotated[AuthContext, Depends(current_context)]
 SearchQuery = Annotated[str | None, Query(max_length=MAX_SEARCH_LENGTH)]
 IncludeArchivedQuery = Annotated[bool, Query()]
 LimitQuery = Annotated[int, Query(ge=1, le=MAX_LIMIT)]
-OffsetQuery = Annotated[int, Query(ge=0)]
+OffsetQuery = Annotated[int, Query(ge=0, le=MAX_OFFSET)]
 
 
 class Page(BaseModel):
@@ -266,7 +273,9 @@ def list_terminals(
     items = []
     for place in rows:
         # The terminal CHECK (D32, D33) guarantees these two for type = 'terminal'.
-        assert place.loading_docks is not None and place.cold_storage is not None
+        # Explicit check instead of assert, which `python -O` would remove.
+        if place.loading_docks is None or place.cold_storage is None:
+            raise RuntimeError(f"terminal {place.id} violates the terminal CHECK")
         items.append(
             TerminalItem(
                 id=place.id,

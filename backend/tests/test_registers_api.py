@@ -150,7 +150,15 @@ def test_paging(client: TestClient, add_user: Callable[..., User], test_engine: 
 
 @pytest.mark.parametrize(
     "query",
-    ["limit=0", "limit=201", "offset=-1", "type=bus", "carrier_id=nope", "search=" + "x" * 101],
+    [
+        "limit=0",
+        "limit=201",
+        "offset=-1",
+        "offset=100001",
+        "type=bus",
+        "carrier_id=nope",
+        "search=" + "x" * 101,
+    ],
 )
 def test_invalid_parameters_are_rejected(
     client: TestClient, add_user: Callable[..., User], query: str

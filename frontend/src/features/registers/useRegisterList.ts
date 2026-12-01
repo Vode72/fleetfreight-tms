@@ -47,19 +47,30 @@ export function useRegisterList<T>(
   const requestKey = JSON.stringify([filterKey, search ?? "", include_archived, limit, offset, attempt]);
 
   useEffect(() => {
+    // One controller for both cancel and timeout: AbortSignal.any needs newer browsers than the
+    // phones and tablets D81 targets (e.g. Safari before 17.4).
     const controller = new AbortController();
-    const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(LIST_TIMEOUT_MS)]);
+    let cancelled = false;
+    const timer = setTimeout(() => {
+      controller.abort();
+    }, LIST_TIMEOUT_MS);
     const params: BaseQuery = { include_archived, limit, offset, ...(search ? { search } : {}) };
 
-    fetchPage(params, signal)
+    fetchPage(params, controller.signal)
       .then((page) => {
-        if (!controller.signal.aborted) setResult({ key: requestKey, page });
+        if (!cancelled) setResult({ key: requestKey, page });
       })
       .catch(() => {
-        if (!controller.signal.aborted) setResult({ key: requestKey });
+        // A timeout lands here too and is shown as an error with "Try again".
+        if (!cancelled) setResult({ key: requestKey });
+      })
+      .finally(() => {
+        clearTimeout(timer);
       });
 
     return () => {
+      cancelled = true;
+      clearTimeout(timer);
       controller.abort();
     };
   }, [fetchPage, requestKey, search, include_archived, limit, offset]);
