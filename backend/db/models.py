@@ -28,6 +28,7 @@ from sqlalchemy.dialects.postgresql import ARRAY, JSONB, UUID, ExcludeConstraint
 from sqlalchemy.orm import Mapped, mapped_column
 
 from db.session import Base
+from domain.carrier_rates import CarrierAgreement
 from domain.equipment import (
     LOAD_UNIT_ONLY_QUALIFICATIONS,
     BodyType,
@@ -684,6 +685,14 @@ class Carrier(Base):
             " OR (type <> 'own' AND name IS NOT NULL AND country IS NOT NULL)",
             name="ck_carriers_identity_source",
         ),
+        # D98: own / contract / spot marker; the own carrier has no agreement, subcontractors one.
+        CheckConstraint(
+            f"agreement IS NULL OR {in_list('agreement', CarrierAgreement)}",
+            name="ck_carriers_agreement",
+        ),
+        CheckConstraint(
+            "(type = 'own') = (agreement IS NULL)", name="ck_carriers_agreement_by_type"
+        ),
         Index("ix_carriers_customer_id", "customer_id"),
         # At most one own carrier, like the own company in customers.
         Index(
@@ -706,7 +715,48 @@ class Carrier(Base):
     # Dates (not timestamps): a licence is valid through the whole last day.
     transport_licence_valid_until: Mapped[date | None] = mapped_column(Date)
     liability_insurance_valid_until: Mapped[date | None] = mapped_column(Date)
+    # D98: contract or spot for a subcontractor, NULL for the own carrier.
+    agreement: Mapped[str | None] = mapped_column(String(10))
     archived_at: Mapped[datetime | None] = _archived_at()
+    created_at: Mapped[datetime] = _created_at()
+    updated_at: Mapped[datetime] = _updated_at()
+
+
+class CarrierRate(Base):
+    """A carrier's domestic km price and minimum charge per Job in a validity period (D98, D67).
+
+    Both ends inclusive, valid_until NULL = open-ended; periods of one carrier never overlap.
+    Money as integers (D28): km price `*_e4` per km, minimum `*_cents`; see domain.carrier_rates.
+    """
+
+    __tablename__ = "carrier_rates"
+    __table_args__ = (
+        CheckConstraint(
+            "valid_until IS NULL OR valid_from <= valid_until", name="ck_carrier_rates_period"
+        ),
+        CheckConstraint(
+            "km_price_e4 >= 0 AND minimum_charge_cents >= 0", name="ck_carrier_rates_amounts"
+        ),
+        CheckConstraint("currency ~ '^[A-Z]{3}$'", name="ck_carrier_rates_currency"),
+        ExcludeConstraint(
+            ("carrier_id", "="),
+            (text("daterange(valid_from, valid_until, '[]')"), "&&"),
+            using="gist",
+            name="ex_carrier_rates_no_overlap",
+        ),
+        Index("ix_carrier_rates_carrier_id", "carrier_id"),
+    )
+
+    id: Mapped[uuid.UUID] = _uuid_pk()
+    carrier_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), _fk("carriers.id", "fk_carrier_rates_carrier_id")
+    )
+    valid_from: Mapped[date] = mapped_column(Date)
+    valid_until: Mapped[date | None] = mapped_column(Date)  # NULL = open-ended
+    km_price_e4: Mapped[int] = mapped_column(Integer)
+    minimum_charge_cents: Mapped[int] = mapped_column(Integer)
+    currency: Mapped[str] = mapped_column(String(3), server_default=text("'EUR'"))
+    note: Mapped[str | None] = mapped_column(Text)
     created_at: Mapped[datetime] = _created_at()
     updated_at: Mapped[datetime] = _updated_at()
 

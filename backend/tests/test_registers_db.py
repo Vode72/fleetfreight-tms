@@ -37,8 +37,10 @@ def _location(engine: Engine, name: str = "Demo Place", **kw: Any) -> uuid.UUID:
 
 
 def _carrier(engine: Engine, name: str = "Demo Carrier Oy", **kw: Any) -> uuid.UUID:
-    """A subcontractor carrier (it has its own name and country)."""
+    """A subcontractor carrier (it has its own name and country and an agreement, D98)."""
     values = {"name": name, "type": "subcontractor", "country": "FI", **kw}
+    if values["type"] != "own":
+        values.setdefault("agreement", "contract")
     return _insert(engine, "carriers", **values)
 
 

@@ -7,7 +7,8 @@ Contents: the own company, the terminal network (D31-D33), ports, rail terminals
 offices, secure truck parking areas with certificates and border crossings with their status
 history (2B-3b, D92), trailer storage terms of ports and rail terminals and wash places (D93),
 ferry and rail lines with vessels, weekly schedules and departures for eight weeks (2B-3c, D94),
-demo customers with sites, carriers, drivers and driver qualifications,
+demo customers with sites, carriers (own / contract / spot) with domestic rate periods (D98),
+drivers and driver qualifications,
 and the fleet (2B-2): tractors and rigid trucks, a dolly, trailers and fixed bodies with temperature
 compartments and reefer units, and equipment qualification periods. All names contain "Demo";
 addresses and identifiers are invented; registrations look like DEMO-TRK-001 (never real plates).
@@ -79,6 +80,7 @@ from db.models import (
     CargoCrimeCount,
     CargoCrimeReport,
     Carrier,
+    CarrierRate,
     Compartment,
     Customer,
     Dolly,
@@ -108,6 +110,14 @@ from db.models import (
     WashDetails,
 )
 from db.session import get_engine
+from domain.carrier_rates import (
+    CarrierAgreement,
+    PriceRule,
+    domestic_price,
+    rate_on,
+    validate_agreement,
+)
+from domain.carrier_rates import CarrierRate as CarrierRateSpec
 from domain.equipment import (
     BodyType,
     CouplingType,
@@ -172,6 +182,7 @@ from domain.locations import (
     validate_trailer_storage_rule,
     validate_wash_details,
 )
+from domain.money import decimal_to_cents
 from domain.parties import (
     CarrierType,
     CustomerType,
@@ -1368,13 +1379,47 @@ CUSTOMERS: tuple[tuple[str, CustomerType, str, str | None, bool], ...] = (
     ("Demo Norge AS", CustomerType.CUSTOMER, "NO", "DEMO-NO-0401", False),
 )
 
-# name, type, country, business_id, licence years valid, insurance years valid.
+# name, type, country, business_id, licence years valid, insurance years valid, agreement (D98).
 # The own carrier row is created without name, country and business ID (D73: read from the own
 # company's customer row); the name here only identifies it in this script.
-CARRIERS: tuple[tuple[str, CarrierType, str, str, int, int], ...] = (
-    (OWN_COMPANY, CarrierType.OWN, "FI", "DEMO-FI-0001", 3, 1),
-    ("Demo Trans GmbH", CarrierType.SUBCONTRACTOR, "DE", "DEMO-DE-0301", 2, 1),
-    ("Demo Kuljetus Oy", CarrierType.SUBCONTRACTOR, "FI", "DEMO-FI-0302", 2, 1),
+CARRIERS: tuple[tuple[str, CarrierType, str, str, int, int, CarrierAgreement | None], ...] = (
+    (OWN_COMPANY, CarrierType.OWN, "FI", "DEMO-FI-0001", 3, 1, None),
+    (
+        "Demo Trans GmbH",
+        CarrierType.SUBCONTRACTOR,
+        "DE",
+        "DEMO-DE-0301",
+        2,
+        1,
+        CarrierAgreement.SPOT,
+    ),
+    (
+        "Demo Kuljetus Oy",
+        CarrierType.SUBCONTRACTOR,
+        "FI",
+        "DEMO-FI-0302",
+        2,
+        1,
+        CarrierAgreement.CONTRACT,
+    ),
+)
+
+# Domestic rate periods (D98): carrier, valid from, valid until (None = open-ended), km price
+# `*_e4` per km, minimum charge per Job `*_cents`. Invented demo prices. The domestic subcontractor
+# charges 1,20 EUR/km with a minimum of 150 EUR per Job, so the minimum decides below 125 km and
+# the km price from 125 km on. The spot carrier Demo Trans GmbH has no rate: its Jobs show the
+# warning "rate missing" (never a block).
+CARRIER_RATES: tuple[tuple[str, date, date | None, int, int], ...] = (
+    ("Demo Kuljetus Oy", date(2026, 1, 1), None, 12000, 15000),
+)
+
+# Both pricing cases on the demo rate (checked when seeding; no Jobs exist before 2C-2):
+# Job, carrier, loaded km, empty km, deciding rule, amount in cents.
+DEMO_PRICE_EXAMPLES: tuple[tuple[str, str, int, int, PriceRule, int], ...] = (
+    # 40 km x 1,20 = 48 EUR < 150 EUR: the minimum decides.
+    ("Demo Job A", "Demo Kuljetus Oy", 30, 10, PriceRule.MINIMUM, 15000),
+    # 130 km x 1,20 = 156 EUR >= 150 EUR: the km price decides.
+    ("Demo Job B", "Demo Kuljetus Oy", 100, 30, PriceRule.KM, 15600),
 )
 
 # A qualification period: (type, days from the first-run day to valid_until, years of validity).
@@ -2984,7 +3029,15 @@ def seed_demo_data(
 
     # --- carriers (the own carrier links to the own company's customer row, D73)
     carriers: dict[str, Carrier] = {}
-    for name, carrier_type, country, business_id, licence_years, insurance_years in CARRIERS:
+    for (
+        name,
+        carrier_type,
+        country,
+        business_id,
+        licence_years,
+        insurance_years,
+        agreement,
+    ) in CARRIERS:
         is_own = carrier_type is CarrierType.OWN
         carrier_row = None
         if is_own:
@@ -3004,11 +3057,13 @@ def seed_demo_data(
                 business_id=None if is_own else business_id,
                 transport_licence_valid_until=today + timedelta(days=365 * licence_years),
                 liability_insurance_valid_until=today + timedelta(days=365 * insurance_years),
+                agreement=validate_agreement(carrier_type, agreement),
             )
             session.add(carrier_row)
             created["carriers"] += 1
         carriers[name] = carrier_row
     session.flush()
+    _seed_carrier_rates(session, carriers, created)
 
     # --- drivers and their qualifications
     for carrier_name, name, home, employment, quals in DRIVERS:
@@ -3067,6 +3122,53 @@ def seed_demo_data(
     return created
 
 
+def _seed_carrier_rates(
+    session: Session, carriers: dict[str, Carrier], created: Counter[str]
+) -> None:
+    """Domestic rate periods (D98), identified by carrier and start day; then check the examples."""
+    for carrier_name, valid_from, valid_until, km_price_e4, minimum_cents in CARRIER_RATES:
+        carrier = carriers[carrier_name]
+        exists = session.scalar(
+            select(CarrierRate.id).where(
+                CarrierRate.carrier_id == carrier.id, CarrierRate.valid_from == valid_from
+            )
+        )
+        if exists is None:
+            # Validates the period and amounts before the row is written.
+            CarrierRateSpec(valid_from, valid_until, km_price_e4, minimum_cents)
+            session.add(
+                CarrierRate(
+                    carrier_id=carrier.id,
+                    valid_from=valid_from,
+                    valid_until=valid_until,
+                    km_price_e4=km_price_e4,
+                    minimum_charge_cents=minimum_cents,
+                    currency="EUR",
+                    note="Invented demo price.",
+                )
+            )
+            created["carrier_rates"] += 1
+    session.flush()
+    for job, carrier_name, loaded, empty, rule, amount_cents in DEMO_PRICE_EXAMPLES:
+        rows = session.scalars(
+            select(CarrierRate).where(CarrierRate.carrier_id == carriers[carrier_name].id)
+        )
+        specs = [
+            CarrierRateSpec(
+                r.valid_from, r.valid_until, r.km_price_e4, r.minimum_charge_cents, r.currency
+            )
+            for r in rows
+        ]
+        start = min(r[1] for r in CARRIER_RATES if r[0] == carrier_name)
+        price = domestic_price(loaded, empty, rate_on(specs, start))
+        if (
+            price.rule is not rule
+            or price.amount is None
+            or (decimal_to_cents(price.amount) != amount_cents)
+        ):
+            raise ValueError(f"{job}: demo price example does not match the demo rate")
+
+
 def main() -> int:
     if get_settings().environment != "development":
         print("Refusing to seed demo data unless ENVIRONMENT=development.", file=sys.stderr)
@@ -3077,6 +3179,7 @@ def main() -> int:
         "customers",
         "locations",
         "carriers",
+        "carrier_rates",
         "parking_details",
         "parking_certifications",
         "border_crossing_details",

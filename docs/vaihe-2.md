@@ -1,6 +1,6 @@
 # Vaihe 2: tietomalli
 
-Tila: **käynnissä** (2A, tietomalli v1, 2B-1, 2B-2 ja 2B-3a valmiit; 2B-3b valmis; 2B-3c osat 1 ja 2 tehty, seuraavaksi osa 3) · Päivitetty 26.11.2026
+Tila: **käynnissä** (2A, tietomalli v1, 2B-1, 2B-2 ja 2B-3a valmiit; 2B-3b valmis; 2B-3c osat 1 ja 2 tehty, seuraavaksi osa 3; kuljetusliikkeen merkki ja kotimaan hinnasto D98 tehty, D97–D100 Ehdotus) · Päivitetty 1.12.2026
 
 Tavoite: koko tietomalli v1 (`suunnitelma.md` luku 3) Alembic-revisioina, tilakoneet testeineen ja
 yhdistetty demodata, jonka päälle vaiheen 4 läpimenevä polku rakennetaan. Taulut luodaan luvun 3
@@ -81,6 +81,20 @@ Neljä PR:ää järjestyksessä a → b → c → d, kukin oma revisionsa, demod
 - Polttoainelisän indeksi, valuutat ja kurssit (SEK, PLN, DKK, NOK), `pallet_types`
 - **Valmis kun:** tiemaksun, polttoainelisän ja valuuttamuunnoksen lähtötiedot ovat kannassa
 
+### Kuljettajaohje ja kuljetustilaus (D97–D100, Ehdotus) · tietomallin osa B tehty
+Lähde: Tonin dokumentti 28.–30.11.2026, suunnitelma ja rajaus hyväksytty 1.12.2026. Päätökset D97–D100 ovat tilassa Ehdotus.
+Toteutusjärjestys: 1. tietomalli (laajennetaan olemassa olevia tauluja, ei rinnakkaisia), 2. domain ja API (hinta, korjaustila ja versiointi, dokumentit, lähetys ja loki), 3. näkymät.
+
+| # | Kokonaisuus | Nyt (tämä PR) | 2C-2 |
+|---|---|---|---|
+| 1 | Vetäjän valinta ja kotimaan veloitus (B, D98) | `carriers.agreement` (sopimus / spot, oma = tyhjä) ja `carrier_rates` jaksoina (km-hinta `*_e4`, minimi `*_cents`), revisio fe88a53ffce9; `domain/carrier_rates.py` (merkki, `rate_on`, `domestic_price` per Job, `price_jobs`) ja `domain/money.py`; demo: Demo Kuljetus Oy sopimus 1,20 €/km ja 150 € / Job, Demo Trans GmbH spot ilman hinnastoa | Jobin kotimaan km (kuormattu + tyhjä) legeistä, hinta kuljetustilaukseen ja ratkaissut sääntö näkyviin |
+| 2 | Korjaustila ja versiointi (A, D97) | kirjataan D97:ään | korjaustilan sarakkeet ja tripin versio `trips`-tauluun, "Aloita / Päätä korjaus", muutosilmoituksen kysyminen |
+| 3 | Solmukentät (C, D99) | kirjataan D99:ään | `nodes`-taulun kentät: pysäköintipaikka, noudettavissa alkaen, lämpökone päälle, asetuslämpö ja lastauksen maksimilämpö (`Numeric(4,1)`), purun aikaikkuna ja aikatyyppi (D80), ennakkoilmoitus (kanava, numero, milloin), paluupaikka |
+| 4 | Kuljettajaviesti, kuljetustilaus ja lähetysloki (C, D99) | kirjataan D99:ään | `instruction_dispatches` (kuka, milloin, tripin versio, dokumentti, kanava, kuittaus), pohjat FI/EN, validoinnin estot ja varoitukset |
+| 5 | Lauttaosuus (A, D97) | kirjataan D97:ään ja luvun 3 Job/Leg-kuvaukseen | lähtö (lautta/juna) päättyy satamaan, kärry jää irtoperänä, satama → purku → terminaali omana Jobina, jossa vetäjä vaihtuu (alihankinta). Satamasolmun aikakentän nimi on "Noudettavissa alkaen" (lähdön saapumisaika), ei "Depart latest" |
+
+`trips`- ja `nodes`-tauluja ei luoda tässä PR:ssä. Näkymät (D100) tehdään tietomallin jälkeen (vaihe 4, mobiili D81).
+
 ### 2C Kuorma ja keikka · tulossa
 - Kuorma: `orders` (tyypit D54, kuormatyyppi D37, tavaralaji D56, Earliest/Latest ja aikatyyppi noudolle ja toimitukselle D80: `domain/time_types.py` valmis), `order_lines`, `dangerous_goods`, `temperature_requirements`
 - Keikka: `jobs`, `round_trips` (D86), `trips`, `nodes`, `legs` ja `leg_trips` (D55), `order_nodes`, `line_bookings`, `handling_events`, `deviations`, `seals`
@@ -93,6 +107,12 @@ Neljä PR:ää järjestyksessä a → b → c → d, kukin oma revisionsa, demod
 - Noden aikaikkuna = varattu aika ja ajanvarausnumero (D82)
 - **Rajanylitys legillä (D92):** valinnainen "kautta"-rajanylityspaikka legille tai Node, kun rajalla on tullipysähdys (D48), jotta Plan Check voi käyttää rajan tilaa
 - **Avoimet ennen 2C:tä (ff-logistiikka 19.11.2026, D80):** orderin ajan muutoshistoria täsmällisyys-KPI:tä varten; aukioloajat viikonpäivittäin ja poikkeuspäivät `locations`-tauluun; jaetussa orderissa (D22) ajat molempiin osiin
+- **2C-2: kuljettajaohje ja kuljetustilaus (D97–D99):**
+  - **Lauttaosuus (D97):** lähtö (lautta/juna) päättyy satamaan, kärry jää irtoperänä, satama → purku → terminaali on oma Jobinsa, jossa vetäjä vaihtuu (alihankinta). Satamasolmun aikakentän nimi on "Noudettavissa alkaen" (lähdön saapumisaika), ei "Depart latest"
+  - **Korjaustila (D97):** tripin versio ja korjaustilan sarakkeet; vahvistettu tai lähetetty trippi lukittu, "Aloita korjaus" → "Päätä korjaus" nostaa versiota ja kysyy muutosilmoituksesta
+  - **Solmukentät (D99):** pysäköintipaikka, noudettavissa alkaen, lämpökone päälle, asetuslämpö ja lastauksen maksimilämpö `Numeric(4,1)`, purun aikaikkuna ja aikatyyppi (D80), ennakkoilmoitus, paluupaikka
+  - **Lähetysloki (D99):** `instruction_dispatches`
+  - **Kotimaan veloitus (D98):** Jobin kotimaan km legeistä → `domain.carrier_rates.price_jobs`; puuttuva hinnasto varoituksena
 - **Valmis kun:** D65:n skenaario (Jyväskylä–Vantaa–Lübeck) voidaan kirjata kantaan riveinä, ja liput täsmäävät alirivien kanssa
 
 ### Tilakoneet (R3, D50, D53) · tulossa
