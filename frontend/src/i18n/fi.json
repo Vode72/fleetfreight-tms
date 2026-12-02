@@ -304,7 +304,14 @@
       "notFound": "Riviä ei enää ole.",
       "saveFailed": "Tallennus epäonnistui. Yritä uudelleen.",
       "loadFailed": "Lomaketta ei voitu ladata.",
-      "invalid": "Tarkista arvo"
+      "invalid": "Tarkista arvo",
+      "rowArchived": "Rivi on arkistoitu. Palauta se ennen muokkausta.",
+      "carrierArchived": "Kuljetusliike on arkistoitu. Palauta ensin kuljetusliike.",
+      "linehaulActive": "Terminaalista tai terminaaliin kulkee LTL-runkolinja. Päätä tai siirrä runkolinja ensin.",
+      "thermoLinehaulActive": "Thermo-runkolinja tarvitsee terminaalin kylmätilan (D33). Päätä tai siirrä runkolinja ensin.",
+      "carrierInactive": "Valitse aktiivinen kuljetusliike.",
+      "homeInvalid": "Valitse aktiivinen terminaali tai varikko.",
+      "fixedBodyHost": "Auton kiinteä kori vaatii saman kuljetusliikkeen kuorma-auton. Arkistoi tai siirrä kori ensin."
     }
   }
 }

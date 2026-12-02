@@ -12,7 +12,7 @@ from db.models import User
 from domain.roles import Role
 from tests.conftest import PASSWORD
 from tests.test_fleet_db import _body, _trailer, _truck
-from tests.test_registers_db import _carrier, _location, _own_carrier
+from tests.test_registers_db import _carrier, _insert, _location, _own_carrier
 
 pytestmark = pytest.mark.usefixtures("clean_registers")
 
@@ -385,3 +385,145 @@ def test_archive_and_restore_terminal(
     assert client.get("/terminals").json()["total"] == 0
     assert client.post(f"/terminals/{terminal}/unarchive").status_code == 200
     assert client.get("/terminals").json()["total"] == 1
+
+
+# --- hardening (review findings)
+
+
+@pytest.mark.parametrize(
+    ("path", "field"),
+    [("/trucks", "registration"), ("/terminals", "name"), ("/terminals", "city")],
+)
+def test_control_characters_are_refused(
+    client: TestClient,
+    add_user: Callable[..., User],
+    test_engine: Engine,
+    path: str,
+    field: str,
+) -> None:
+    carrier = _carrier(test_engine)
+    _sign_in(client, add_user)
+    body = _truck_body(carrier) if path == "/trucks" else _terminal_body()
+    body[field] = "DEMO\u0000X"
+    assert client.post(path, json=body).status_code == 422
+
+
+def test_archived_rows_are_restored_before_editing(
+    client: TestClient, add_user: Callable[..., User], test_engine: Engine
+) -> None:
+    truck = _truck(test_engine, _carrier(test_engine))
+    terminal = _terminal(test_engine)
+    _set_archived(test_engine, "trucks", truck)
+    _set_archived(test_engine, "locations", terminal)
+    _sign_in(client, add_user)
+
+    for path in (f"/trucks/{truck}", f"/terminals/{terminal}"):
+        response = client.patch(path, json={})
+        assert response.status_code == 409 and response.json()["detail"] == "row_archived"
+
+
+def test_writes_are_logged_with_user_and_row(
+    client: TestClient,
+    add_user: Callable[..., User],
+    test_engine: Engine,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    truck = _truck(test_engine, _carrier(test_engine))
+    _sign_in(client, add_user)
+
+    with caplog.at_level("INFO", logger="fleetfreight.registers"):
+        client.post(f"/trucks/{truck}/archive")
+
+    [record] = [r for r in caplog.records if r.name == "fleetfreight.registers"]
+    assert f"archive: truck {truck} by user" in record.getMessage()
+
+
+# --- rules that span tables (domain review)
+
+
+def _linehaul(engine: Engine, origin: uuid.UUID, destination: uuid.UUID, **kw: Any) -> uuid.UUID:
+    values: dict[str, Any] = {
+        "origin_terminal_id": origin,
+        "destination_terminal_id": destination,
+        "weekdays": [1, 2, 3, 4, 5],
+        "departure_time": "21:00",
+        "cutoff_time": "18:00",
+        "arrival_day": 1,
+        "arrival_time": "03:00",
+        "delivery_days": 1,
+        "valid_from": "2026-01-01",
+        **kw,
+    }
+    return _insert(engine, "ltl_linehauls", **values)
+
+
+def test_cold_storage_stays_while_a_thermo_linehaul_runs(
+    client: TestClient, add_user: Callable[..., User], test_engine: Engine
+) -> None:
+    cold_a = _terminal(test_engine, "Demo Cold A", cold_storage=True)
+    cold_b = _terminal(test_engine, "Demo Cold B", cold_storage=True)
+    line = _linehaul(test_engine, cold_a, cold_b, temperature_controlled=True)
+    _sign_in(client, add_user)
+
+    response = client.patch(f"/terminals/{cold_b}", json={"cold_storage": False})
+    assert response.status_code == 409 and response.json()["detail"] == "thermo_linehaul_active"
+
+    # An ended line no longer holds the terminal.
+    with test_engine.begin() as conn:
+        conn.execute(
+            text("UPDATE ltl_linehauls SET valid_until = '2026-01-31' WHERE id = :id"), {"id": line}
+        )
+    assert client.patch(f"/terminals/{cold_b}", json={"cold_storage": False}).status_code == 200
+
+
+def test_linehaul_terminal_keeps_country_and_is_not_archived(
+    client: TestClient, add_user: Callable[..., User], test_engine: Engine
+) -> None:
+    a = _terminal(test_engine, "Demo A")
+    b = _terminal(test_engine, "Demo B")
+    _linehaul(test_engine, a, b)
+    _sign_in(client, add_user)
+
+    moved = client.patch(f"/terminals/{a}", json={"timezone": "Europe/Stockholm"})
+    assert moved.status_code == 409 and moved.json()["detail"] == "linehaul_active"
+    archived = client.post(f"/terminals/{a}/archive")
+    assert archived.status_code == 409 and archived.json()["detail"] == "linehaul_active"
+    # Other edits work.
+    assert client.patch(f"/terminals/{a}", json={"loading_docks": 9}).status_code == 200
+
+
+def test_equipment_of_an_archived_carrier_is_not_restored(
+    client: TestClient, add_user: Callable[..., User], test_engine: Engine
+) -> None:
+    carrier = _carrier(test_engine)
+    truck = _truck(test_engine, carrier)
+    trailer = _trailer(test_engine, carrier)
+    for table, row in (("trucks", truck), ("load_units", trailer), ("carriers", carrier)):
+        _set_archived(test_engine, table, row)
+    _sign_in(client, add_user)
+
+    for path in (f"/trucks/{truck}/unarchive", f"/load-units/{trailer}/unarchive"):
+        response = client.post(path)
+        assert response.status_code == 409 and response.json()["detail"] == "carrier_archived"
+
+
+def test_cross_table_refusals_have_codes(
+    client: TestClient, add_user: Callable[..., User], test_engine: Engine
+) -> None:
+    carrier = _carrier(test_engine)
+    other = _carrier(test_engine, "Demo Other Oy")
+    truck = _truck(test_engine, carrier, type="rigid_truck", length_m="9.50")
+    _body(test_engine, carrier, truck)
+    port = _location(test_engine, "Demo Port", type="port")
+    _sign_in(client, add_user)
+
+    def detail(response: Any) -> str:
+        assert response.status_code == 422
+        return str(response.json()["detail"])
+
+    assert detail(client.patch(f"/trucks/{truck}", json={"carrier_id": str(other)})) == (
+        "fixed_body_host"
+    )
+    assert detail(client.post("/trucks", json=_truck_body(uuid.uuid4()))) == "carrier_inactive"
+    body = _truck_body(carrier, home_location_id=str(port))
+    assert detail(client.post("/trucks", json=body)) == "home_invalid"

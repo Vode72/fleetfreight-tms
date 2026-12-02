@@ -8,19 +8,29 @@ PATCH takes any subset of the fields: the stored row and the change are merged a
 result is validated, so a partial update can never leave a combination the rules refuse.
 """
 
+import logging
+import re
 from datetime import UTC, datetime
 from decimal import Decimal
 from typing import Annotated, Any, Self
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, status
-from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator, model_validator
-from sqlalchemy import select
-from sqlalchemy.exc import IntegrityError
+from pydantic import (
+    AfterValidator,
+    BaseModel,
+    ConfigDict,
+    Field,
+    ValidationError,
+    field_validator,
+    model_validator,
+)
+from sqlalchemy import or_, select
+from sqlalchemy.exc import DataError, IntegrityError
 from sqlalchemy.orm import Session, aliased
 
 from app.auth.deps import AuthContext, current_context, require_role
-from db.models import Carrier, Customer, LoadUnit, Location, Truck
+from db.models import Carrier, Customer, LoadUnit, Location, LtlLinehaul, Truck
 from db.session import get_session
 from domain.equipment import (
     LoadUnitType,
@@ -40,6 +50,8 @@ from domain.registers import archive, normalize_registration
 from domain.roles import Role
 
 router = APIRouter(tags=["registers"])
+# Who changed what and when (no personal data: user and row ids only).
+audit = logging.getLogger("fleetfreight.registers")
 
 SessionDep = Annotated[Session, Depends(get_session)]
 ReaderDep = Annotated[AuthContext, Depends(current_context)]
@@ -55,6 +67,28 @@ _DUPLICATES = {
     "uq_load_units_registration": "registration_taken",
     "uq_locations_name": "name_taken",
 }
+# Other 409 codes: fixed_body_active, truck_archived, carrier_archived, row_archived,
+# linehaul_active, thermo_linehaul_active. Rule refusals that span tables are 422 with a code:
+# carrier_inactive, home_invalid, fixed_body_host.
+
+_CONTROL_CHARS = re.compile(r"[\x00-\x1f\x7f]")
+
+
+def _no_control_chars(value: str) -> str:
+    """Control characters (NUL above all, which PostgreSQL refuses) never reach the database."""
+    if _CONTROL_CHARS.search(value):
+        raise ValueError("control characters are not allowed")
+    return value
+
+
+_Clean = AfterValidator(_no_control_chars)
+Text20 = Annotated[str, Field(max_length=20), _Clean]
+Text30 = Annotated[str, Field(max_length=30), _Clean]
+Text64 = Annotated[str, Field(max_length=64), _Clean]
+Text100 = Annotated[str, Field(max_length=100), _Clean]
+Text200 = Annotated[str, Field(max_length=200), _Clean]
+Text500 = Annotated[str, Field(max_length=500), _Clean]
+
 
 Length = Annotated[Decimal, Field(gt=0, max_digits=5, decimal_places=2)]
 Temperature = Annotated[Decimal, Field(ge=-99, le=99, max_digits=4, decimal_places=1)]
@@ -68,7 +102,7 @@ Weight = Annotated[int, Field(gt=0, le=200_000)]
 class TruckFields(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    registration: Annotated[str, Field(max_length=30)]
+    registration: Text30
     type: TruckType
     carrier_id: UUID
     length_m: Length
@@ -111,7 +145,7 @@ class TruckPatch(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
 
-    registration: Annotated[str, Field(max_length=30)] | None = None
+    registration: Text30 | None = None
     type: TruckType | None = None
     carrier_id: UUID | None = None
     length_m: Length | None = None
@@ -139,12 +173,12 @@ class TruckDetail(TruckFields):
 class TerminalFields(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    name: Annotated[str, Field(max_length=200)]
-    address: Annotated[str, Field(max_length=500)] | None = None
-    postal_code: Annotated[str, Field(max_length=20)] | None = None
-    city: Annotated[str, Field(max_length=100)] | None = None
+    name: Text200
+    address: Text500 | None = None
+    postal_code: Text20 | None = None
+    city: Text100 | None = None
     country: Annotated[str, Field(pattern="^[A-Z]{2}$")]
-    timezone: Annotated[str, Field(max_length=64)]
+    timezone: Text64
     latitude: Annotated[Coordinate, Field(ge=-90, le=90)] | None = None
     longitude: Annotated[Coordinate, Field(ge=-180, le=180)] | None = None
     loading_docks: Annotated[int, Field(ge=1, le=1000)]
@@ -199,12 +233,12 @@ class TerminalPatch(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
 
-    name: Annotated[str, Field(max_length=200)] | None = None
-    address: Annotated[str, Field(max_length=500)] | None = None
-    postal_code: Annotated[str, Field(max_length=20)] | None = None
-    city: Annotated[str, Field(max_length=100)] | None = None
+    name: Text200 | None = None
+    address: Text500 | None = None
+    postal_code: Text20 | None = None
+    city: Text100 | None = None
     country: Annotated[str, Field(pattern="^[A-Z]{2}$")] | None = None
-    timezone: Annotated[str, Field(max_length=64)] | None = None
+    timezone: Text64 | None = None
     latitude: Annotated[Coordinate, Field(ge=-90, le=90)] | None = None
     longitude: Annotated[Coordinate, Field(ge=-180, le=180)] | None = None
     loading_docks: Annotated[int, Field(ge=1, le=1000)] | None = None
@@ -291,14 +325,15 @@ def _utc(value: datetime | None) -> datetime | None:
     return value.astimezone(UTC) if value is not None else None
 
 
-def _rule_error(error: ValueError) -> HTTPException:
-    return HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, str(error))
-
-
 def _commit(session: Session) -> None:
     """Commit; a duplicate registration or name becomes 409 with a stable code."""
     try:
         session.commit()
+    except DataError as error:
+        session.rollback()
+        raise HTTPException(
+            status.HTTP_422_UNPROCESSABLE_CONTENT, "a value does not fit the database"
+        ) from error
     except IntegrityError as error:
         session.rollback()
         constraint = getattr(getattr(error.orig, "diag", None), "constraint_name", None)
@@ -310,10 +345,43 @@ def _commit(session: Session) -> None:
         ) from error
 
 
+def _audit(ctx: AuthContext, action: str, kind: str, row_id: UUID) -> None:
+    audit.info("register %s: %s %s by user %s", action, kind, row_id, ctx.user.id)
+
+
+def _not_archived(archived_at: datetime | None) -> None:
+    """An archived row is restored before it is edited (the UI offers only Restore)."""
+    if archived_at is not None:
+        raise HTTPException(status.HTTP_409_CONFLICT, "row_archived")
+
+
+def _carrier_archived(session: Session, carrier_id: UUID) -> None:
+    """Equipment of a carrier that has been archived stays archived (restore the carrier first)."""
+    carrier = session.get(Carrier, carrier_id)
+    if carrier is not None and carrier.archived_at is not None:
+        raise HTTPException(status.HTTP_409_CONFLICT, "carrier_archived")
+
+
+def _current_linehauls(
+    session: Session, terminal_id: UUID, *, thermo_only: bool = False
+) -> list[LtlLinehaul]:
+    """LTL linehauls from or to the terminal that are valid today or later (D96)."""
+    query = select(LtlLinehaul).where(
+        or_(
+            LtlLinehaul.origin_terminal_id == terminal_id,
+            LtlLinehaul.destination_terminal_id == terminal_id,
+        ),
+        or_(LtlLinehaul.valid_until.is_(None), LtlLinehaul.valid_until >= datetime.now(UTC).date()),
+    )
+    if thermo_only:
+        query = query.where(LtlLinehaul.temperature_controlled.is_(True))
+    return list(session.scalars(query))
+
+
 def _active_carrier(session: Session, carrier_id: UUID) -> Carrier:
     carrier = session.get(Carrier, carrier_id)
     if carrier is None or carrier.archived_at is not None:
-        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "unknown or archived carrier")
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "carrier_inactive")
     return carrier
 
 
@@ -324,10 +392,7 @@ def _active_home(session: Session, location_id: UUID) -> Location:
         or place.archived_at is not None
         or LocationType(place.type) not in HOME_LOCATION_TYPES
     ):
-        raise HTTPException(
-            status.HTTP_422_UNPROCESSABLE_CONTENT,
-            "home location must be an active terminal or depot",
-        )
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "home_invalid")
     return place
 
 
@@ -410,7 +475,9 @@ def _check_truck_links(session: Session, truck: Truck | None, row: TruckFields) 
                     load_unit_carrier_id=body.carrier_id,
                 )
             except ValueError as error:
-                raise _rule_error(error) from error
+                raise HTTPException(
+                    status.HTTP_422_UNPROCESSABLE_CONTENT, "fixed_body_host"
+                ) from error
 
 
 # --- form choices
@@ -451,11 +518,12 @@ def get_truck(truck_id: UUID, _: ReaderDep, session: SessionDep) -> TruckDetail:
 
 
 @router.post("/trucks", response_model=TruckDetail, status_code=status.HTTP_201_CREATED)
-def create_truck(body: TruckFields, _: EditorDep, session: SessionDep) -> TruckDetail:
+def create_truck(body: TruckFields, ctx: EditorDep, session: SessionDep) -> TruckDetail:
     _check_truck_links(session, None, body)
     truck = Truck(**_truck_values(body))
     session.add(truck)
     _commit(session)
+    _audit(ctx, "create", "truck", truck.id)
     return _truck_detail(session, truck)
 
 
@@ -467,20 +535,22 @@ def _truck_values(row: TruckFields) -> dict[str, Any]:
 
 @router.patch("/trucks/{truck_id}", response_model=TruckDetail)
 def update_truck(
-    truck_id: UUID, body: TruckPatch, _: EditorDep, session: SessionDep
+    truck_id: UUID, body: TruckPatch, ctx: EditorDep, session: SessionDep
 ) -> TruckDetail:
     truck = _truck_or_404(session, truck_id)
+    _not_archived(truck.archived_at)
     current = {c: getattr(truck, c) for c in _TRUCK_COLUMNS}
     row = _validated(TruckFields, _merge(current, body, _TRUCK_REQUIRED))
     _check_truck_links(session, truck, row)
     for column, value in _truck_values(row).items():
         setattr(truck, column, value)
     _commit(session)
+    _audit(ctx, "update", "truck", truck.id)
     return _truck_detail(session, truck)
 
 
 @router.post("/trucks/{truck_id}/archive", response_model=ArchiveState)
-def archive_truck(truck_id: UUID, _: EditorDep, session: SessionDep) -> ArchiveState:
+def archive_truck(truck_id: UUID, ctx: EditorDep, session: SessionDep) -> ArchiveState:
     truck = _truck_or_404(session, truck_id)
     body = _fixed_body(session, truck.id)
     if body is not None and body.archived_at is None:
@@ -489,14 +559,17 @@ def archive_truck(truck_id: UUID, _: EditorDep, session: SessionDep) -> ArchiveS
         raise HTTPException(status.HTTP_409_CONFLICT, "fixed_body_active")
     truck.archived_at = archive(truck.archived_at, datetime.now(UTC))
     _commit(session)
+    _audit(ctx, "archive", "truck", truck.id)
     return ArchiveState(id=truck.id, archived_at=_utc(truck.archived_at))
 
 
 @router.post("/trucks/{truck_id}/unarchive", response_model=ArchiveState)
-def unarchive_truck(truck_id: UUID, _: EditorDep, session: SessionDep) -> ArchiveState:
+def unarchive_truck(truck_id: UUID, ctx: EditorDep, session: SessionDep) -> ArchiveState:
     truck = _truck_or_404(session, truck_id)
+    _carrier_archived(session, truck.carrier_id)
     truck.archived_at = None
     _commit(session)
+    _audit(ctx, "unarchive", "truck", truck.id)
     return ArchiveState(id=truck.id, archived_at=None)
 
 
@@ -504,23 +577,26 @@ def unarchive_truck(truck_id: UUID, _: EditorDep, session: SessionDep) -> Archiv
 
 
 @router.post("/load-units/{unit_id}/archive", response_model=ArchiveState)
-def archive_load_unit(unit_id: UUID, _: EditorDep, session: SessionDep) -> ArchiveState:
+def archive_load_unit(unit_id: UUID, ctx: EditorDep, session: SessionDep) -> ArchiveState:
     unit = _load_unit_or_404(session, unit_id)
     unit.archived_at = archive(unit.archived_at, datetime.now(UTC))
     _commit(session)
+    _audit(ctx, "archive", "load_unit", unit.id)
     return ArchiveState(id=unit.id, archived_at=_utc(unit.archived_at))
 
 
 @router.post("/load-units/{unit_id}/unarchive", response_model=ArchiveState)
-def unarchive_load_unit(unit_id: UUID, _: EditorDep, session: SessionDep) -> ArchiveState:
+def unarchive_load_unit(unit_id: UUID, ctx: EditorDep, session: SessionDep) -> ArchiveState:
     unit = _load_unit_or_404(session, unit_id)
     if unit.type == LoadUnitType.FIXED_BODY.value and unit.truck_id is not None:
         truck = session.get(Truck, unit.truck_id)
         if truck is not None and truck.archived_at is not None:
             # A body cannot be in use while its truck is archived: restore the truck first.
             raise HTTPException(status.HTTP_409_CONFLICT, "truck_archived")
+    _carrier_archived(session, unit.carrier_id)
     unit.archived_at = None
     _commit(session)
+    _audit(ctx, "unarchive", "load_unit", unit.id)
     return ArchiveState(id=unit.id, archived_at=None)
 
 
@@ -533,37 +609,57 @@ def get_terminal(terminal_id: UUID, _: ReaderDep, session: SessionDep) -> Termin
 
 
 @router.post("/terminals", response_model=TerminalDetail, status_code=status.HTTP_201_CREATED)
-def create_terminal(body: TerminalFields, _: EditorDep, session: SessionDep) -> TerminalDetail:
+def create_terminal(body: TerminalFields, ctx: EditorDep, session: SessionDep) -> TerminalDetail:
     place = Location(type=LocationType.TERMINAL.value, **body.model_dump())
     session.add(place)
     _commit(session)
+    _audit(ctx, "create", "terminal", place.id)
     return _terminal_detail(place)
 
 
 @router.patch("/terminals/{terminal_id}", response_model=TerminalDetail)
 def update_terminal(
-    terminal_id: UUID, body: TerminalPatch, _: EditorDep, session: SessionDep
+    terminal_id: UUID, body: TerminalPatch, ctx: EditorDep, session: SessionDep
 ) -> TerminalDetail:
     place = _terminal_or_404(session, terminal_id)
+    _not_archived(place.archived_at)
     current = {c: getattr(place, c) for c in _TERMINAL_COLUMNS}
     row = _validated(TerminalFields, _merge(current, body, _TERMINAL_REQUIRED))
+    # Linehauls rest on the terminal: a thermo line needs its cold storage (D33), and the
+    # timetable is local time in the terminal's country and time zone (D96). The planner ends
+    # or moves the lines first (rule 8); a place that really moves is a new row.
+    if (
+        place.cold_storage
+        and not row.cold_storage
+        and _current_linehauls(session, place.id, thermo_only=True)
+    ):
+        raise HTTPException(status.HTTP_409_CONFLICT, "thermo_linehaul_active")
+    if (row.country, row.timezone) != (place.country, place.timezone) and _current_linehauls(
+        session, place.id
+    ):
+        raise HTTPException(status.HTTP_409_CONFLICT, "linehaul_active")
     for column, value in row.model_dump().items():
         setattr(place, column, value)
     _commit(session)
+    _audit(ctx, "update", "terminal", place.id)
     return _terminal_detail(place)
 
 
 @router.post("/terminals/{terminal_id}/archive", response_model=ArchiveState)
-def archive_terminal(terminal_id: UUID, _: EditorDep, session: SessionDep) -> ArchiveState:
+def archive_terminal(terminal_id: UUID, ctx: EditorDep, session: SessionDep) -> ArchiveState:
     place = _terminal_or_404(session, terminal_id)
+    if _current_linehauls(session, place.id):
+        raise HTTPException(status.HTTP_409_CONFLICT, "linehaul_active")
     place.archived_at = archive(place.archived_at, datetime.now(UTC))
     _commit(session)
+    _audit(ctx, "archive", "terminal", place.id)
     return ArchiveState(id=place.id, archived_at=_utc(place.archived_at))
 
 
 @router.post("/terminals/{terminal_id}/unarchive", response_model=ArchiveState)
-def unarchive_terminal(terminal_id: UUID, _: EditorDep, session: SessionDep) -> ArchiveState:
+def unarchive_terminal(terminal_id: UUID, ctx: EditorDep, session: SessionDep) -> ArchiveState:
     place = _terminal_or_404(session, terminal_id)
     place.archived_at = None
     _commit(session)
+    _audit(ctx, "unarchive", "terminal", place.id)
     return ArchiveState(id=place.id, archived_at=None)

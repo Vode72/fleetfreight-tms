@@ -425,3 +425,17 @@ describe("register form rules", () => {
     expect(saveFailure(500, null).message).toBe("registers.errors.saveFailed");
   });
 });
+
+describe("cross-table refusals", () => {
+  it("names the field for rule codes", () => {
+    expect(saveFailure(422, { detail: "fixed_body_host" })).toEqual({
+      message: "registers.errors.fixedBodyHost",
+      fields: { type: "registers.errors.fixedBodyHost" },
+    });
+    expect(saveFailure(422, { detail: "home_invalid" }).fields).toEqual({
+      home_location_id: "registers.errors.homeInvalid",
+    });
+    expect(saveFailure(409, { detail: "linehaul_active" }).message).toBe("registers.errors.linehaulActive");
+    expect(saveFailure(409, { detail: "carrier_archived" }).message).toBe("registers.errors.carrierArchived");
+  });
+});

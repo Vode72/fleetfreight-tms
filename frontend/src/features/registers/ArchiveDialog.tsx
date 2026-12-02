@@ -66,15 +66,15 @@ export function ArchiveDialog({
     try {
       const result = await send(target);
       if (result.data) {
+        // The panel closes; no state update after this.
         onDone();
         return;
       }
       setError(t(saveFailure(result.response.status, result.error).message));
     } catch {
       setError(t("registers.errors.saveFailed"));
-    } finally {
-      setBusy(false);
     }
+    setBusy(false);
   };
 
   return (

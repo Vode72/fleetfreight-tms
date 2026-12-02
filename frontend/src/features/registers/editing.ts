@@ -47,6 +47,17 @@ const CONFLICTS: Partial<Record<string, ErrorKey>> = {
   name_taken: "registers.errors.nameTaken",
   fixed_body_active: "registers.errors.fixedBodyActive",
   truck_archived: "registers.errors.truckArchived",
+  row_archived: "registers.errors.rowArchived",
+  carrier_archived: "registers.errors.carrierArchived",
+  linehaul_active: "registers.errors.linehaulActive",
+  thermo_linehaul_active: "registers.errors.thermoLinehaulActive",
+};
+
+/** Rule refusals that span tables (422 with a code) and the field they belong to. */
+const RULES: Partial<Record<string, { message: ErrorKey; field: string }>> = {
+  carrier_inactive: { message: "registers.errors.carrierInactive", field: "carrier_id" },
+  home_invalid: { message: "registers.errors.homeInvalid", field: "home_location_id" },
+  fixed_body_host: { message: "registers.errors.fixedBodyHost", field: "type" },
 };
 
 export interface SaveFailure {
@@ -62,11 +73,20 @@ export function saveFailure(status: number, body: unknown): SaveFailure {
   const conflict = typeof detail === "string" ? CONFLICTS[detail] : undefined;
   if (status === 409 && conflict) {
     const message = conflict;
-    const field = detail === "registration_taken" ? "registration" : detail === "name_taken" ? "name" : null;
+    const field =
+      detail === "registration_taken"
+        ? "registration"
+        : detail === "name_taken"
+          ? "name"
+          : detail === "thermo_linehaul_active"
+            ? "cold_storage"
+            : null;
     return { message, fields: field ? { [field]: message } : {} };
   }
   if (status === 403) return { message: "registers.errors.forbidden", fields: {} };
   if (status === 404) return { message: "registers.errors.notFound", fields: {} };
+  const rule = typeof detail === "string" ? RULES[detail] : undefined;
+  if (status === 422 && rule) return { message: rule.message, fields: { [rule.field]: rule.message } };
   if (status === 422) {
     const fields: FieldErrors = {};
     if (Array.isArray(detail)) {

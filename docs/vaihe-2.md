@@ -104,11 +104,20 @@ Tonin hyväksymä rajaus 1.12.2026: ensin pelkkä lukeminen, muokkaus omana PR:n
 
 ### Rekisterien muokkaus, osa 1 (D72, D81) · haara `feat/register-editing`
 Tonin hyväksymä rajaus 2.12.2026: vetoautot ja terminaalit lisätään ja muokataan lomakkeella, ja kaikki kolme rekisteriä voi arkistoida ja palauttaa. Kuormatilan lomake on oma PR:nsä (osa 2), koska rivillä on paljon sääntöjä (D39, D75, D76).
-- **Oikeudet:** admin ja planner kirjoittavat, viewer lukee. Planner saa arkistoida, koska kaluston poistuminen käytöstä on liikenteenohjauksen arkea (Toni 2.12.2026). Fyysistä poistoa ei tarjota (D72: vain admin ja vain viittaamaton rivi, myöhemmin).
+- **Oikeudet:** admin ja planner kirjoittavat, viewer lukee. Planner saa arkistoida, koska kaluston poistuminen käytöstä on liikenteenohjauksen arkea (Toni 2.12.2026). Avoin: koskeeko sama terminaaleja, vai rajataanko terminaalin arkistointi adminille. Fyysistä poistoa ei tarjota (D72: vain admin ja vain viittaamaton rivi, myöhemmin).
 - **API:** `GET /register-options` (aktiiviset kuljetusliikkeet ja kotipaikat: terminaalit ja varikot), `GET`/`POST`/`PATCH` `/trucks` ja `/terminals`, `POST .../archive` ja `.../unarchive` vetoautoille, kuormatiloille ja terminaaleille. PATCH yhdistää tallennetun rivin ja muutoksen ja tarkistaa kokonaisuuden samoilla domain-säännöillä kuin kanta (`validate_vehicle`, `validate_truck`, `validate_terminal_fields`, postinumero, aikavyöhyke). Rekisterinumero tallennetaan isoilla kirjaimilla. Sama rekisterinumero tai paikan nimi → 409 (`registration_taken`, `name_taken`).
-- **Säännöt:** uusi tai vaihdettu kuljetusliike ja kotipaikka on oltava aktiivisia; jo tallennettu arkistoitu kotipaikka saa jäädä (historia, D72). Kiinteän korin auto pysyy saman kuljetusliikkeen kuorma-autona (`validate_fixed_body_host`). Autoa ei arkistoida, kun sen kiinteä kori on käytössä, eikä koria palauteta ennen autoa (409, liikenteenohjaaja päättää, sääntö 8).
+- **Säännöt:** uusi tai vaihdettu kuljetusliike ja kotipaikka on oltava aktiivisia (`carrier_inactive`, `home_invalid`); jo tallennettu arkistoitu kotipaikka saa jäädä (historia, D72). Kiinteän korin auto pysyy saman kuljetusliikkeen kuorma-autona (`fixed_body_host`). Autoa ei arkistoida, kun sen kiinteä kori on käytössä, eikä koria palauteta ennen autoa. Arkistoidun kuljetusliikkeen kalustoa ei palauteta (`carrier_archived`). Arkistoitua riviä ei muokata ennen palautusta (`row_archived`). Terminaali, josta tai johon kulkee voimassa oleva tai tuleva LTL-runkolinja (D96), ei menetä kylmätilaa thermo-linjan aikana (D33, `thermo_linehaul_active`), eikä sen maata, aikavyöhykettä tai arkistointia muuteta (`linehaul_active`). Kaikki estot ovat 409/422 vakaalla koodilla, ja liikenteenohjaaja päättää jatkon (sääntö 8).
+- **Jäljitettävyys:** jokainen kirjoitus kirjataan lokiin `fleetfreight.registers` (toiminto, rivin ja käyttäjän tunniste). Ohjausmerkit hylätään tekstikentissä.
 - **Näkymä:** "Lisää"-painike ja rivikohtaiset Muokkaa / Arkistoi / Palauta; lomake sivupaneelissa, puhelimella koko ruudulla (D81); arkistointi kysyy vahvistuksen. Lomake tarkistaa samat säännöt ennen lähetystä, jotta virheet näkyvät käyttäjän kielellä kentän alla. Viewer ei näe muokkauspainikkeita (palvelin tarkistaa roolin aina).
 - **Ei tässä:** kuormatilan lomake, kelpoisuusjaksot (ATP, katsastus; D67, D70), aukioloajat, fyysinen poisto.
+- **Kirjattu myöhemmäksi (ff-logistiikka 2.12.2026):**
+  - 2C-2: Job tallentaa avaushetken kuljetusliikkeen ja rekisterinumeron, koska auton kuljetusliike voi vaihtua (D18, D98); auton tai kuormatilan arkistointi tarkistaa tulevat Jobit, tripit ja varaukset.
+  - Oma revisio: rekisteröintimaa (`registration_country`) autolle, kuormatilalle ja dollylle; yksilöinti parista maa + tunnus ilman välilyöntejä ja viivoja.
+  - Terminaalin maan ja aikavyöhykkeen yhteensopivuus (esim. FI + Europe/Stockholm) varoituksena; terminaalin omistaja (oma / kumppani).
+  - Kuljetusliikkeen arkistointi: mitä sen kalustolle ja kuljettajille tapahtuu (esto, varoitus vai planner arkistoi itse).
+  - Dokumentit (vaihe 6) tallentavat paikan ja rekisterinumeron dokumentin syntyhetken muodossa.
+  - Kuormatilan lomake (osa 2): HCT-yhdistelmän takakytkentä (D61); auton ADR-hyväksyntä kelpoisuusjaksona (D70).
+  - Rinnakkaiset muokkaukset: optimistinen lukitus (`updated_at`) ja rivilukitus auton ja korin arkistointiin.
 - **Valmis kun:** lisäys, muokkaus, arkistointi ja palautus toimivat adminilla ja plannerilla työpöydällä ja puhelimella, viewer saa 403, testit menevät läpi
 
 ### 2C Kuorma ja keikka · tulossa

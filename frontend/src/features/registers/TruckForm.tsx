@@ -247,6 +247,7 @@ export function TruckForm({
               label={t("registers.columns.type")}
               required
               value={values.type}
+              error={errors.type}
               options={TRUCK_TYPES.map((v) => ({ value: v, label: t(`registers.truckType.${v}`) }))}
               hint={current?.fixed_body_registration ? t("registers.form.hasFixedBody", { registration: current.fixed_body_registration }) : undefined}
               onChange={(v) => {
@@ -267,6 +268,7 @@ export function TruckForm({
             <SelectField
               label={t("registers.columns.home")}
               value={values.home_location_id}
+              error={errors.home_location_id}
               options={homeOptions}
               emptyLabel={t("registers.form.noHome")}
               onChange={(v) => {
