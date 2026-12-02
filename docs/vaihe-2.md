@@ -1,6 +1,6 @@
 # Vaihe 2: tietomalli
 
-Tila: **käynnissä** (2A, tietomalli v1, 2B-1, 2B-2 ja 2B-3a valmiit; 2B-3b ja 2B-3e valmiit; 2B-3c osat 1 ja 2 tehty, seuraavaksi osa 3; kuljetusliikkeen merkki ja kotimaan hinnasto D98 tehty, D97–D100 Ehdotus; rekisterinäkymien lukuosa tehty, odottaa katselmointia) · Päivitetty 1.12.2026
+Tila: **käynnissä** (2A, tietomalli v1, 2B-1, 2B-2 ja 2B-3a valmiit; 2B-3b ja 2B-3e valmiit; 2B-3c osat 1 ja 2 tehty, seuraavaksi osa 3; kuljetusliikkeen merkki ja kotimaan hinnasto D98 tehty, D97–D100 Ehdotus; rekisterinäkymien lukuosa yhdistetty (PR #46), seuraavaksi muokkaus; A2 → D102 Ehdotus) · Päivitetty 2.12.2026
 
 Tavoite: koko tietomalli v1 (`suunnitelma.md` luku 3) Alembic-revisioina, tilakoneet testeineen ja
 yhdistetty demodata, jonka päälle vaiheen 4 läpimenevä polku rakennetaan. Taulut luodaan luvun 3
@@ -95,12 +95,12 @@ Toteutusjärjestys: 1. tietomalli (laajennetaan olemassa olevia tauluja, ei rinn
 
 `trips`- ja `nodes`-tauluja ei luoda tässä PR:ssä. Näkymät (D100) tehdään tietomallin jälkeen (vaihe 4, mobiili D81).
 
-### Rekisterinäkymät (D72, D81) · lukuosa tehty, haara `feat/register-views`
+### Rekisterinäkymät (D72, D81) · lukuosa yhdistetty, PR #46
 Tonin hyväksymä rajaus 1.12.2026: ensin pelkkä lukeminen, muokkaus omana PR:nään. Vetoautot-välilehdellä näytetään kaikki vetoyksiköt (vetoautot ja kuorma-autot, D78) tyyppisuodattimella.
 - **API (vain luku, kaikki roolit):** `GET /trucks`, `GET /load-units`, `GET /terminals`. Haku (rekisterinumero; kuormatilalle myös kiinteän korin auton rekisterinumero; terminaalille nimi tai kaupunki, LIKE-merkit kirjaimellisesti, `domain/listing.py`), suodattimet (tyyppi, korityyppi, kuljetusliike, maa), sivutus (oletus 50, enintään 200). Arkistoidut piilossa, `include_archived=true` näyttää ne (D72). Oman kuljetusliikkeen nimi oman yrityksen asiakasriviltä (D73). Mitat ja lämpötilat desimaalimerkkijonoina.
 - **Näkymä:** sivupalkin "Rekisterit", välilehdet Vetoautot, Kuormatilat ja Terminaalit. Työpöydällä taulukko, puhelimella (≤ 640 px) kortit (D81). Haku viiveellä, "Näytä arkistoidut", arkistoidut merkitty. Terminaali ilman koordinaatteja näytetään merkinnällä "Sijainti puuttuu" (D101).
 - **Ei tässä:** lisäys- ja muokkauslomakkeet, yksityiskohtanäkymät, kartta (D101, 2C:n jälkeen).
-- **Valmis kun:** listat toimivat kaikilla rooleilla työpöydällä ja puhelimella, testit menevät läpi ✓; muokkaus omana PR:nään
+- **Valmis kun:** listat toimivat kaikilla rooleilla työpöydällä ja puhelimella, testit menevät läpi ✓ (yhdistetty 1.12.2026, PR #46); muokkaus omana PR:nään, seuraavaksi
 
 ### 2C Kuorma ja keikka · tulossa
 - Kuorma: `orders` (tyypit D54, kuormatyyppi D37, tavaralaji D56, Earliest/Latest ja aikatyyppi noudolle ja toimitukselle D80: `domain/time_types.py` valmis), `order_lines`, `dangerous_goods`, `temperature_requirements`
