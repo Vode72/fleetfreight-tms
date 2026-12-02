@@ -1,6 +1,6 @@
 # Vaihe 2: tietomalli
 
-Tila: **käynnissä** (2A, tietomalli v1, 2B-1, 2B-2 ja 2B-3a valmiit; 2B-3b ja 2B-3e valmiit; 2B-3c osat 1 ja 2 tehty, seuraavaksi osa 3; kuljetusliikkeen merkki ja kotimaan hinnasto D98 tehty, D97–D100 Ehdotus; rekisterinäkymien lukuosa yhdistetty (PR #46), seuraavaksi muokkaus; A2 → D102 Ehdotus) · Päivitetty 2.12.2026
+Tila: **käynnissä** (2A, tietomalli v1, 2B-1, 2B-2 ja 2B-3a valmiit; 2B-3b ja 2B-3e valmiit; 2B-3c osat 1 ja 2 tehty, seuraavaksi osa 3; kuljetusliikkeen merkki ja kotimaan hinnasto D98 tehty, D97–D100 Ehdotus; rekisterinäkymien lukuosa yhdistetty (PR #46), muokkauksen osa 1 tehty, odottaa katselmointia; A2 → D102 Ehdotus) · Päivitetty 2.12.2026
 
 Tavoite: koko tietomalli v1 (`suunnitelma.md` luku 3) Alembic-revisioina, tilakoneet testeineen ja
 yhdistetty demodata, jonka päälle vaiheen 4 läpimenevä polku rakennetaan. Taulut luodaan luvun 3
@@ -100,7 +100,16 @@ Tonin hyväksymä rajaus 1.12.2026: ensin pelkkä lukeminen, muokkaus omana PR:n
 - **API (vain luku, kaikki roolit):** `GET /trucks`, `GET /load-units`, `GET /terminals`. Haku (rekisterinumero; kuormatilalle myös kiinteän korin auton rekisterinumero; terminaalille nimi tai kaupunki, LIKE-merkit kirjaimellisesti, `domain/listing.py`), suodattimet (tyyppi, korityyppi, kuljetusliike, maa), sivutus (oletus 50, enintään 200). Arkistoidut piilossa, `include_archived=true` näyttää ne (D72). Oman kuljetusliikkeen nimi oman yrityksen asiakasriviltä (D73). Mitat ja lämpötilat desimaalimerkkijonoina.
 - **Näkymä:** sivupalkin "Rekisterit", välilehdet Vetoautot, Kuormatilat ja Terminaalit. Työpöydällä taulukko, puhelimella (≤ 640 px) kortit (D81). Haku viiveellä, "Näytä arkistoidut", arkistoidut merkitty. Terminaali ilman koordinaatteja näytetään merkinnällä "Sijainti puuttuu" (D101).
 - **Ei tässä:** lisäys- ja muokkauslomakkeet, yksityiskohtanäkymät, kartta (D101, 2C:n jälkeen).
-- **Valmis kun:** listat toimivat kaikilla rooleilla työpöydällä ja puhelimella, testit menevät läpi ✓ (yhdistetty 1.12.2026, PR #46); muokkaus omana PR:nään, seuraavaksi
+- **Valmis kun:** listat toimivat kaikilla rooleilla työpöydällä ja puhelimella, testit menevät läpi ✓ (yhdistetty 1.12.2026, PR #46)
+
+### Rekisterien muokkaus, osa 1 (D72, D81) · haara `feat/register-editing`
+Tonin hyväksymä rajaus 2.12.2026: vetoautot ja terminaalit lisätään ja muokataan lomakkeella, ja kaikki kolme rekisteriä voi arkistoida ja palauttaa. Kuormatilan lomake on oma PR:nsä (osa 2), koska rivillä on paljon sääntöjä (D39, D75, D76).
+- **Oikeudet:** admin ja planner kirjoittavat, viewer lukee. Planner saa arkistoida, koska kaluston poistuminen käytöstä on liikenteenohjauksen arkea (Toni 2.12.2026). Fyysistä poistoa ei tarjota (D72: vain admin ja vain viittaamaton rivi, myöhemmin).
+- **API:** `GET /register-options` (aktiiviset kuljetusliikkeet ja kotipaikat: terminaalit ja varikot), `GET`/`POST`/`PATCH` `/trucks` ja `/terminals`, `POST .../archive` ja `.../unarchive` vetoautoille, kuormatiloille ja terminaaleille. PATCH yhdistää tallennetun rivin ja muutoksen ja tarkistaa kokonaisuuden samoilla domain-säännöillä kuin kanta (`validate_vehicle`, `validate_truck`, `validate_terminal_fields`, postinumero, aikavyöhyke). Rekisterinumero tallennetaan isoilla kirjaimilla. Sama rekisterinumero tai paikan nimi → 409 (`registration_taken`, `name_taken`).
+- **Säännöt:** uusi tai vaihdettu kuljetusliike ja kotipaikka on oltava aktiivisia; jo tallennettu arkistoitu kotipaikka saa jäädä (historia, D72). Kiinteän korin auto pysyy saman kuljetusliikkeen kuorma-autona (`validate_fixed_body_host`). Autoa ei arkistoida, kun sen kiinteä kori on käytössä, eikä koria palauteta ennen autoa (409, liikenteenohjaaja päättää, sääntö 8).
+- **Näkymä:** "Lisää"-painike ja rivikohtaiset Muokkaa / Arkistoi / Palauta; lomake sivupaneelissa, puhelimella koko ruudulla (D81); arkistointi kysyy vahvistuksen. Lomake tarkistaa samat säännöt ennen lähetystä, jotta virheet näkyvät käyttäjän kielellä kentän alla. Viewer ei näe muokkauspainikkeita (palvelin tarkistaa roolin aina).
+- **Ei tässä:** kuormatilan lomake, kelpoisuusjaksot (ATP, katsastus; D67, D70), aukioloajat, fyysinen poisto.
+- **Valmis kun:** lisäys, muokkaus, arkistointi ja palautus toimivat adminilla ja plannerilla työpöydällä ja puhelimella, viewer saa 403, testit menevät läpi
 
 ### 2C Kuorma ja keikka · tulossa
 - Kuorma: `orders` (tyypit D54, kuormatyyppi D37, tavaralaji D56, Earliest/Latest ja aikatyyppi noudolle ja toimitukselle D80: `domain/time_types.py` valmis), `order_lines`, `dangerous_goods`, `temperature_requirements`

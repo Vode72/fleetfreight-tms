@@ -3,8 +3,11 @@ import { useTranslation } from "react-i18next";
 
 import { api } from "../../api/client";
 import type { components } from "../../api/schema";
+import { ArchiveDialog, useCanEditRegisters, type ArchiveTarget, type RegisterKind } from "./ArchiveDialog";
 import { formatDecimal, formatInteger, formatRange } from "./format";
 import { RegisterList, type Column } from "./RegisterList";
+import { TerminalForm } from "./TerminalForm";
+import { TruckForm } from "./TruckForm";
 import type { FetchPage } from "./useRegisterList";
 
 type TruckItem = components["schemas"]["TruckItem"];
@@ -32,6 +35,69 @@ function useFormat() {
       features: (labels: (string | false)[]) => labels.filter(Boolean).join(", ") || none,
     };
   }, [t, language]);
+}
+
+/**
+ * Editing state of one list: which form or archive question is open, and a key that reloads the
+ * list after a save. `editing` is null (nothing open), "new" or a row id.
+ */
+function useListEditing(kind: RegisterKind) {
+  const { t } = useTranslation();
+  const canEdit = useCanEditRegisters();
+  const [editing, setEditing] = useState<string | null>(null);
+  const [archiveTarget, setArchiveTarget] = useState<ArchiveTarget | null>(null);
+  const [refreshKey, setRefreshKey] = useState(0);
+
+  const saved = useCallback(() => {
+    setEditing(null);
+    setArchiveTarget(null);
+    setRefreshKey((n) => n + 1);
+  }, []);
+
+  const rowActions = (item: { id: string; archived_at?: string | null }, label: string, editable: boolean) => (
+    <>
+      {editable && !item.archived_at && (
+        <button
+          type="button"
+          aria-label={t("registers.form.editRow", { label })}
+          onClick={() => {
+            setEditing(item.id);
+          }}
+        >
+          {t("registers.form.edit")}
+        </button>
+      )}
+      <button
+        type="button"
+        aria-label={t(item.archived_at ? "registers.archive.restoreRow" : "registers.archive.archiveRow", { label })}
+        onClick={() => {
+          setArchiveTarget({ kind, id: item.id, label, archived: Boolean(item.archived_at) });
+        }}
+      >
+        {t(item.archived_at ? "registers.archive.restore" : "registers.archive.archive")}
+      </button>
+    </>
+  );
+
+  const archiveDialog = archiveTarget && (
+    <ArchiveDialog
+      target={archiveTarget}
+      onDone={saved}
+      onClose={() => {
+        setArchiveTarget(null);
+      }}
+    />
+  );
+
+  return { canEdit, editing, setEditing, saved, refreshKey, rowActions, archiveDialog };
+}
+
+function AddButton({ label, onClick }: { label: string; onClick: () => void }) {
+  return (
+    <button type="button" className="edit-primary" onClick={onClick}>
+      {label}
+    </button>
+  );
 }
 
 /** Select with an "all" option; an empty value means no filter. */
@@ -77,6 +143,7 @@ export function TrucksList() {
   const { t } = useTranslation();
   const f = useFormat();
   const [type, setType] = useState<TruckType | "">("");
+  const edit = useListEditing("trucks");
 
   const fetchPage = useCallback<FetchPage<TruckItem>>(
     async (query, signal) => {
@@ -123,12 +190,25 @@ export function TrucksList() {
   );
 
   return (
+    <>
     <RegisterList
       label={t("registers.tabs.trucks")}
       searchHint={t("registers.searchHint.trucks")}
       columns={columns}
       fetchPage={fetchPage}
       filterKey={type}
+      refreshKey={edit.refreshKey}
+      toolbarActions={
+        edit.canEdit && (
+          <AddButton
+            label={t("registers.form.addTruck")}
+            onClick={() => {
+              edit.setEditing("new");
+            }}
+          />
+        )
+      }
+      rowActions={edit.canEdit ? (r) => edit.rowActions(r, r.registration, true) : undefined}
       filters={
         <FilterSelect
           label={t("registers.filters.type")}
@@ -140,6 +220,17 @@ export function TrucksList() {
         />
       }
     />
+    {edit.editing && (
+      <TruckForm
+        truckId={edit.editing === "new" ? null : edit.editing}
+        onSaved={edit.saved}
+        onClose={() => {
+          edit.setEditing(null);
+        }}
+      />
+    )}
+    {edit.archiveDialog}
+    </>
   );
 }
 
@@ -148,6 +239,8 @@ export function LoadUnitsList() {
   const f = useFormat();
   const [type, setType] = useState<LoadUnitType | "">("");
   const [bodyType, setBodyType] = useState<BodyType | "">("");
+  // The load unit form comes in its own PR; archiving works already.
+  const edit = useListEditing("loadUnits");
 
   const fetchPage = useCallback<FetchPage<LoadUnitItem>>(
     async (query, signal) => {
@@ -198,12 +291,15 @@ export function LoadUnitsList() {
   );
 
   return (
+    <>
     <RegisterList
       label={t("registers.tabs.loadUnits")}
       searchHint={t("registers.searchHint.loadUnits")}
       columns={columns}
       fetchPage={fetchPage}
       filterKey={`${type}|${bodyType}`}
+      refreshKey={edit.refreshKey}
+      rowActions={edit.canEdit ? (r) => edit.rowActions(r, r.registration, false) : undefined}
       filters={
         <>
           <FilterSelect
@@ -225,6 +321,8 @@ export function LoadUnitsList() {
         </>
       }
     />
+    {edit.archiveDialog}
+    </>
   );
 }
 
@@ -236,6 +334,7 @@ const fetchTerminals: FetchPage<TerminalItem> = async (query, signal) => {
 export function TerminalsList() {
   const { t } = useTranslation();
   const f = useFormat();
+  const edit = useListEditing("terminals");
 
   const columns = useMemo<Column<TerminalItem>[]>(
     () => [
@@ -267,12 +366,36 @@ export function TerminalsList() {
   );
 
   return (
+    <>
     <RegisterList
       label={t("registers.tabs.terminals")}
       searchHint={t("registers.searchHint.terminals")}
       columns={columns}
       fetchPage={fetchTerminals}
       filterKey=""
+      refreshKey={edit.refreshKey}
+      toolbarActions={
+        edit.canEdit && (
+          <AddButton
+            label={t("registers.form.addTerminal")}
+            onClick={() => {
+              edit.setEditing("new");
+            }}
+          />
+        )
+      }
+      rowActions={edit.canEdit ? (r) => edit.rowActions(r, r.name, true) : undefined}
     />
+    {edit.editing && (
+      <TerminalForm
+        terminalId={edit.editing === "new" ? null : edit.editing}
+        onSaved={edit.saved}
+        onClose={() => {
+          edit.setEditing(null);
+        }}
+      />
+    )}
+    {edit.archiveDialog}
+    </>
   );
 }

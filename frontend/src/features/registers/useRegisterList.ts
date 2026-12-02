@@ -40,11 +40,13 @@ export function useRegisterList<T>(
   fetchPage: FetchPage<T>,
   filterKey: string,
   query: BaseQuery,
+  /** Changing this reloads the same page (e.g. after a row was saved or archived). */
+  refreshKey = 0,
 ): { state: ListState<T>; retry: () => void } {
   const [attempt, setAttempt] = useState(0);
   const [result, setResult] = useState<Result<T> | null>(null);
   const { search, include_archived, limit, offset } = query;
-  const requestKey = JSON.stringify([filterKey, search ?? "", include_archived, limit, offset, attempt]);
+  const requestKey = JSON.stringify([filterKey, search ?? "", include_archived, limit, offset, attempt, refreshKey]);
 
   useEffect(() => {
     // One controller for both cancel and timeout: AbortSignal.any needs newer browsers than the
