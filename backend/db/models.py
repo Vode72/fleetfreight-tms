@@ -1023,6 +1023,10 @@ class LoadUnit(Base):
             name="ck_load_units_straps",
         ),
         CheckConstraint(
+            "lashing_strap_stf_dan IS NULL OR lashing_strap_stf_dan > 0",
+            name="ck_load_units_strap_stf",
+        ),
+        CheckConstraint(
             "lease_valid_from IS NULL OR lease_valid_until IS NULL"
             " OR lease_valid_from <= lease_valid_until",
             name="ck_load_units_lease_period",
@@ -1095,6 +1099,8 @@ class LoadUnit(Base):
     anti_slip_mats: Mapped[bool | None] = mapped_column(Boolean)
     lashing_strap_count: Mapped[int | None] = mapped_column(Integer)
     lashing_strap_capacity_dan: Mapped[int | None] = mapped_column(Integer)
+    # Standard tension force STF of the straps (top-over lashing is sized by it, D108).
+    lashing_strap_stf_dan: Mapped[int | None] = mapped_column(Integer)
     # D111: tail lift lifting capacity (only with a tail lift) and a pallet jack carried.
     tail_lift_capacity_kg: Mapped[int | None] = mapped_column(Integer)
     pallet_jack: Mapped[bool | None] = mapped_column(Boolean)

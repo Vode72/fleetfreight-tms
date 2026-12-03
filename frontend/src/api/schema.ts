@@ -525,6 +525,8 @@ export interface components {
             lashing_strap_count?: number | null;
             /** Lashing Strap Capacity Dan */
             lashing_strap_capacity_dan?: number | null;
+            /** Lashing Strap Stf Dan */
+            lashing_strap_stf_dan?: number | null;
             /** Tail Lift Capacity Kg */
             tail_lift_capacity_kg?: number | null;
             /** Pallet Jack */
@@ -661,6 +663,8 @@ export interface components {
             lashing_strap_count?: number | null;
             /** Lashing Strap Capacity Dan */
             lashing_strap_capacity_dan?: number | null;
+            /** Lashing Strap Stf Dan */
+            lashing_strap_stf_dan?: number | null;
             /** Tail Lift Capacity Kg */
             tail_lift_capacity_kg?: number | null;
             /** Pallet Jack */
@@ -796,6 +800,8 @@ export interface components {
             lashing_strap_count?: number | null;
             /** Lashing Strap Capacity Dan */
             lashing_strap_capacity_dan?: number | null;
+            /** Lashing Strap Stf Dan */
+            lashing_strap_stf_dan?: number | null;
             /** Tail Lift Capacity Kg */
             tail_lift_capacity_kg?: number | null;
             /** Pallet Jack */

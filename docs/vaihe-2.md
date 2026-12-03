@@ -154,13 +154,8 @@ Revisio `cd1e85922756`.
 - Sähkökytkettävyyden oletus: sähkö- ja hybridikoneet ovat kytkettäviä (hybridi = dieselkone sähköisellä varakäytöllä), dieselkoneiden tieto puuttuu kunnes kirjataan.
 - Downgrade pysähtyy, jos puoliperävaunulla on perälauta.
 - **Katselmointikorjaukset:** uuden kylmärakenteen vyöhykkeet seuraavat mallia (koodittomalla yksi, 422); sähkökonetta ei voi merkitä kytkemättömäksi; perälaudan poisto tyhjentää nostokyvyn; vanha lämpökori ilman konetta saa lomakkeella tyhjät vyöhykkeet täytettäviksi; ulkopituuden vihje: täys- ja keskiakseliperävaunulla vetoaisa mukaan.
-- **Avoimet kysymykset Tonille (ff-logistiikka 3.12.2026, ennen Plan Checkiä):**
-  1. **D110 tarkennus:** ADR 7.5.4 koskee luokkia 6.1, 6.2 ja osaa luokan 9 aineista, ja niille varotoimet (väliseinä, välissä muita kolleja tai välimatka) ovat pakollisia. Ehdotus: näiden luokkien ja elintarvikkeen yhdistelmä ilman kirjattua varotoimea = BLOCKED, varotoimi kirjattu = RISK; muut ADR-luokat + elintarvike = RISK (yrityksen käytäntö). Tarkka teksti luetaan ADR:stä.
-  2. **Vetoaisa ja yhdistelmän pituus (D61):** vetosilmukka kytkeytyy auton takapään sisäpuolelle, joten pituuksien summa liioittelee. Kirjataanko autolle vetokoukun sijainti ja mitataanko perävaunun ulkopituus vetosilmukan keskipisteestä?
-  3. **Sidontaliinan STF:** kitkasidonnassa (yli kuorman) mitoittaa esikiristysvoima STF (daN), ei LC. Lisätäänkö STF D108:aan?
-  4. **Thermo saattamattomalla lautalla ja satamassa:** "ei kytkettävissä" = RISK vai BLOCKED, "ei tiedossa" = OPEN? Varustamokohtaiset vaatimukset varmistetaan erikseen.
-  5. **Perälaudan tyyppi:** alle taittuva vai pystyyn nouseva (toimii takaovena; vaikuttaa laituripurkuun) ja tason syvyys?
-  6. **Kolmilämpöiset kuormatilat:** tarvitaanko yli kahta lohkoa v1:ssä?
+- **Revisio `a8a8f66f0125`:** liinan esikiristysvoima STF (`lashing_strap_stf_dan`, valinnainen, > 0); yläraja 10 000 daN on vain API-validointia.
+- **Tonin vastaukset 3.12.2026 (ennen Plan Checkiä):** D110 tarkennettu (7.5.4-luokat ilman varotoimea BLOCKED, luokkaa 1 ei kuljeteta); vetokoukun sijaintia ei kirjata, lautalla kokonainen yksikkö 17 m (D61); liinan STF kirjataan (D108, revisio `a8a8f66f0125`); laivalla aina sähkökytkentä (D76); perälaudat pystyyn nousevia (D111); enintään 2 lämpövyöhykettä (D76).
 - **Myöhemmäksi (ff-backend):** perälaudan tarkastusjaksot, kun perälauta poistetaan (osa 2b).
 
 ### 2C Kuorma ja keikka · tulossa

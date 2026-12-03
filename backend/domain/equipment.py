@@ -477,6 +477,7 @@ def validate_securing(
     load_lock_bars: int | None,
     lashing_strap_count: int | None = None,
     lashing_strap_capacity_dan: int | None = None,
+    lashing_strap_stf_dan: int | None = None,
 ) -> None:
     """D108 single-row rules; the database has the same CHECKs."""
     for name, value in (
@@ -489,6 +490,7 @@ def validate_securing(
     for name, value in (
         ("lashing_point_capacity_dan", lashing_point_capacity_dan),
         ("lashing_strap_capacity_dan", lashing_strap_capacity_dan),
+        ("lashing_strap_stf_dan", lashing_strap_stf_dan),
     ):
         if value is not None and value <= 0:
             raise ValueError(f"{name} must be positive")
