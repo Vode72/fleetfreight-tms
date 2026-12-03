@@ -310,7 +310,7 @@
       "linehaulActive": "Terminaalista tai terminaaliin kulkee LTL-runkolinja. Päätä tai siirrä runkolinja ensin.",
       "thermoLinehaulActive": "Thermo-runkolinja tarvitsee terminaalin kylmätilan (D33). Päätä tai siirrä runkolinja ensin.",
       "carrierInactive": "Valitse aktiivinen kuljetusliike.",
-      "homeInvalid": "Valitse aktiivinen terminaali tai varikko.",
+      "homeInvalid": "Valitse aktiivinen terminaali.",
       "fixedBodyHost": "Auton kiinteä kori vaatii saman kuljetusliikkeen kuorma-auton. Arkistoi tai siirrä kori ensin."
     }
   }

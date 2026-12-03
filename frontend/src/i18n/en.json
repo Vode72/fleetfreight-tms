@@ -310,7 +310,7 @@
       "linehaulActive": "An LTL linehaul runs from or to this terminal. End or move the linehaul first.",
       "thermoLinehaulActive": "A thermo linehaul needs this terminal’s cold storage (D33). End or move the linehaul first.",
       "carrierInactive": "Choose an active carrier.",
-      "homeInvalid": "Choose an active terminal or depot.",
+      "homeInvalid": "Choose an active terminal.",
       "fixedBodyHost": "The truck’s fixed body requires a rigid truck of the same carrier. Archive or move the body first."
     }
   }

@@ -3,7 +3,7 @@ import { useTranslation } from "react-i18next";
 
 import { api } from "../../api/client";
 import type { components } from "../../api/schema";
-import { ArchiveDialog, useCanEditRegisters, type ArchiveTarget, type RegisterKind } from "./ArchiveDialog";
+import { ArchiveDialog, useCanArchive, useCanEditRegisters, type ArchiveTarget, type RegisterKind } from "./ArchiveDialog";
 import { formatDecimal, formatInteger, formatRange } from "./format";
 import { RegisterList, type Column } from "./RegisterList";
 import { TerminalForm } from "./TerminalForm";
@@ -44,6 +44,7 @@ function useFormat() {
 function useListEditing(kind: RegisterKind) {
   const { t } = useTranslation();
   const canEdit = useCanEditRegisters();
+  const canArchive = useCanArchive(kind);
   const [editing, setEditing] = useState<string | null>(null);
   const [archiveTarget, setArchiveTarget] = useState<ArchiveTarget | null>(null);
   const [refreshKey, setRefreshKey] = useState(0);
@@ -67,15 +68,17 @@ function useListEditing(kind: RegisterKind) {
           {t("registers.form.edit")}
         </button>
       )}
-      <button
-        type="button"
-        aria-label={t(item.archived_at ? "registers.archive.restoreRow" : "registers.archive.archiveRow", { label })}
-        onClick={() => {
-          setArchiveTarget({ kind, id: item.id, label, archived: Boolean(item.archived_at) });
-        }}
-      >
-        {t(item.archived_at ? "registers.archive.restore" : "registers.archive.archive")}
-      </button>
+      {canArchive && (
+        <button
+          type="button"
+          aria-label={t(item.archived_at ? "registers.archive.restoreRow" : "registers.archive.archiveRow", { label })}
+          onClick={() => {
+            setArchiveTarget({ kind, id: item.id, label, archived: Boolean(item.archived_at) });
+          }}
+        >
+          {t(item.archived_at ? "registers.archive.restore" : "registers.archive.archive")}
+        </button>
+      )}
     </>
   );
 

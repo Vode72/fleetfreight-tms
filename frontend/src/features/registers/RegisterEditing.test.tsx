@@ -268,8 +268,18 @@ describe("register editing", () => {
     expect(backend.callsTo("POST", `/load-units/${UNIT_ID}/archive`)).toHaveLength(1);
   });
 
+  it("lets only admins archive terminals", async () => {
+    const backend = backendWithRegisters(USERS.planner);
+    await renderApp("/registers", { backend });
+    await userEvent.click(await screen.findByRole("tab", { name: en.registers.tabs.terminals }));
+    await screen.findByRole("table", { name: en.registers.tabs.terminals });
+
+    expect(screen.getByRole("button", { name: "Edit Demo Terminal Kuopio" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Archive Demo Terminal Kuopio" })).not.toBeInTheDocument();
+  });
+
   it("shows Restore for archived rows", async () => {
-    const backend = backendWithRegisters();
+    const backend = backendWithRegisters(USERS.admin);
     backend.routes["GET /terminals"] = (call) => page([{ ...TERMINAL, archived_at: "2026-12-01T10:00:00Z" }], call);
     await renderApp("/registers", { backend });
     await userEvent.click(await screen.findByRole("tab", { name: en.registers.tabs.terminals }));

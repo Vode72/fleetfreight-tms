@@ -55,11 +55,14 @@ audit = logging.getLogger("fleetfreight.registers")
 
 SessionDep = Annotated[Session, Depends(get_session)]
 ReaderDep = Annotated[AuthContext, Depends(current_context)]
-# Planners archive too: taking a vehicle out of use is everyday traffic planning work.
+# Planners archive equipment too: taking a vehicle out of use is everyday traffic planning work.
 EditorDep = Annotated[AuthContext, Depends(require_role(Role.ADMIN, Role.PLANNER))]
+# Closing a terminal changes the network: only admins archive and restore terminals
+# (Toni 3.12.2026).
+AdminDep = Annotated[AuthContext, Depends(require_role(Role.ADMIN))]
 
-# Places a truck may call home (its usual start and return point).
-HOME_LOCATION_TYPES = (LocationType.TERMINAL, LocationType.DEPOT)
+# A truck's home base is one of our terminals (Toni 3.12.2026).
+HOME_LOCATION_TYPES = (LocationType.TERMINAL,)
 
 # Unique constraints that mean "already exists" (409), with a stable code for the UI.
 _DUPLICATES = {
@@ -646,7 +649,7 @@ def update_terminal(
 
 
 @router.post("/terminals/{terminal_id}/archive", response_model=ArchiveState)
-def archive_terminal(terminal_id: UUID, ctx: EditorDep, session: SessionDep) -> ArchiveState:
+def archive_terminal(terminal_id: UUID, ctx: AdminDep, session: SessionDep) -> ArchiveState:
     place = _terminal_or_404(session, terminal_id)
     if _current_linehauls(session, place.id):
         raise HTTPException(status.HTTP_409_CONFLICT, "linehaul_active")
@@ -657,7 +660,7 @@ def archive_terminal(terminal_id: UUID, ctx: EditorDep, session: SessionDep) -> 
 
 
 @router.post("/terminals/{terminal_id}/unarchive", response_model=ArchiveState)
-def unarchive_terminal(terminal_id: UUID, ctx: EditorDep, session: SessionDep) -> ArchiveState:
+def unarchive_terminal(terminal_id: UUID, ctx: AdminDep, session: SessionDep) -> ArchiveState:
     place = _terminal_or_404(session, terminal_id)
     place.archived_at = None
     _commit(session)

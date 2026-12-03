@@ -125,7 +125,8 @@ def test_options_list_active_carriers_and_homes(
     body = client.get("/register-options").json()
 
     assert [c["name"] for c in body["carriers"]] == ["Demo Kuljetus Oy", "Demo Own Oy"]
-    assert [h["name"] for h in body["home_locations"]] == ["Demo Depot", "Demo Terminal"]
+    # A truck's home base is one of our terminals (Toni 3.12.2026).
+    assert [h["name"] for h in body["home_locations"]] == ["Demo Terminal"]
 
 
 # --- trucks
@@ -186,6 +187,10 @@ def test_create_truck_rejects_archived_links(
     assert client.post("/trucks", json=_truck_body(archived_carrier)).status_code == 422
     assert client.post("/trucks", json=_truck_body(uuid.uuid4())).status_code == 422
     response = client.post("/trucks", json=_truck_body(carrier, home_location_id=str(port)))
+    assert response.status_code == 422
+    # A depot is not a home base either: homes are our terminals (Toni 3.12.2026).
+    depot = _location(test_engine, "Demo Depot")
+    response = client.post("/trucks", json=_truck_body(carrier, home_location_id=str(depot)))
     assert response.status_code == 422
 
 
@@ -369,17 +374,29 @@ def test_terminal_routes_do_not_touch_other_places(
     client: TestClient, add_user: Callable[..., User], test_engine: Engine
 ) -> None:
     depot = _location(test_engine, "Demo Depot")
-    _sign_in(client, add_user)
+    _sign_in(client, add_user, Role.ADMIN)
 
     assert client.patch(f"/terminals/{depot}", json={"name": "X"}).status_code == 404
     assert client.post(f"/terminals/{depot}/archive").status_code == 404
+
+
+def test_only_admins_archive_terminals(
+    client: TestClient, add_user: Callable[..., User], test_engine: Engine
+) -> None:
+    terminal = _terminal(test_engine)
+    _sign_in(client, add_user)  # planner
+
+    assert client.post(f"/terminals/{terminal}/archive").status_code == 403
+    assert client.post(f"/terminals/{terminal}/unarchive").status_code == 403
+    # Planners still edit terminals.
+    assert client.patch(f"/terminals/{terminal}", json={"loading_docks": 5}).status_code == 200
 
 
 def test_archive_and_restore_terminal(
     client: TestClient, add_user: Callable[..., User], test_engine: Engine
 ) -> None:
     terminal = _terminal(test_engine)
-    _sign_in(client, add_user)
+    _sign_in(client, add_user, Role.ADMIN)
 
     assert client.post(f"/terminals/{terminal}/archive").status_code == 200
     assert client.get("/terminals").json()["total"] == 0
@@ -482,7 +499,7 @@ def test_linehaul_terminal_keeps_country_and_is_not_archived(
     a = _terminal(test_engine, "Demo A")
     b = _terminal(test_engine, "Demo B")
     _linehaul(test_engine, a, b)
-    _sign_in(client, add_user)
+    _sign_in(client, add_user, Role.ADMIN)
 
     moved = client.patch(f"/terminals/{a}", json={"timezone": "Europe/Stockholm"})
     assert moved.status_code == 409 and moved.json()["detail"] == "linehaul_active"

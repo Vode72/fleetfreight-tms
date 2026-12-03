@@ -27,6 +27,12 @@ export function useCanEditRegisters(): boolean {
   return hasRole(user, ["admin", "planner"]);
 }
 
+/** Terminals are archived by admins only: closing one changes the network (Toni 3.12.2026). */
+export function useCanArchive(kind: RegisterKind): boolean {
+  const { user } = useAuth();
+  return hasRole(user, kind === "terminals" ? ["admin"] : ["admin", "planner"]);
+}
+
 async function send(target: ArchiveTarget) {
   const action = target.archived ? "unarchive" : "archive";
   switch (target.kind) {
