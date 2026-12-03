@@ -39,7 +39,8 @@
       "fleetPartners": "Fleet & partners",
       "pricing": "Pricing",
       "settings": "Settings",
-      "registers": "Registers"
+      "registers": "Registers",
+      "parkings": "Secure parking"
     }
   },
   "dashboard": {
@@ -406,6 +407,86 @@
       "diesel": "Diesel",
       "electric": "Electric",
       "hybrid": "Hybrid"
+    }
+  },
+  "parkings": {
+    "title": "Secure truck parking",
+    "map": "Map of parking areas",
+    "filters": "Filters",
+    "any": "Any",
+    "euSspaMin": "EU SSPA at least",
+    "tapaPsrMin": "TAPA PSR at least",
+    "country": "Country",
+    "minReeferPlugs": "Reefer plugs at least",
+    "minSpaces": "Truck spaces at least",
+    "on": "Stop from",
+    "onUntil": "Stop until",
+    "servicesAndFeatures": "Services and features",
+    "radius": "Radius",
+    "km": "{{value}} km",
+    "searchAroundCentre": "Search around map centre",
+    "pointActive": "Around {{lat}}, {{lon}} within {{radius}} km (as the crow flies)",
+    "clearPoint": "Clear distance",
+    "viewLabel": "Map or list",
+    "tabs": {
+      "list": "List",
+      "map": "Map"
+    },
+    "loading": "Searching…",
+    "error": "The search failed.",
+    "invalid": "Check the stop dates: the stop ends on or after its first day and lasts at most 14 days.",
+    "results": "Search results",
+    "total_one": "{{count}} parking area",
+    "total_other": "{{count}} parking areas",
+    "shownFirst_one": "(first {{count}} shown)",
+    "shownFirst_other": "(first {{count}} shown)",
+    "unknownCount_one": "{{count}} area left out because the filtered information is not recorded.",
+    "unknownCount_other": "{{count}} areas left out because the filtered information is not recorded.",
+    "empty": "No parking areas match.",
+    "unknown": "Not known",
+    "yes": "Yes",
+    "no": "No",
+    "bookingRequired": "Required",
+    "bookingPossible": "Possible",
+    "riskLevel": "{{level}} / 5",
+    "riskUnknown": "Unknown",
+    "distance": "{{value}} km as the crow flies",
+    "locationMissing": "Location missing",
+    "noCertificate": "No valid certificate for the stop",
+    "fields": {
+      "spaces": "Truck spaces",
+      "reeferPlugs": "Reefer plugs",
+      "trailerDrop": "Trailer drop",
+      "adr": "ADR vehicles",
+      "booking": "Booking",
+      "nightPrice": "Night",
+      "countryRisk": "Country risk level"
+    },
+    "schemes": {
+      "eu_sspa": "EU SSPA",
+      "tapa_psr": "TAPA PSR"
+    },
+    "levels": {
+      "bronze": "Bronze",
+      "silver": "Silver",
+      "gold": "Gold",
+      "platinum": "Platinum",
+      "level_3": "Level 3",
+      "level_2": "Level 2",
+      "level_1": "Level 1"
+    },
+    "services": {
+      "shower": "Shower",
+      "toilet": "Toilet",
+      "restaurant": "Restaurant",
+      "fuel": "Fuel",
+      "accommodation": "Accommodation",
+      "security_staff": "Security staff"
+    },
+    "flags": {
+      "trailerDrop": "Trailer drop allowed",
+      "adr": "ADR vehicles allowed",
+      "bookable": "Bookable"
     }
   }
 }

@@ -4,6 +4,7 @@ import { Route, Routes } from "react-router";
 import { AuthProvider } from "./auth/AuthProvider";
 import { RequireAuth } from "./auth/RequireAuth";
 import { RequireRole } from "./auth/RequireRole";
+import { ParkingsPage } from "./features/parkings/ParkingsPage";
 import { RegistersPage } from "./features/registers/RegistersPage";
 import { AppLayout } from "./layout/AppLayout";
 import { NAV_SECTIONS } from "./layout/navigation";
@@ -17,6 +18,7 @@ import { PwaNotices } from "./pwa/PwaNotices";
 /** Views that are built; every other navigation item shows a placeholder for now. */
 const PAGES: Partial<Record<string, ReactNode>> = {
   "/registers": <RegistersPage />,
+  "/parkings": <ParkingsPage />,
 };
 
 /** Routes only. The router itself is provided by main.tsx (or by tests). `/login` is the only public route. */

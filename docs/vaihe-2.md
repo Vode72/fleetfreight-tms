@@ -158,6 +158,14 @@ Revisio `cd1e85922756`.
 - **Tonin vastaukset 3.12.2026 (ennen Plan Checkiä):** D110 tarkennettu (7.5.4-luokat ilman varotoimea BLOCKED, luokkaa 1 ei kuljeteta); vetokoukun sijaintia ei kirjata, lautalla kokonainen yksikkö 17 m (D61); liinan STF kirjataan (D108, revisio `a8a8f66f0125`); laivalla aina sähkökytkentä (D76); perälaudat pystyyn nousevia (D111); enintään 2 lämpövyöhykettä (D76).
 - **Myöhemmäksi (ff-backend):** perälaudan tarkastusjaksot, kun perälauta poistetaan (osa 2b).
 
+### Turvaparkkien karttahaku, osa 1 (D114, Ehdotus) · haara `feat/parking-search`
+Tonin hyväksymä rajaus 3.12.2026: ensin haku (vain luku), omat arviot (`parking_reviews`) omana PR:nään. Ei skeemamuutosta.
+- **Domain (`domain/parkings.py`):** sertifikaattitasojen järjestys, voimassaolo jokaisena pysähdyksen päivänä (peräkkäiset jaksot kattavat yhdessä, heikoin taso ratkaisee), suodattimet tuloksella kyllä / ei / tuntematon (varma "ei" voittaa tuntemattoman), linnuntie (haversine) ja hakulaatikko.
+- **API (kaikki roolit):** `GET /parkings` (sertifikaatti EU SSPA tai TAPA PSR vähintään taso, kumpi tahansa riittää; palvelut; pistokkeet ja paikat vähintään; trailerin jättö, ADR, varattavissa; maa; pysähdys `on`–`on_until`, enintään 14 päivää, oletus tänään paikan aikavyöhykkeellä; etäisyys pisteestä säteellä, lähin ensin) ja `GET /parkings/{id}` (osoite, aukiolo ja koko sertifikaattihistoria). `unknown_count` kertoo, montako paikkaa jäi pois tiedon puuttuessa; etäisyyshaussa paikka ilman koordinaatteja on tuntematon. Hinta omassa valuutassaan. Maan riskitaso D95:n mukaan (raportit ja maan laajuiset riskialueet, korkeampi voittaa); alue- ja tietaso myöhemmin.
+- **Näkymä "Turvaparkit" (liikenteen suunnittelu):** suodattimet, "Hae kartan keskipisteestä" valitulla säteellä, Leaflet-kartta ja korttilista rinnakkain; tabletilla ja puhelimella välilehdet Lista / Kartta ja valittu paikka kartan alla (D81). Paikka ilman koordinaatteja vain listassa merkinnällä "Sijainti puuttuu" (D101). Karttatiilet OpenStreetMapista, `VITE_MAP_TILE_URL` vaihtaa palvelimen.
+- **Demodata:** 12 uutta keksittyä turvaparkkia käytäville (Hamina, Södertälje, Malmö, Kaunas, Poznań, Stryków, Kamen, Venlo, Antwerpen, Lyon, La Jonquera, Verona): kaikki sertifikaattitasot, vain vanhentunut sertifikaatti (Kaunas), vartiointi ilman sertifikaattia (Malmö), puuttuvia tietoja (Stryków, Verona) ja Verona ilman koordinaatteja.
+- **Myöhemmin:** osa 2 omat arviot; haku tripiltä legin päivillä ja reitin käytävältä (2C); aukiolo pysähdyksen aikana; yöhinnan valuuttamuunnos (2B-3d); alueen ISO 3166-2 -koodi riskitasoa varten.
+
 ### 2C Kuorma ja keikka · tulossa
 - Kuorma: `orders` (tyypit D54, kuormatyyppi D37, tavaralaji D56, Earliest/Latest ja aikatyyppi noudolle ja toimitukselle D80: `domain/time_types.py` valmis), `order_lines`, `dangerous_goods`, `temperature_requirements`
 - Keikka: `jobs`, `round_trips` (D86), `trips`, `nodes`, `legs` ja `leg_trips` (D55), `order_nodes`, `line_bookings`, `handling_events`, `deviations`, `seals`
@@ -192,7 +200,7 @@ Revisio `cd1e85922756`.
 
 ## Järjestys
 
-2A → tietomalli v1 → 2B-1 → 2B-2 → 2B-3a → 2B-3b → 2B-3c-1 → **2B-3e** → **rekisterinäkymät** (API ja listanäkymät vetoautoille, kuormatiloille ja terminaaleille, mobiili D81) → **turvaparkkien karttahaku ja omat arviot** → **2C-1** orderit → **2C-2** tripit, Nodet, legit, Jobit ja lauttavaraus → **2C-3** kulut → vaiheen 4 D65-demo (Tonin hyväksymä järjestys 24.11.2026). 2B-3c-2, 2B-3c-3 ja 2B-3d tehdään silloin, kun 2C tarvitsee niitä. Tilakoneet voidaan tehdä 2C:n rinnalla, tilatokenit milloin tahansa.
+2A → tietomalli v1 → 2B-1 → 2B-2 → 2B-3a → 2B-3b → 2B-3c-1 → **2B-3e** → **rekisterinäkymät** (API ja listanäkymät vetoautoille, kuormatiloille ja terminaaleille, mobiili D81) → **turvaparkkien karttahaku ja omat arviot** (D114) → **2C-1** orderit → **2C-2** tripit, Nodet, legit, Jobit ja lauttavaraus → **2C-3** kulut → vaiheen 4 D65-demo (Tonin hyväksymä järjestys 24.11.2026). 2B-3c-2, 2B-3c-3 ja 2B-3d tehdään silloin, kun 2C tarvitsee niitä. Tilakoneet voidaan tehdä 2C:n rinnalla, tilatokenit milloin tahansa.
 
 ## Vaiheen 2 valmis-kriteerit
 - `alembic upgrade head` tyhjään kantaan luo kaikki luvun 3 taulut, ja CI on vihreä
