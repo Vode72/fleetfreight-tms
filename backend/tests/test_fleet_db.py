@@ -944,3 +944,21 @@ def test_each_rule_is_enforced_by_the_intended_constraint(
     }
     for expected, insert in cases.items():
         assert _violated(insert) == expected
+
+
+def test_securing_equipment_values(test_engine: Engine, carrier: uuid.UUID) -> None:
+    """D108: optional; counts are not negative and the lashing point capacity is positive."""
+    _trailer(
+        test_engine,
+        carrier,
+        lashing_point_count=24,
+        lashing_point_capacity_dan=2000,
+        load_lock_bars=0,
+        anti_slip_mats=False,
+    )
+    for bad in (
+        {"lashing_point_count": -1},
+        {"lashing_point_capacity_dan": 0},
+        {"load_lock_bars": -1},
+    ):
+        _rejected(_trailer, test_engine, carrier, **bad)

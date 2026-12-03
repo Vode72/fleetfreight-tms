@@ -51,6 +51,8 @@ const CONFLICTS: Partial<Record<string, ErrorKey>> = {
   carrier_archived: "registers.errors.carrierArchived",
   linehaul_active: "registers.errors.linehaulActive",
   thermo_linehaul_active: "registers.errors.thermoLinehaulActive",
+  truck_has_body: "registers.errors.truckHasBody",
+  thermo_structure: "registers.errors.thermoStructure",
 };
 
 /** Rule refusals that span tables (422 with a code) and the field they belong to. */
@@ -58,6 +60,7 @@ const RULES: Partial<Record<string, { message: ErrorKey; field: string }>> = {
   carrier_inactive: { message: "registers.errors.carrierInactive", field: "carrier_id" },
   home_invalid: { message: "registers.errors.homeInvalid", field: "home_location_id" },
   fixed_body_host: { message: "registers.errors.fixedBodyHost", field: "type" },
+  truck_inactive: { message: "registers.errors.truckInactive", field: "truck_id" },
 };
 
 export interface SaveFailure {
@@ -80,7 +83,9 @@ export function saveFailure(status: number, body: unknown): SaveFailure {
           ? "name"
           : detail === "thermo_linehaul_active"
             ? "cold_storage"
-            : null;
+            : detail === "truck_has_body"
+              ? "truck_id"
+              : null;
     return { message, fields: field ? { [field]: message } : {} };
   }
   if (status === 403) return { message: "registers.errors.forbidden", fields: {} };

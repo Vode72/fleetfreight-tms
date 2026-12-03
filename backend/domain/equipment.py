@@ -416,6 +416,77 @@ def validate_zones(
         raise ValueError("FD (Thermo Double) has exactly two temperature zones")
 
 
+# The evaporator units of each thermo model, in compartment order (D76): compartment 1 is served
+# by the front unit, compartment 2 (FD only) by the rear one.
+THERMO_ZONES: dict[ModelCode, tuple[EvaporatorPosition, ...]] = {
+    ModelCode.FB: (EvaporatorPosition.FRONT,),
+    ModelCode.FS: (EvaporatorPosition.FRONT,),
+    ModelCode.FD: (EvaporatorPosition.FRONT, EvaporatorPosition.REAR),
+}
+
+
+def validate_thermo_structure_kept(
+    old_code: ModelCode | None,
+    new_code: ModelCode | None,
+    old_body: BodyType,
+    new_body: BodyType,
+) -> None:
+    """An edit keeps the reefer structure (machine, evaporator units, compartments) as it is.
+
+    The structure follows the thermo model code (D76), and other rows (service periods, later
+    trips) hang on it, so a change between thermo and non-thermo or between thermo codes is
+    refused; a unit that is really rebuilt is archived and added again.
+    """
+    thermo_codes_changed = (
+        old_code in THERMO_MODEL_CODES or new_code in THERMO_MODEL_CODES
+    ) and old_code != new_code
+    if thermo_codes_changed or is_thermo(old_body) != is_thermo(new_body):
+        raise ValueError("the thermo model and the reefer body cannot be changed")
+
+
+def validate_cargo_space(
+    *,
+    internal_height_m: Decimal,
+    internal_width_m: Decimal,
+    door_height_m: Decimal | None,
+    external_height_m: Decimal | None,
+    external_width_m: Decimal | None,
+) -> None:
+    """Plausible inner and outer sizes: the door fits in the space and the outside is at least
+    the inside."""
+    if door_height_m is not None and door_height_m > internal_height_m:
+        raise ValueError("door_height_m must not exceed internal_height_m")
+    if external_height_m is not None and external_height_m < internal_height_m:
+        raise ValueError("external_height_m must not be below internal_height_m")
+    if external_width_m is not None and external_width_m < internal_width_m:
+        raise ValueError("external_width_m must not be below internal_width_m")
+
+
+def validate_partition_usable(spec: PartitionSpec, eur_pallet_places: int | None) -> None:
+    """An FD can be loaded as two zones: its EUR pallet places are known and at least one
+    partition position exists (D76)."""
+    if not spec.partition:
+        return
+    if eur_pallet_places is None:
+        raise ValueError("an FD needs its EUR pallet places to place the partition")
+    if not partition_positions(spec, eur_pallet_places):
+        raise ValueError("no partition position fits the pallet places and the limits")
+
+
+def validate_securing(
+    lashing_point_count: int | None,
+    lashing_point_capacity_dan: int | None,
+    load_lock_bars: int | None,
+) -> None:
+    """D108 single-row rules; the database has the same CHECK."""
+    if lashing_point_count is not None and lashing_point_count < 0:
+        raise ValueError("lashing_point_count must not be negative")
+    if lashing_point_capacity_dan is not None and lashing_point_capacity_dan <= 0:
+        raise ValueError("lashing_point_capacity_dan must be positive")
+    if load_lock_bars is not None and load_lock_bars < 0:
+        raise ValueError("load_lock_bars must not be negative")
+
+
 def validate_partition_allowed(model_code: ModelCode | None, partition: bool) -> None:
     """Only FD has a partition, and FD always has one (D76); the database has the same CHECK."""
     if partition != (model_code is ModelCode.FD):

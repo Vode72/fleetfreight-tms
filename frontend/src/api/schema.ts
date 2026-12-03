@@ -106,7 +106,8 @@ export interface paths {
         /** List Load Units */
         get: operations["list_load_units_load_units_get"];
         put?: never;
-        post?: never;
+        /** Create Load Unit */
+        post: operations["create_load_unit_load_units_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -286,6 +287,24 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/load-units/{unit_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Load Unit */
+        get: operations["get_load_unit_load_units__unit_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** Update Load Unit */
+        patch: operations["update_load_unit_load_units__unit_id__patch"];
+        trace?: never;
+    };
     "/health": {
         parameters: {
             query?: never;
@@ -318,10 +337,66 @@ export interface components {
             archived_at: string | null;
         };
         /**
+         * BodyHostOption
+         * @description An active rigid truck a fixed body can sit on (D39): same carrier, one body per truck.
+         */
+        BodyHostOption: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Name */
+            name: string;
+            /**
+             * Carrier Id
+             * Format: uuid
+             */
+            carrier_id: string;
+            /** Has Body */
+            has_body: boolean;
+        };
+        /**
          * BodyType
          * @enum {string}
          */
         BodyType: "curtainsider" | "mega" | "side_opening" | "box" | "reefer";
+        /**
+         * CompartmentFields
+         * @description One temperature zone: what it can hold (the load's set point lives on the order).
+         */
+        "CompartmentFields-Input": {
+            /** Temperature Min */
+            temperature_min: number | string;
+            /** Temperature Max */
+            temperature_max: number | string;
+            /**
+             * Independently Controlled
+             * @default false
+             */
+            independently_controlled: boolean;
+        };
+        /**
+         * CompartmentFields
+         * @description One temperature zone: what it can hold (the load's set point lives on the order).
+         */
+        "CompartmentFields-Output": {
+            /** Temperature Min */
+            temperature_min: string;
+            /** Temperature Max */
+            temperature_max: string;
+            /**
+             * Independently Controlled
+             * @default false
+             */
+            independently_controlled: boolean;
+        };
+        /**
+         * CouplingType
+         * @description How a trailer is coupled to what pulls it (D55: full trailers are modelled too).
+         * @enum {string}
+         */
+        CouplingType: "semi_trailer" | "full_trailer" | "centre_axle_trailer";
         /** HTTPValidationError */
         HTTPValidationError: {
             /** Detail */
@@ -339,6 +414,248 @@ export interface components {
              * @enum {string}
              */
             database: "ok" | "error";
+        };
+        /** LoadUnitDetail */
+        LoadUnitDetail: {
+            type: components["schemas"]["LoadUnitType"];
+            /** Truck Id */
+            truck_id?: string | null;
+            /**
+             * Carrier Id
+             * Format: uuid
+             */
+            carrier_id: string;
+            /** Registration */
+            registration: string;
+            body_type: components["schemas"]["BodyType"];
+            coupling_type?: components["schemas"]["CouplingType"] | null;
+            model_code?: components["schemas"]["ModelCode"] | null;
+            /** Internal Length M */
+            internal_length_m: string;
+            /** Internal Width M */
+            internal_width_m: string;
+            /** Internal Height M */
+            internal_height_m: string;
+            /** Door Height M */
+            door_height_m?: string | null;
+            /** External Length M */
+            external_length_m?: string | null;
+            /** Kingpin From Front M */
+            kingpin_from_front_m?: string | null;
+            /** External Height M */
+            external_height_m?: string | null;
+            /** External Width M */
+            external_width_m?: string | null;
+            /** Ldm */
+            ldm?: string | null;
+            /** Pallet Places */
+            pallet_places?: number | null;
+            /** Kerb Weight Kg */
+            kerb_weight_kg?: number | null;
+            /** Max Gross Weight Kg */
+            max_gross_weight_kg?: number | null;
+            /** Axles */
+            axles?: number | null;
+            /**
+             * Xl Certified
+             * @default false
+             */
+            xl_certified: boolean;
+            /**
+             * Coil Well
+             * @default false
+             */
+            coil_well: boolean;
+            /**
+             * Tir Cable
+             * @default false
+             */
+            tir_cable: boolean;
+            /**
+             * Top Loading
+             * @default false
+             */
+            top_loading: boolean;
+            /**
+             * Tail Lift
+             * @default false
+             */
+            tail_lift: boolean;
+            /**
+             * Side Doors
+             * @default false
+             */
+            side_doors: boolean;
+            /**
+             * Rail Craneable
+             * @default false
+             */
+            rail_craneable: boolean;
+            /**
+             * Partition Thickness Mm
+             * @default 50
+             */
+            partition_thickness_mm: number;
+            /**
+             * Partition Step Pallet Rows
+             * @default 1
+             */
+            partition_step_pallet_rows: number;
+            /**
+             * Min Pallets Front
+             * @default 4
+             */
+            min_pallets_front: number;
+            /**
+             * Min Pallets Rear
+             * @default 4
+             */
+            min_pallets_rear: number;
+            /** Partition Max Rear Share */
+            partition_max_rear_share?: string | null;
+            /** Lashing Point Count */
+            lashing_point_count?: number | null;
+            /** Lashing Point Capacity Dan */
+            lashing_point_capacity_dan?: number | null;
+            /** Load Lock Bars */
+            load_lock_bars?: number | null;
+            /** Anti Slip Mats */
+            anti_slip_mats?: boolean | null;
+            /** @default own */
+            ownership: components["schemas"]["Ownership"];
+            /** Lease Valid From */
+            lease_valid_from?: string | null;
+            /** Lease Valid Until */
+            lease_valid_until?: string | null;
+            reefer?: components["schemas"]["ReeferFields-Output"] | null;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Carrier Name */
+            carrier_name: string;
+            /** Truck Registration */
+            truck_registration: string | null;
+            /** Archived At */
+            archived_at: string | null;
+        };
+        /**
+         * LoadUnitFields
+         * @description A load unit as sent by the form: the rules of one row are checked here.
+         */
+        LoadUnitFields: {
+            type: components["schemas"]["LoadUnitType"];
+            /** Truck Id */
+            truck_id?: string | null;
+            /**
+             * Carrier Id
+             * Format: uuid
+             */
+            carrier_id: string;
+            /** Registration */
+            registration: string;
+            body_type: components["schemas"]["BodyType"];
+            coupling_type?: components["schemas"]["CouplingType"] | null;
+            model_code?: components["schemas"]["ModelCode"] | null;
+            /** Internal Length M */
+            internal_length_m: number | string;
+            /** Internal Width M */
+            internal_width_m: number | string;
+            /** Internal Height M */
+            internal_height_m: number | string;
+            /** Door Height M */
+            door_height_m?: number | string | null;
+            /** External Length M */
+            external_length_m?: number | string | null;
+            /** Kingpin From Front M */
+            kingpin_from_front_m?: number | string | null;
+            /** External Height M */
+            external_height_m?: number | string | null;
+            /** External Width M */
+            external_width_m?: number | string | null;
+            /** Ldm */
+            ldm?: number | string | null;
+            /** Pallet Places */
+            pallet_places?: number | null;
+            /** Kerb Weight Kg */
+            kerb_weight_kg?: number | null;
+            /** Max Gross Weight Kg */
+            max_gross_weight_kg?: number | null;
+            /** Axles */
+            axles?: number | null;
+            /**
+             * Xl Certified
+             * @default false
+             */
+            xl_certified: boolean;
+            /**
+             * Coil Well
+             * @default false
+             */
+            coil_well: boolean;
+            /**
+             * Tir Cable
+             * @default false
+             */
+            tir_cable: boolean;
+            /**
+             * Top Loading
+             * @default false
+             */
+            top_loading: boolean;
+            /**
+             * Tail Lift
+             * @default false
+             */
+            tail_lift: boolean;
+            /**
+             * Side Doors
+             * @default false
+             */
+            side_doors: boolean;
+            /**
+             * Rail Craneable
+             * @default false
+             */
+            rail_craneable: boolean;
+            /**
+             * Partition Thickness Mm
+             * @default 50
+             */
+            partition_thickness_mm: number;
+            /**
+             * Partition Step Pallet Rows
+             * @default 1
+             */
+            partition_step_pallet_rows: number;
+            /**
+             * Min Pallets Front
+             * @default 4
+             */
+            min_pallets_front: number;
+            /**
+             * Min Pallets Rear
+             * @default 4
+             */
+            min_pallets_rear: number;
+            /** Partition Max Rear Share */
+            partition_max_rear_share?: number | string | null;
+            /** Lashing Point Count */
+            lashing_point_count?: number | null;
+            /** Lashing Point Capacity Dan */
+            lashing_point_capacity_dan?: number | null;
+            /** Load Lock Bars */
+            load_lock_bars?: number | null;
+            /** Anti Slip Mats */
+            anti_slip_mats?: boolean | null;
+            /** @default own */
+            ownership: components["schemas"]["Ownership"];
+            /** Lease Valid From */
+            lease_valid_from?: string | null;
+            /** Lease Valid Until */
+            lease_valid_until?: string | null;
+            reefer?: components["schemas"]["ReeferFields-Input"] | null;
         };
         /** LoadUnitItem */
         LoadUnitItem: {
@@ -388,6 +705,85 @@ export interface components {
             items: components["schemas"]["LoadUnitItem"][];
         };
         /**
+         * LoadUnitPatch
+         * @description Any subset of LoadUnitFields except the type; the merged row is validated as a whole.
+         */
+        LoadUnitPatch: {
+            /** Truck Id */
+            truck_id?: string | null;
+            /** Carrier Id */
+            carrier_id?: string | null;
+            /** Registration */
+            registration?: string | null;
+            body_type?: components["schemas"]["BodyType"] | null;
+            coupling_type?: components["schemas"]["CouplingType"] | null;
+            model_code?: components["schemas"]["ModelCode"] | null;
+            /** Internal Length M */
+            internal_length_m?: number | string | null;
+            /** Internal Width M */
+            internal_width_m?: number | string | null;
+            /** Internal Height M */
+            internal_height_m?: number | string | null;
+            /** Door Height M */
+            door_height_m?: number | string | null;
+            /** External Length M */
+            external_length_m?: number | string | null;
+            /** Kingpin From Front M */
+            kingpin_from_front_m?: number | string | null;
+            /** External Height M */
+            external_height_m?: number | string | null;
+            /** External Width M */
+            external_width_m?: number | string | null;
+            /** Ldm */
+            ldm?: number | string | null;
+            /** Pallet Places */
+            pallet_places?: number | null;
+            /** Kerb Weight Kg */
+            kerb_weight_kg?: number | null;
+            /** Max Gross Weight Kg */
+            max_gross_weight_kg?: number | null;
+            /** Axles */
+            axles?: number | null;
+            /** Xl Certified */
+            xl_certified?: boolean | null;
+            /** Coil Well */
+            coil_well?: boolean | null;
+            /** Tir Cable */
+            tir_cable?: boolean | null;
+            /** Top Loading */
+            top_loading?: boolean | null;
+            /** Tail Lift */
+            tail_lift?: boolean | null;
+            /** Side Doors */
+            side_doors?: boolean | null;
+            /** Rail Craneable */
+            rail_craneable?: boolean | null;
+            /** Partition Thickness Mm */
+            partition_thickness_mm?: number | null;
+            /** Partition Step Pallet Rows */
+            partition_step_pallet_rows?: number | null;
+            /** Min Pallets Front */
+            min_pallets_front?: number | null;
+            /** Min Pallets Rear */
+            min_pallets_rear?: number | null;
+            /** Partition Max Rear Share */
+            partition_max_rear_share?: number | string | null;
+            /** Lashing Point Count */
+            lashing_point_count?: number | null;
+            /** Lashing Point Capacity Dan */
+            lashing_point_capacity_dan?: number | null;
+            /** Load Lock Bars */
+            load_lock_bars?: number | null;
+            /** Anti Slip Mats */
+            anti_slip_mats?: boolean | null;
+            ownership?: components["schemas"]["Ownership"] | null;
+            /** Lease Valid From */
+            lease_valid_from?: string | null;
+            /** Lease Valid Until */
+            lease_valid_until?: string | null;
+            reefer?: components["schemas"]["ReeferFields-Input"] | null;
+        };
+        /**
          * LoadUnitType
          * @enum {string}
          */
@@ -414,6 +810,21 @@ export interface components {
             /** Language */
             language?: string | null;
         };
+        /**
+         * ModelCode
+         * @description Model code of a load unit (D75): a hybrid classification, kept apart from the features.
+         *
+         *     The thermo codes are invented demo codes (D76); all three have one reefer unit (machine) at
+         *     the front. FB (Thermo Box) and FS (Thermo Side, side doors) have one evaporator and one
+         *     temperature zone; FD (Thermo Double) has two evaporators and two zones separated by a
+         *     partition; CS (curtainsider), MEGA and COIL are common
+         *     trade terms. A code does NOT determine the features: a MEGA trailer with a coil well is
+         *     MEGA + `coil_well`, not a MEGA_COIL model. Compatibility is decided from the real features
+         *     (columns), never from the code. NULL is allowed for body types with no code (box,
+         *     side-opening, fixed bodies).
+         * @enum {string}
+         */
+        ModelCode: "FB" | "FD" | "FS" | "CS" | "MEGA" | "COIL";
         /** Option */
         Option: {
             /**
@@ -437,6 +848,11 @@ export interface components {
          */
         Ownership: "own" | "leased" | "rented" | "partner" | "customer_owned";
         /**
+         * PowerSource
+         * @enum {string}
+         */
+        PowerSource: "diesel" | "electric" | "hybrid";
+        /**
          * PreferencesUpdate
          * @description Only the fields that are sent are changed; an explicit null resets a field to the default.
          */
@@ -447,6 +863,28 @@ export interface components {
             language?: string | null;
         };
         /**
+         * ReeferFields
+         * @description The machine and its compartments, in order from the front (D76).
+         */
+        "ReeferFields-Input": {
+            /** Unit Name */
+            unit_name: string;
+            power_source: components["schemas"]["PowerSource"];
+            /** Compartments */
+            compartments: components["schemas"]["CompartmentFields-Input"][];
+        };
+        /**
+         * ReeferFields
+         * @description The machine and its compartments, in order from the front (D76).
+         */
+        "ReeferFields-Output": {
+            /** Unit Name */
+            unit_name: string;
+            power_source: components["schemas"]["PowerSource"];
+            /** Compartments */
+            compartments: components["schemas"]["CompartmentFields-Output"][];
+        };
+        /**
          * RegisterOptions
          * @description Choices for the forms: active rows only (D72, archived rows are not offered).
          */
@@ -455,6 +893,8 @@ export interface components {
             carriers: components["schemas"]["Option"][];
             /** Home Locations */
             home_locations: components["schemas"]["Option"][];
+            /** Body Hosts */
+            body_hosts: components["schemas"]["BodyHostOption"][];
         };
         /**
          * Role
@@ -1055,6 +1495,39 @@ export interface operations {
             };
         };
     };
+    create_load_unit_load_units_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LoadUnitFields"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LoadUnitDetail"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     list_terminals_terminals_get: {
         parameters: {
             query?: {
@@ -1448,6 +1921,72 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ArchiveState"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_load_unit_load_units__unit_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                unit_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LoadUnitDetail"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    update_load_unit_load_units__unit_id__patch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                unit_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LoadUnitPatch"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LoadUnitDetail"];
                 };
             };
             /** @description Validation Error */

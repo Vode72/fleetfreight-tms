@@ -9,7 +9,7 @@ result is validated, so a partial update can never leave a combination the rules
 """
 
 import logging
-import re
+import unicodedata
 from datetime import UTC, datetime
 from decimal import Decimal
 from typing import Annotated, Any, Self
@@ -69,18 +69,19 @@ HOME_LOCATION_TYPES = (LocationType.TERMINAL,)
 _DUPLICATES = {
     "uq_trucks_registration": "registration_taken",
     "uq_load_units_registration": "registration_taken",
+    "uq_load_units_truck_id": "truck_has_body",
     "uq_locations_name": "name_taken",
 }
 # Other 409 codes: fixed_body_active, truck_archived, carrier_archived, row_archived,
 # linehaul_active, thermo_linehaul_active. Rule refusals that span tables are 422 with a code:
 # carrier_inactive, home_invalid, fixed_body_host.
 
-_CONTROL_CHARS = re.compile(r"[\x00-\x1f\x7f]")
-
 
 def _no_control_chars(value: str) -> str:
-    """Control characters (NUL above all, which PostgreSQL refuses) never reach the database."""
-    if _CONTROL_CHARS.search(value):
+    """Control and format characters never reach the database: NUL (which PostgreSQL refuses),
+    line and paragraph separators, and invisible or bidirectional marks that could make a
+    registration or name look like another one."""
+    if any(unicodedata.category(char) in ("Cc", "Cf", "Zl", "Zp") for char in value):
         raise ValueError("control characters are not allowed")
     return value
 
@@ -280,11 +281,21 @@ class Option(BaseModel):
     name: str
 
 
+class BodyHostOption(BaseModel):
+    """An active rigid truck a fixed body can sit on (D39): same carrier, one body per truck."""
+
+    id: UUID
+    name: str
+    carrier_id: UUID
+    has_body: bool
+
+
 class RegisterOptions(BaseModel):
     """Choices for the forms: active rows only (D72, archived rows are not offered)."""
 
     carriers: list[Option]
     home_locations: list[Option]
+    body_hosts: list[BodyHostOption]
 
 
 # --- helpers
@@ -337,10 +348,14 @@ def _utc(value: datetime | None) -> datetime | None:
     return value.astimezone(UTC) if value is not None else None
 
 
-def _commit(session: Session) -> None:
-    """Commit; a duplicate registration or name becomes 409 with a stable code."""
+def _commit(session: Session, *, flush_only: bool = False) -> None:
+    """Commit (or only flush, to get ids for child rows); a duplicate registration or name
+    becomes 409 with a stable code."""
     try:
-        session.commit()
+        if flush_only:
+            session.flush()
+        else:
+            session.commit()
     except DataError as error:
         session.rollback()
         raise HTTPException(
@@ -515,9 +530,19 @@ def register_options(_: ReaderDep, session: SessionDep) -> RegisterOptions:
         (Option(id=cid, name=name or owner_name or "") for cid, name, owner_name in carriers),
         key=lambda o: o.name,
     )
+    hosts = session.execute(
+        select(Truck.id, Truck.registration, Truck.carrier_id, LoadUnit.id)
+        .outerjoin(LoadUnit, LoadUnit.truck_id == Truck.id)
+        .where(Truck.archived_at.is_(None), Truck.type == TruckType.RIGID_TRUCK.value)
+        .order_by(Truck.registration)
+    ).all()
     return RegisterOptions(
         carriers=carrier_options,
         home_locations=[Option(id=lid, name=name) for lid, name in homes],
+        body_hosts=[
+            BodyHostOption(id=tid, name=reg, carrier_id=cid, has_body=body is not None)
+            for tid, reg, cid, body in hosts
+        ],
     )
 
 

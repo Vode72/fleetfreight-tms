@@ -11,6 +11,7 @@ import { PHONE_QUERY, TABLET_QUERY } from "../../layout/useMediaQuery";
 import { empty, json, mockBackend, USERS, type MockBackend, type RecordedCall } from "../../test/mockBackend";
 import { renderApp } from "../../test/renderApp";
 import { saveFailure } from "./editing";
+import { EMPTY_LOAD_UNIT, modelCodesFor, validateLoadUnit, zoneCount } from "./LoadUnitForm";
 import { validateTerminal } from "./TerminalForm";
 import { validateTruck } from "./TruckForm";
 
@@ -25,6 +26,8 @@ const HOME = "00000000-0000-4000-8000-0000000000d1";
 const TRUCK_ID = "00000000-0000-4000-8000-000000000001";
 const TERMINAL_ID = "00000000-0000-4000-8000-0000000000e1";
 const UNIT_ID = "00000000-0000-4000-8000-0000000000b1";
+const RIGID_FREE = "00000000-0000-4000-8000-0000000000f1";
+const RIGID_TAKEN = "00000000-0000-4000-8000-0000000000f2";
 
 const TRUCK: TruckItem = {
   id: TRUCK_ID,
@@ -107,7 +110,14 @@ function backendWithRegisters(user: AuthUser = USERS.planner): MockBackend {
   backend.routes["GET /load-units"] = (call) => page([UNIT], call);
   backend.routes["GET /terminals"] = (call) => page([TERMINAL], call);
   backend.routes["GET /register-options"] = () =>
-    json({ carriers: [{ id: CARRIER, name: "Demo Kuljetus Oy" }], home_locations: [{ id: HOME, name: "Demo Depot" }] });
+    json({
+      carriers: [{ id: CARRIER, name: "Demo Kuljetus Oy" }],
+      home_locations: [{ id: HOME, name: "Demo Depot" }],
+      body_hosts: [
+        { id: RIGID_FREE, name: "DEMO-R-1", carrier_id: CARRIER, has_body: false },
+        { id: RIGID_TAKEN, name: "DEMO-R-2", carrier_id: CARRIER, has_body: true },
+      ],
+    });
   backend.routes[`GET /trucks/${TRUCK_ID}`] = () => json(TRUCK_DETAIL);
   backend.routes[`GET /terminals/${TERMINAL_ID}`] = () => json(TERMINAL_DETAIL);
   return backend;
@@ -251,7 +261,7 @@ describe("register editing", () => {
     expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
   });
 
-  it("archives and restores load units without a form", async () => {
+  it("archives and restores load units", async () => {
     const backend = backendWithRegisters();
     backend.routes[`POST /load-units/${UNIT_ID}/archive`] = () =>
       json({ id: UNIT_ID, archived_at: "2026-12-02T20:00:00Z" });
@@ -259,7 +269,7 @@ describe("register editing", () => {
     await userEvent.click(await screen.findByRole("tab", { name: en.registers.tabs.loadUnits }));
     await screen.findByRole("table", { name: en.registers.tabs.loadUnits });
 
-    expect(screen.queryByRole("button", { name: /^Edit/ })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Edit DEMO-TRL-1" })).toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: "Archive DEMO-TRL-1" }));
     const question = await screen.findByRole("alertdialog");
     await userEvent.click(within(question).getByRole("button", { name: en.registers.archive.archive }));
@@ -448,6 +458,129 @@ describe("register form rules", () => {
       axles: "registers.errors.invalid",
     });
     expect(saveFailure(500, null).message).toBe("registers.errors.saveFailed");
+  });
+});
+
+describe("load unit form", () => {
+  async function openAdd(backend: MockBackend) {
+    await renderApp("/registers", { backend });
+    await userEvent.click(await screen.findByRole("tab", { name: en.registers.tabs.loadUnits }));
+    await userEvent.click(await screen.findByRole("button", { name: en.registers.form.addLoadUnit }));
+    const dialog = await screen.findByRole("dialog", { name: en.registers.form.addLoadUnit });
+    await within(dialog).findByLabelText(/^Registration/);
+    return dialog;
+  }
+
+  it("adds an FD trailer with its zones and securing equipment", async () => {
+    const backend = backendWithRegisters();
+    backend.routes["POST /load-units"] = () => json({}, 201);
+    const dialog = await openAdd(backend);
+
+    await fill(en.registers.columns.registration, "DEMO-FD-9");
+    await userEvent.selectOptions(within(dialog).getByLabelText(/^Carrier/), CARRIER);
+    await userEvent.selectOptions(within(dialog).getByLabelText(/^Body/), "reefer");
+    await userEvent.selectOptions(within(dialog).getByLabelText(/^Model code/), "FD");
+    // D76: FD has two zones, one per evaporator unit, and a partition.
+    expect(within(dialog).getByRole("group", { name: "Zone 1 (front evaporator unit)" })).toBeInTheDocument();
+    expect(within(dialog).getByRole("group", { name: "Zone 2 (rear evaporator unit)" })).toBeInTheDocument();
+    expect(within(dialog).getByRole("group", { name: en.registers.form.sections.partition })).toBeInTheDocument();
+
+    await fill(en.registers.columns.internalLength, "13,30");
+    await fill(en.registers.form.internalWidth, "2.46");
+    await fill(en.registers.form.internalHeight, "2.60");
+    await fill(en.registers.form.externalLength, "13.60");
+    await fill(en.registers.form.kerbWeight, "8800");
+    await fill(en.registers.columns.maxGross, "39000");
+    await fill(en.registers.columns.axles, "3");
+    await fill(en.registers.form.eurPalletPlaces, "32");
+    await fill(en.registers.form.lashingCapacity, "2000");
+    await fill(en.registers.form.reeferName, "Demo Chill Duo 300");
+    const zone1 = within(dialog).getByRole("group", { name: "Zone 1 (front evaporator unit)" });
+    const zone2 = within(dialog).getByRole("group", { name: "Zone 2 (rear evaporator unit)" });
+    for (const [zone, min, max] of [[zone1, "-25", "-18"], [zone2, "2", "8"]] as const) {
+      await userEvent.type(within(zone).getByLabelText(en.registers.form.temperatureMin), min);
+      await userEvent.type(within(zone).getByLabelText(en.registers.form.temperatureMax), max);
+    }
+    await userEvent.click(within(dialog).getByRole("button", { name: en.registers.form.save }));
+
+    await waitFor(() => {
+      expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    });
+    const sent = JSON.parse(backend.callsTo("POST", "/load-units")[0]?.body ?? "{}") as Record<string, unknown>;
+    expect(sent).toMatchObject({
+      type: "trailer",
+      model_code: "FD",
+      internal_length_m: "13.30",
+      lashing_point_capacity_dan: 2000,
+      lashing_point_count: null, // D108: unknown stays null
+      anti_slip_mats: null,
+      reefer: {
+        unit_name: "Demo Chill Duo 300",
+        compartments: [
+          { temperature_min: "-25", temperature_max: "-18" },
+          { temperature_min: "2", temperature_max: "8" },
+        ],
+      },
+    });
+  });
+
+  it("offers only free rigid trucks of the carrier for a fixed body", async () => {
+    const backend = backendWithRegisters();
+    const dialog = await openAdd(backend);
+
+    await userEvent.selectOptions(within(dialog).getByLabelText(/^Type/), "fixed_body");
+    await userEvent.selectOptions(within(dialog).getByLabelText(/^Carrier/), CARRIER);
+    const truck = within(dialog).getByLabelText(/^Truck/);
+    expect(within(truck).getByRole("option", { name: "DEMO-R-1" })).toBeInTheDocument();
+    expect(within(truck).queryByRole("option", { name: "DEMO-R-2" })).not.toBeInTheDocument();
+    // Vehicle fields live on the truck.
+    expect(within(dialog).queryByLabelText(/^External length/)).not.toBeInTheDocument();
+  });
+
+  it("hides and clears the tail lift for a semi-trailer (D25)", async () => {
+    const backend = backendWithRegisters();
+    const dialog = await openAdd(backend);
+    expect(within(dialog).queryByLabelText(en.registers.features.tailLift)).not.toBeInTheDocument();
+    await userEvent.selectOptions(within(dialog).getByLabelText(/^Coupling/), "full_trailer");
+    await userEvent.click(within(dialog).getByLabelText(en.registers.features.tailLift));
+    await userEvent.selectOptions(within(dialog).getByLabelText(/^Coupling/), "semi_trailer");
+    await userEvent.selectOptions(within(dialog).getByLabelText(/^Coupling/), "full_trailer");
+    expect(within(dialog).getByLabelText(en.registers.features.tailLift)).not.toBeChecked();
+  });
+});
+
+describe("load unit rules", () => {
+  it("checks the rules before sending", () => {
+    const base = {
+      ...EMPTY_LOAD_UNIT,
+      registration: "DEMO-1",
+      carrier_id: CARRIER,
+      internal_length_m: "13.40",
+      internal_width_m: "2.48",
+      internal_height_m: "2.70",
+      external_length_m: "13.60",
+      kerb_weight_kg: "7000",
+      max_gross_weight_kg: "39000",
+      axles: "3",
+    };
+    expect(validateLoadUnit(base).body).not.toBeNull();
+    expect(validateLoadUnit({ ...base, tail_lift: true }).errors.tail_lift).toBe("registers.errors.semiTrailerTailLift");
+    expect(validateLoadUnit({ ...base, kingpin_from_front_m: "14" }).errors.kingpin_from_front_m).toBe(
+      "registers.errors.kingpinBeyondLength",
+    );
+    expect(validateLoadUnit({ ...base, ownership: "leased" }).errors.lease_valid_from).toBe("registers.errors.required");
+    expect(validateLoadUnit({ ...base, door_height_m: "2.80" }).errors.door_height_m).toBe("registers.errors.doorAboveSpace");
+    expect(
+      validateLoadUnit({ ...base, body_type: "reefer", model_code: "FS", has_reefer: true, unit_name: "X", zones: [] })
+        .errors.side_doors,
+    ).toBe("registers.errors.fsSideDoors");
+  });
+
+  it("knows the model codes and zones", () => {
+    expect(modelCodesFor("reefer")).toEqual(["FB", "FD", "FS"]);
+    expect(modelCodesFor("curtainsider")).toEqual(["CS", "COIL"]);
+    expect(zoneCount("FD")).toBe(2);
+    expect(zoneCount("FB")).toBe(1);
   });
 });
 

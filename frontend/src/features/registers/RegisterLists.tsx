@@ -5,6 +5,7 @@ import { api } from "../../api/client";
 import type { components } from "../../api/schema";
 import { ArchiveDialog, useCanArchive, useCanEditRegisters, type ArchiveTarget, type RegisterKind } from "./ArchiveDialog";
 import { formatDecimal, formatInteger, formatRange } from "./format";
+import { LoadUnitForm } from "./LoadUnitForm";
 import { RegisterList, type Column } from "./RegisterList";
 import { TerminalForm } from "./TerminalForm";
 import { TruckForm } from "./TruckForm";
@@ -242,7 +243,6 @@ export function LoadUnitsList() {
   const f = useFormat();
   const [type, setType] = useState<LoadUnitType | "">("");
   const [bodyType, setBodyType] = useState<BodyType | "">("");
-  // The load unit form comes in its own PR; archiving works already.
   const edit = useListEditing("loadUnits");
 
   const fetchPage = useCallback<FetchPage<LoadUnitItem>>(
@@ -302,7 +302,17 @@ export function LoadUnitsList() {
       fetchPage={fetchPage}
       filterKey={`${type}|${bodyType}`}
       refreshKey={edit.refreshKey}
-      rowActions={edit.canEdit ? (r) => edit.rowActions(r, r.registration, false) : undefined}
+      toolbarActions={
+        edit.canEdit && (
+          <AddButton
+            label={t("registers.form.addLoadUnit")}
+            onClick={() => {
+              edit.setEditing("new");
+            }}
+          />
+        )
+      }
+      rowActions={edit.canEdit ? (r) => edit.rowActions(r, r.registration, true) : undefined}
       filters={
         <>
           <FilterSelect
@@ -324,6 +334,15 @@ export function LoadUnitsList() {
         </>
       }
     />
+    {edit.editing && (
+      <LoadUnitForm
+        unitId={edit.editing === "new" ? null : edit.editing}
+        onSaved={edit.saved}
+        onClose={() => {
+          edit.setEditing(null);
+        }}
+      />
+    )}
     {edit.archiveDialog}
     </>
   );

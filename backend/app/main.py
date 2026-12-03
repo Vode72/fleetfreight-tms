@@ -13,6 +13,7 @@ from app.auth.deps import guard
 from app.auth.router import router as auth_router
 from app.config import Settings, get_settings
 from app.registers.editing import router as register_editing_router
+from app.registers.load_units import router as load_unit_editing_router
 from app.registers.router import router as registers_router
 from app.security_headers import SecurityHeadersMiddleware
 from db.session import get_session
@@ -69,6 +70,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     application.include_router(auth_router)
     application.include_router(registers_router)
     application.include_router(register_editing_router)
+    application.include_router(load_unit_editing_router)
 
     # PUBLIC (listed in app.auth.public.PUBLIC_ROUTES): /health needs no authentication so that
     # container healthchecks and monitoring can call it. It exposes no data beyond ok/error.

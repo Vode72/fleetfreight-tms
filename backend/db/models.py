@@ -1009,6 +1009,13 @@ class LoadUnit(Base):
             " AND (ldm IS NULL OR ldm > 0) AND (pallet_places IS NULL OR pallet_places >= 0)",
             name="ck_load_units_cargo_space",
         ),
+        # D108: securing equipment for load planning; NULL = not known.
+        CheckConstraint(
+            "(lashing_point_count IS NULL OR lashing_point_count >= 0)"
+            " AND (lashing_point_capacity_dan IS NULL OR lashing_point_capacity_dan > 0)"
+            " AND (load_lock_bars IS NULL OR load_lock_bars >= 0)",
+            name="ck_load_units_securing",
+        ),
         CheckConstraint(
             "lease_valid_from IS NULL OR lease_valid_until IS NULL"
             " OR lease_valid_from <= lease_valid_until",
@@ -1075,6 +1082,11 @@ class LoadUnit(Base):
     partition_max_rear_share: Mapped[Decimal | None] = mapped_column(Numeric(4, 3))
     # D63: physically suitable for rail (craneable); Plan Check tests it.
     rail_craneable: Mapped[bool] = mapped_column(Boolean, server_default=text("false"))
+    # D108: cargo securing equipment (load planning); NULL = not known (Plan Check: OPEN).
+    lashing_point_count: Mapped[int | None] = mapped_column(Integer)
+    lashing_point_capacity_dan: Mapped[int | None] = mapped_column(Integer)
+    load_lock_bars: Mapped[int | None] = mapped_column(Integer)
+    anti_slip_mats: Mapped[bool | None] = mapped_column(Boolean)
     # Relative to the holder `carrier_id`; see domain.equipment.Ownership.
     ownership: Mapped[str] = mapped_column(String(20), server_default=Ownership.OWN.value)
     # Dates, both ends inclusive. NULL end of a lease = open-ended.
