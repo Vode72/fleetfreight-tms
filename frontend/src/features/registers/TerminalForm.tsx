@@ -310,8 +310,8 @@ export function TerminalForm({
                 hint={t(field === "forklift_available" ? "registers.form.forkliftHint" : "registers.form.mobileRampHint")}
                 value={values[field]}
                 options={[
-                  { value: "yes", label: t("registers.form.yes") },
-                  { value: "no", label: t("registers.form.no") },
+                  { value: "yes", label: t("registers.yes") },
+                  { value: "no", label: t("registers.no") },
                 ]}
                 emptyLabel={t("registers.form.unknown")}
                 onChange={(v) => {

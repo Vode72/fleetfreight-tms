@@ -133,7 +133,7 @@ Tonin päätös 3.12.2026, revisio `1812f9ba9c10`.
 - `forklift_available` sallitaan nyt myös terminaaleille (ennen vain asiakkaan toimipaikat, D93), uusi `mobile_ramp_available` vain terminaaleille. NULL = ei tiedossa.
 - Terminaalin lomakkeella valinnat Kyllä / Ei / Ei tiedossa, koska tuntematon on Plan Checkissä OPEN eikä "ei".
 - Demoterminaaleilla trukki on ja siirrettävää siltaa ei ole (kiinteät laiturit). Seed lisää tiedot vain uusille riveille, joten vanha kehityskanta päivitetään käsin tai luodaan uudelleen.
-- Downgrade poistaa sillan sarakkeen ja tyhjentää terminaalien trukkitiedon (vanha CHECK sallii sen vain asiakkaan toimipaikoille).
+- Downgrade poistaa sillan sarakkeen ja tyhjentää terminaalien trukkitiedon (vanha CHECK sallii trukin vain asiakkaan toimipaikoille). Tietoinen poikkeama D103/D104-revision käytännöstä (pysähtyy): tieto on täydentävää eikä sen menetys riko muita rivejä, ja pysähtyminen estäisi downgraden aina demodatan kanssa.
 
 ### 2C Kuorma ja keikka · tulossa
 - Kuorma: `orders` (tyypit D54, kuormatyyppi D37, tavaralaji D56, Earliest/Latest ja aikatyyppi noudolle ja toimitukselle D80: `domain/time_types.py` valmis), `order_lines`, `dangerous_goods`, `temperature_requirements`
