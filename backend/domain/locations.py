@@ -329,18 +329,26 @@ def validate_site_features(
     forklift_available: bool | None,
     tail_lift_required: bool | None,
     has_loading_dock: bool | None = None,
+    mobile_ramp_available: bool | None = None,
 ) -> None:
-    """Forklift and tail lift needs are recorded for customer sites only (like has_loading_dock).
+    """Handling features of a place; None = not known (Plan Check: OPEN).
 
-    Terminal docks are recorded on the terminal itself (D103); None = not known. A site with a
-    loading dock does not need a tail lift.
+    - Forklift: customer sites (D93) and terminals (D106: side unloading needs one).
+    - Tail lift need and the loading dock flag: customer sites only. Terminal docks are recorded
+      on the terminal itself (D103). A site with a loading dock does not need a tail lift.
+    - Mobile loading ramp: terminals only (D106).
     """
     if has_loading_dock and tail_lift_required:
         raise ValueError("a site with a loading dock does not need a tail lift")
-    if location_type is not LocationType.CUSTOMER_SITE and (
-        forklift_available is not None or tail_lift_required is not None
+    if forklift_available is not None and location_type not in (
+        LocationType.CUSTOMER_SITE,
+        LocationType.TERMINAL,
     ):
-        raise ValueError("forklift and tail lift fields are for customer sites only")
+        raise ValueError("the forklift field is for customer sites and terminals only")
+    if tail_lift_required is not None and location_type is not LocationType.CUSTOMER_SITE:
+        raise ValueError("the tail lift field is for customer sites only")
+    if mobile_ramp_available is not None and location_type is not LocationType.TERMINAL:
+        raise ValueError("the mobile ramp field is for terminals only")
 
 
 # Location types whose trailer storage terms are recorded (D63, D83, D93).

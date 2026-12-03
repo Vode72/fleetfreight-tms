@@ -365,6 +365,34 @@ def test_site_features_for_customer_sites_only(test_engine: Engine) -> None:
         )
 
 
+def test_terminal_forklift_and_mobile_ramp(test_engine: Engine) -> None:
+    """D106: terminals record a forklift and a mobile ramp; the tail lift need stays on sites."""
+    terminal: dict[str, Any] = {
+        "type": "terminal",
+        "country": "FI",
+        "timezone": "Europe/Helsinki",
+        "loading_docks": 0,
+        "cold_storage": False,
+    }
+    _insert(
+        test_engine,
+        "locations",
+        name="Demo Terminal D106",
+        forklift_available=True,
+        mobile_ramp_available=True,
+        **terminal,
+    )
+    _rejected(
+        _insert,
+        test_engine,
+        "locations",
+        name="Demo Terminal X",
+        tail_lift_required=True,
+        **terminal,
+    )
+    _rejected(_site, test_engine, "Demo Site R", mobile_ramp_available=True)
+
+
 def test_parking_trailer_drop(test_engine: Engine) -> None:
     _parking(test_engine, trailer_drop_allowed=True)
 

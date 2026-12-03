@@ -718,3 +718,32 @@ def test_downgrade_stops_while_a_special_truck_exists(test_engine: Engine) -> No
         with test_engine.begin() as conn:
             conn.execute(text("TRUNCATE carriers CASCADE"))
         command.upgrade(cfg, "head")
+
+
+# --- 1812f9ba9c10: terminal forklift and mobile ramp (D106)
+
+
+def test_terminal_handling_migration_round_trip(test_engine: Engine) -> None:
+    cfg = _config(test_engine)
+    command.upgrade(cfg, "head")
+    with test_engine.begin() as conn:
+        conn.execute(
+            text(
+                "INSERT INTO locations (type, name, country, timezone, loading_docks,"
+                " cold_storage, forklift_available, mobile_ramp_available) VALUES ('terminal',"
+                " 'Demo Ramp M', 'FI', 'Europe/Helsinki', 2, false, true, true)"
+            )
+        )
+    try:
+        command.downgrade(cfg, "8f9e8e4c5ed4")
+        columns = {c["name"] for c in inspect(test_engine).get_columns("locations")}
+        assert "mobile_ramp_available" not in columns
+        with test_engine.connect() as conn:
+            forklift = conn.execute(
+                text("SELECT forklift_available FROM locations WHERE name = 'Demo Ramp M'")
+            ).scalar_one()
+        assert forklift is None  # the old CHECK allows it on customer sites only
+    finally:
+        with test_engine.begin() as conn:
+            conn.execute(text("DELETE FROM locations WHERE name = 'Demo Ramp M'"))
+        command.upgrade(cfg, "head")

@@ -343,6 +343,14 @@ def test_create_and_edit_terminal(
     listed = client.get("/terminals").json()["items"]
     assert [t["name"] for t in listed] == ["Demo Terminal Kuopio"]
 
+    # D106: forklift and mobile ramp, null = not known.
+    assert body["forklift_available"] is None and body["mobile_ramp_available"] is None
+    handling = {"forklift_available": True, "mobile_ramp_available": False}
+    saved = client.patch(f"/terminals/{terminal}", json=handling).json()
+    assert saved["forklift_available"] is True and saved["mobile_ramp_available"] is False
+    unknown = client.patch(f"/terminals/{terminal}", json={"forklift_available": None}).json()
+    assert unknown["forklift_available"] is None
+
 
 @pytest.mark.parametrize(
     "change",

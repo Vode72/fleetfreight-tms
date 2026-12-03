@@ -255,6 +255,7 @@ class _Place:
     has_loading_dock: bool | None = None
     forklift_available: bool | None = None
     tail_lift_required: bool | None = None
+    mobile_ramp_available: bool | None = None
 
 
 def _terminal(
@@ -274,6 +275,9 @@ def _terminal(
         plugs=plugs if cold else None,
         # Central and Tampere run around the clock (they handle thermo cross docking, D33).
         hours=HOURS_24_7 if city in ("Central", "Tampere") else HOURS_TERMINAL,
+        # D106: every demo terminal has a forklift; with fixed docks no mobile ramp is kept.
+        forklift_available=True,
+        mobile_ramp_available=False,
     )
 
 
@@ -2985,6 +2989,7 @@ def seed_demo_data(
                 forklift_available=place.forklift_available,
                 tail_lift_required=place.tail_lift_required,
                 has_loading_dock=place.has_loading_dock,
+                mobile_ramp_available=place.mobile_ramp_available,
             )
             validate_terminal_fields(
                 place.type,
@@ -3015,6 +3020,7 @@ def seed_demo_data(
                 has_loading_dock=place.has_loading_dock,
                 forklift_available=place.forklift_available,
                 tail_lift_required=place.tail_lift_required,
+                mobile_ramp_available=place.mobile_ramp_available,
                 loading_docks=place.docks,
                 cold_storage=place.cold,
                 temperature_min=temp_min,
