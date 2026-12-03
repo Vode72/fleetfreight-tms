@@ -13,7 +13,7 @@ import {
   type ErrorKey,
   type FieldErrors,
 } from "./editing";
-import { CheckField, EditPanel, FormFooter, TextField } from "./EditPanel";
+import { CheckField, EditPanel, FormFooter, SelectField, TextField } from "./EditPanel";
 
 type TerminalDetail = components["schemas"]["TerminalDetail"];
 type TerminalFields = components["schemas"]["TerminalFields"];
@@ -35,6 +35,19 @@ interface Values {
   booking_required: boolean;
   max_vehicle_length_m: string;
   side_loading_possible: boolean;
+  /** D106: "" = not known, which Plan Check treats as OPEN. */
+  forklift_available: TriState;
+  mobile_ramp_available: TriState;
+}
+
+type TriState = "" | "yes" | "no";
+
+function triState(value: boolean | null | undefined): TriState {
+  return value === true ? "yes" : value === false ? "no" : "";
+}
+
+function fromTriState(value: TriState): boolean | null {
+  return value === "" ? null : value === "yes";
 }
 
 const EMPTY: Values = {
@@ -54,6 +67,8 @@ const EMPTY: Values = {
   booking_required: false,
   max_vehicle_length_m: "",
   side_loading_possible: false,
+  forklift_available: "",
+  mobile_ramp_available: "",
 };
 
 function fromDetail(place: TerminalDetail): Values {
@@ -74,6 +89,8 @@ function fromDetail(place: TerminalDetail): Values {
     booking_required: place.booking_required,
     max_vehicle_length_m: decimalText(place.max_vehicle_length_m),
     side_loading_possible: place.side_loading_possible,
+    forklift_available: triState(place.forklift_available),
+    mobile_ramp_available: triState(place.mobile_ramp_available),
   };
 }
 
@@ -145,6 +162,8 @@ export function validateTerminal(values: Values): { errors: FieldErrors; body: T
       booking_required: values.booking_required,
       max_vehicle_length_m: maxLength,
       side_loading_possible: values.side_loading_possible,
+      forklift_available: fromTriState(values.forklift_available),
+      mobile_ramp_available: fromTriState(values.mobile_ramp_available),
     },
   };
 }
@@ -284,6 +303,22 @@ export function TerminalForm({
                 set("side_loading_possible", v);
               }}
             />
+            {(["forklift_available", "mobile_ramp_available"] as const).map((field) => (
+              <SelectField
+                key={field}
+                label={t(field === "forklift_available" ? "registers.form.forklift" : "registers.form.mobileRamp")}
+                hint={t(field === "forklift_available" ? "registers.form.forkliftHint" : "registers.form.mobileRampHint")}
+                value={values[field]}
+                options={[
+                  { value: "yes", label: t("registers.form.yes") },
+                  { value: "no", label: t("registers.form.no") },
+                ]}
+                emptyLabel={t("registers.form.unknown")}
+                onChange={(v) => {
+                  set(field, v === "yes" || v === "no" ? v : "");
+                }}
+              />
+            ))}
           </div>
           <FormFooter error={formError} busy={busy} onCancel={onClose} />
         </form>

@@ -278,9 +278,19 @@ class Location(Base):
             "type = 'customer_site' OR has_loading_dock IS NULL",
             name="ck_locations_loading_dock_customer_site_only",
         ),
+        # Forklift: customer sites (D93) and terminals (D106); tail lift need: customer sites;
+        # mobile loading ramp: terminals (D106).
         CheckConstraint(
-            "type = 'customer_site' OR (forklift_available IS NULL AND tail_lift_required IS NULL)",
-            name="ck_locations_site_features_customer_site_only",
+            "type IN ('customer_site', 'terminal') OR forklift_available IS NULL",
+            name="ck_locations_forklift_site_or_terminal",
+        ),
+        CheckConstraint(
+            "type = 'customer_site' OR tail_lift_required IS NULL",
+            name="ck_locations_tail_lift_customer_site_only",
+        ),
+        CheckConstraint(
+            "type = 'terminal' OR mobile_ramp_available IS NULL",
+            name="ck_locations_mobile_ramp_terminal_only",
         ),
         CheckConstraint(
             "NOT (has_loading_dock AND tail_lift_required)",
@@ -323,9 +333,13 @@ class Location(Base):
     reefer_plug_count: Mapped[int | None] = mapped_column(Integer)
     # Customer sites only: does the site have a loading dock? NULL = unknown.
     has_loading_dock: Mapped[bool | None] = mapped_column(Boolean)
-    # Customer sites only (D93): forklift on site; unloading needs a tail lift. NULL = unknown.
+    # Forklift on site: customer sites (D93) and terminals (D106; side unloading needs one).
     forklift_available: Mapped[bool | None] = mapped_column(Boolean)
+    # Customer sites only (D93): unloading needs a tail lift.
     tail_lift_required: Mapped[bool | None] = mapped_column(Boolean)
+    # Terminals only (D106): a mobile loading ramp lets a rear-unloaded load unit be handled
+    # without a fixed dock. NULL = unknown (Plan Check: OPEN).
+    mobile_ramp_available: Mapped[bool | None] = mapped_column(Boolean)
     archived_at: Mapped[datetime | None] = _archived_at()
     created_at: Mapped[datetime] = _created_at()
     updated_at: Mapped[datetime] = _updated_at()

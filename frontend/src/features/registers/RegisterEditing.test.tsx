@@ -74,6 +74,8 @@ const TERMINAL_DETAIL: TerminalDetail = {
   booking_required: false,
   max_vehicle_length_m: null,
   side_loading_possible: false,
+  forklift_available: true,
+  mobile_ramp_available: null,
 };
 
 const UNIT: LoadUnitItem = {
@@ -309,6 +311,9 @@ describe("register editing", () => {
       expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
     });
     expect(JSON.parse(backend.callsTo("PATCH", `/terminals/${TERMINAL_ID}`)[0]?.body ?? "{}")).toMatchObject({
+      // D106: a known forklift stays known, an unknown ramp is sent as null.
+      forklift_available: true,
+      mobile_ramp_available: null,
       cold_storage: true,
       temperature_min: "-25",
       temperature_max: "8.0",
@@ -407,6 +412,8 @@ describe("register form rules", () => {
     booking_required: false,
     max_vehicle_length_m: "",
     side_loading_possible: false,
+    forklift_available: "" as const,
+    mobile_ramp_available: "no" as const,
   };
 
   it("checks terminal fields", () => {
@@ -428,6 +435,8 @@ describe("register form rules", () => {
   it("drops temperatures without cold storage", () => {
     const { body } = validateTerminal({ ...terminal, postal_code: "70100", longitude: "27.7", loading_docks: "2" });
     expect(body).toMatchObject({ temperature_min: null, temperature_max: null, latitude: "62.9", longitude: "27.7" });
+    // D106: "" (not known) is null, not false.
+    expect(body).toMatchObject({ forklift_available: null, mobile_ramp_available: false });
   });
 
   it("maps server answers to messages", () => {

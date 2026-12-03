@@ -298,6 +298,13 @@ def test_site_features_only_on_customer_sites() -> None:
         LocationType.CUSTOMER_SITE, forklift_available=True, tail_lift_required=False
     )
     validate_site_features(LocationType.TERMINAL, forklift_available=None, tail_lift_required=None)
+    # D106: terminals record a forklift and a mobile loading ramp.
+    validate_site_features(
+        LocationType.TERMINAL,
+        forklift_available=True,
+        tail_lift_required=None,
+        mobile_ramp_available=False,
+    )
     with pytest.raises(ValueError, match="loading dock"):
         validate_site_features(
             LocationType.CUSTOMER_SITE,
@@ -305,10 +312,14 @@ def test_site_features_only_on_customer_sites() -> None:
             tail_lift_required=True,
             has_loading_dock=True,
         )
-    with pytest.raises(ValueError):
-        validate_site_features(
-            LocationType.TERMINAL, forklift_available=True, tail_lift_required=None
-        )
+    for bad in (
+        {"location_type": LocationType.TERMINAL, "tail_lift_required": True},
+        {"location_type": LocationType.PORT, "forklift_available": True},
+        {"location_type": LocationType.CUSTOMER_SITE, "mobile_ramp_available": True},
+    ):
+        kw: dict[str, Any] = {"forklift_available": None, "tail_lift_required": None, **bad}
+        with pytest.raises(ValueError):
+            validate_site_features(**kw)
 
 
 def _storage_kw(**kw: Any) -> dict[str, Any]:

@@ -42,6 +42,7 @@ from domain.equipment import (
 from domain.locations import (
     LocationType,
     validate_postal_code,
+    validate_site_features,
     validate_terminal_fields,
     validate_timezone,
 )
@@ -189,6 +190,9 @@ class TerminalFields(BaseModel):
     booking_required: bool = False
     max_vehicle_length_m: Length | None = None
     side_loading_possible: bool = False
+    # D106: None = not known (Plan Check: OPEN).
+    forklift_available: bool | None = None
+    mobile_ramp_available: bool | None = None
 
     @field_validator("name")
     @classmethod
@@ -217,6 +221,12 @@ class TerminalFields(BaseModel):
             )
         if (self.latitude is None) != (self.longitude is None):
             raise ValueError("latitude and longitude are given together or not at all")
+        validate_site_features(
+            LocationType.TERMINAL,
+            forklift_available=self.forklift_available,
+            tail_lift_required=None,
+            mobile_ramp_available=self.mobile_ramp_available,
+        )
         validate_terminal_fields(
             LocationType.TERMINAL,
             loading_docks=self.loading_docks,
@@ -249,6 +259,8 @@ class TerminalPatch(BaseModel):
     booking_required: bool | None = None
     max_vehicle_length_m: Length | None = None
     side_loading_possible: bool | None = None
+    forklift_available: bool | None = None
+    mobile_ramp_available: bool | None = None
 
 
 class TerminalDetail(TerminalFields):

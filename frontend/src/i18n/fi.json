@@ -269,7 +269,14 @@
       "maxVehicleLength": "Ajoneuvon enimmäispituus (m)",
       "bookingRequired": "Ajanvaraus pakollinen",
       "sideLoading": "Sivulastaus mahdollinen",
-      "docksHint": "0, jos terminaalissa ei ole laituria: sinne ei ohjata vain perästä purettavaa kuormatilaa (esim. umpikori ilman perälautaa)."
+      "docksHint": "0, jos terminaalissa ei ole laituria: sinne ei ohjata vain perästä purettavaa kuormatilaa (esim. umpikori ilman perälautaa).",
+      "forklift": "Trukki",
+      "forkliftHint": "Sivupurku tarvitsee trukin.",
+      "mobileRamp": "Siirrettävä lastaussilta",
+      "mobileRampHint": "Kuormatilan voi purkaa perästä ilman kiinteää laituria.",
+      "yes": "Kyllä",
+      "no": "Ei",
+      "unknown": "Ei tiedossa"
     },
     "archive": {
       "archive": "Arkistoi",

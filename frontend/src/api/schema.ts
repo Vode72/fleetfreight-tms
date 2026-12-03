@@ -502,6 +502,10 @@ export interface components {
              * @default false
              */
             side_loading_possible: boolean;
+            /** Forklift Available */
+            forklift_available?: boolean | null;
+            /** Mobile Ramp Available */
+            mobile_ramp_available?: boolean | null;
             /**
              * Id
              * Format: uuid
@@ -550,6 +554,10 @@ export interface components {
              * @default false
              */
             side_loading_possible: boolean;
+            /** Forklift Available */
+            forklift_available?: boolean | null;
+            /** Mobile Ramp Available */
+            mobile_ramp_available?: boolean | null;
         };
         /** TerminalItem */
         TerminalItem: {
@@ -629,6 +637,10 @@ export interface components {
             max_vehicle_length_m?: number | string | null;
             /** Side Loading Possible */
             side_loading_possible?: boolean | null;
+            /** Forklift Available */
+            forklift_available?: boolean | null;
+            /** Mobile Ramp Available */
+            mobile_ramp_available?: boolean | null;
         };
         /** TruckDetail */
         TruckDetail: {

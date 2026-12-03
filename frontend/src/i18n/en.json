@@ -269,7 +269,14 @@
       "maxVehicleLength": "Max vehicle length (m)",
       "bookingRequired": "Booking required",
       "sideLoading": "Side loading possible",
-      "docksHint": "0 if the terminal has no dock: load units unloaded only from the rear (e.g. a box body without a tail lift) are not sent there."
+      "docksHint": "0 if the terminal has no dock: load units unloaded only from the rear (e.g. a box body without a tail lift) are not sent there.",
+      "forklift": "Forklift",
+      "forkliftHint": "Needed for side unloading.",
+      "mobileRamp": "Mobile loading ramp",
+      "mobileRampHint": "Lets a load unit be unloaded from the rear without a fixed dock.",
+      "yes": "Yes",
+      "no": "No",
+      "unknown": "Not known"
     },
     "archive": {
       "archive": "Archive",

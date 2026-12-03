@@ -125,8 +125,15 @@ Tonin päätökset 3.12.2026, toteutus revisiolla `8f9e8e4c5ed4`.
 - **D103:** `ck_locations_terminal_fields` sallii `loading_docks = 0` (kenttä pysyy pakollisena). Lomakkeen vihje kertoo, ettei laiturittomaan terminaaliin ohjata umpikaappia.
 - **D104:** `ck_trucks_low_fifth_wheel_tractor` ja `ck_trucks_drawbar_hitch_rigid` poistettu; `ck_trucks_fifth_wheel` tarkistaa enää sijainnin auton pituuden sisällä kummallekin tyypille. `validate_truck` ei enää sido kytkentävarusteita tyyppiin. Lomake näyttää kaikki varusteet, tyypin perustapaus ensin.
 - **Downgrade** pysähtyy, jos laiturittomia terminaaleja tai erikoisautoja on olemassa.
-- **Vaiheeseen 5 (Plan Check), kirjattu:** sääntö perustuu ominaisuuksiin, ei mallikoodeihin (D75). Laiturittomassa terminaalissa purku onnistuu, kun kuormatila voidaan purkaa sivulta (`side_loading_possible(body_type, side_doors)` ja terminaalin `side_loading_possible`) tai sillä on perälauta; muuten BLOCKED. Esimerkiksi umpikori ilman perälautaa (FB, FD) ei käy, sivuaukeava (FS) käy. Perälautapoikkeus on vahvistettava Tonilta. Perälautaorderien terminaaliflow (D25) ohjataan vain terminaaliin, jossa purku onnistuu. Puuttuva tieto ei ole OK: puuttuva sivuovitieto tulkitaan perästä purettavaksi.
+- **Vaiheeseen 5 (Plan Check), kirjattu:** D105 (purku laiturittomassa terminaalissa: sivupurku trukilla, perälauta tai siirrettävä lastaussilta, muuten BLOCKED; puuttuva tieto OPEN) ja D107 (thermo laiturittomassa kylmäterminaalissa: RISK). Perälautaorderien terminaaliflow (D25) ohjataan vain terminaaliin, jossa purku onnistuu.
 - **Yhdistelmät (D61):** `validate_combination_structure` päättelee rakenteen kytkentävarusteista, ei autotyypistä: puoliperävaunu suoraan auton perässä vaatii vetopöydän, täys- ja keskiakseliperävaunu sekä dolly vetokoukun. Vaiheeseen 5: lakiluokka (esim. kuorma-auto + puoliperävaunu on rakenteeltaan puoliperävaunuyhdistelmä) luokitellaan kytkentätavan mukaan D90:n rajoja verrattaessa; määritelmä tarkistetaan EUR-Lexistä ennen toteutusta.
+
+### Terminaalin trukki ja siirrettävä lastaussilta (D106)
+Tonin päätös 3.12.2026, revisio `1812f9ba9c10`.
+- `forklift_available` sallitaan nyt myös terminaaleille (ennen vain asiakkaan toimipaikat, D93), uusi `mobile_ramp_available` vain terminaaleille. NULL = ei tiedossa.
+- Terminaalin lomakkeella valinnat Kyllä / Ei / Ei tiedossa, koska tuntematon on Plan Checkissä OPEN eikä "ei".
+- Demoterminaaleilla trukki on ja siirrettävää siltaa ei ole (kiinteät laiturit). Seed lisää tiedot vain uusille riveille, joten vanha kehityskanta päivitetään käsin tai luodaan uudelleen.
+- Downgrade poistaa sillan sarakkeen ja tyhjentää terminaalien trukkitiedon (vanha CHECK sallii sen vain asiakkaan toimipaikoille).
 
 ### 2C Kuorma ja keikka · tulossa
 - Kuorma: `orders` (tyypit D54, kuormatyyppi D37, tavaralaji D56, Earliest/Latest ja aikatyyppi noudolle ja toimitukselle D80: `domain/time_types.py` valmis), `order_lines`, `dangerous_goods`, `temperature_requirements`
