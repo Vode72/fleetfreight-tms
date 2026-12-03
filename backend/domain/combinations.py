@@ -4,10 +4,12 @@ Computes totals from the given values only. It holds NO legal limits: maximum le
 gross mass and permitted routes (HCT) come later from the road_restrictions table (phase 2B-3) and
 are checked by Plan Check (phase 5).
 
-The combination types accepted below are the general structures of road haulage (tractor with a
-semi-trailer; tractor with semi-trailer, dolly and semi-trailer; rigid truck with a drawbar
-trailer; rigid truck with dolly and semi-trailer). Which of them are permitted, and the length
-and mass figures, are to be checked from the sources before phase 5 (D61).
+The combination types accepted below are the general structures of road haulage (a semi-trailer
+on the fifth wheel, optionally followed by dolly and semi-trailer pairs; a drawbar trailer or a
+dolly with a semi-trailer on the drawbar hitch). The structure follows the truck's couplings, not
+its type (D104), so a rigid truck with a fifth wheel or a tractor with a hitch is covered. Which
+of them are permitted, and the length and mass figures, are to be checked from the sources before
+phase 5 (D61).
 
 Length model (simplifications, to be reviewed before Plan Check):
 - Fifth-wheel coupling (a semi-trailer on a tractor or on a dolly): the semi-trailer's front part
@@ -82,44 +84,52 @@ def validate_combination_structure(
     full_trailers: int = 0,
     centre_axle_trailers: int = 0,
     drawbar_hitch: bool = False,
+    fifth_wheel: bool | None = None,
 ) -> None:
     """Which parts a combination may consist of (general structure only, no limits).
 
-    - Tractor: no trailer at all (solo), or semi-trailers = 1 + dollies (tractor, semi-trailer,
-      then dolly and semi-trailer pairs). Drawbar trailers are not pulled by a tractor.
-    - Rigid truck: semi-trailers = dollies (a semi-trailer needs a dolly under its front), so a
-      semi-trailer without a dolly is not allowed. Alternatively exactly one full or centre-axle
-      trailer on the drawbar, with no dolly and no semi-trailer. Pulling anything needs a drawbar
-      hitch on the truck.
+    The structure follows the truck's couplings, not its type (D104: special trucks):
+    `fifth_wheel` defaults to True for a tractor and False for a rigid truck; pass it when the
+    truck record says otherwise (a rigid truck with a fifth wheel).
+
+    - On the fifth wheel: one semi-trailer, then dolly and semi-trailer pairs behind it
+      (semi-trailers = 1 + dollies). Nothing else is coupled behind it.
+    - On the drawbar hitch: exactly one full or centre-axle trailer, or one dolly with one
+      semi-trailer (semi-trailers = dollies = 1).
+    - Solo: nothing pulled.
     A fixed body is not a trailer and is not counted.
     """
     counts = (dollies, semi_trailers, full_trailers, centre_axle_trailers)
     if min(counts) < 0:
         raise ValueError("part counts must not be negative")
+    has_fifth_wheel = truck_type is TruckType.TRACTOR if fifth_wheel is None else fifth_wheel
     drawbar_trailers = full_trailers + centre_axle_trailers
-    if truck_type is TruckType.TRACTOR:
-        if drawbar_trailers:
-            raise ValueError("a tractor does not pull a full or centre-axle trailer")
-        if (semi_trailers, dollies) != (0, 0) and semi_trailers != 1 + dollies:
-            raise ValueError(
-                f"a tractor needs semi-trailers = 1 + dollies, got {semi_trailers} and {dollies}"
-            )
+    if not any(counts):
         return
+    if semi_trailers == 1 + dollies and not drawbar_trailers:
+        if not has_fifth_wheel:
+            raise ValueError("a semi-trailer directly behind the truck needs a fifth wheel")
+        return
+    if semi_trailers == 1 + dollies or (semi_trailers > dollies):
+        raise ValueError(
+            f"semi-trailers must be 1 + dollies on a fifth wheel, got {semi_trailers} and {dollies}"
+        )
+    # Coupled on the drawbar hitch.
     if drawbar_trailers:
         if drawbar_trailers != 1 or dollies or semi_trailers:
             raise ValueError(
-                "a rigid truck pulls at most one full or centre-axle trailer, without a dolly"
+                "the drawbar hitch takes at most one full or centre-axle trailer, without a dolly"
                 " or semi-trailer"
             )
     elif semi_trailers != dollies:
         raise ValueError(
-            f"a rigid truck needs semi-trailers = dollies, got {semi_trailers} and {dollies}"
+            f"behind the drawbar hitch semi-trailers = dollies, got {semi_trailers} and {dollies}"
         )
     elif dollies > 1:
-        # A dolly couples to the truck's drawbar hitch, not behind a semi-trailer.
-        raise ValueError("a rigid truck pulls at most one dolly with one semi-trailer")
-    if (dollies or drawbar_trailers) and not drawbar_hitch:
-        raise ValueError("a rigid truck needs a drawbar hitch to pull a dolly or trailer")
+        # A dolly couples to the truck's drawbar hitch, not behind a semi-trailer on a dolly.
+        raise ValueError("the drawbar hitch takes at most one dolly with one semi-trailer")
+    if not drawbar_hitch:
+        raise ValueError("pulling a dolly or a drawbar trailer needs a drawbar hitch")
 
 
 def _is_semi(part: object) -> bool:

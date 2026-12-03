@@ -117,13 +117,14 @@ def test_terminal_fields_valid() -> None:
         cold_storage=True, temperature_min=D("-25"), temperature_max=D("8"), reefer_plug_count=6
     )
     _terminal(reefer_plug_count=2)  # plugs without a cold room
+    _terminal(loading_docks=0)  # D103: a dockless terminal (side unloading only)
 
 
 @pytest.mark.parametrize(
     "overrides",
     [
         {"loading_docks": None},
-        {"loading_docks": 0},
+        {"loading_docks": -1},
         {"cold_storage": None},
         {"reefer_plug_count": -1},
         {"temperature_min": D("2")},  # range without cold storage

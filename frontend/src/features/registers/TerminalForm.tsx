@@ -77,7 +77,7 @@ function fromDetail(place: TerminalDetail): Values {
   };
 }
 
-/** Client-side check of the same rules the API applies (D32, D33, D101). */
+/** Client-side check of the same rules the API applies (D33, D101, D103). */
 export function validateTerminal(values: Values): { errors: FieldErrors; body: TerminalFields | null } {
   const errors: FieldErrors = {};
   const required = "registers.errors.required";
@@ -119,7 +119,7 @@ export function validateTerminal(values: Values): { errors: FieldErrors; body: T
   const docksText = values.loading_docks.trim();
   const docks = parseInteger(docksText);
   if (!docksText) errors.loading_docks = required;
-  else if (docks === null || docks < 1) errors.loading_docks = "registers.errors.atLeastOneDock";
+  else if (docks === null) errors.loading_docks = "registers.errors.wholeNumber";
   const plugsText = values.reefer_plug_count.trim();
   const plugs = plugsText ? parseInteger(plugsText) : null;
   if (plugsText && plugs === null) errors.reefer_plug_count = "registers.errors.wholeNumber";
@@ -254,7 +254,7 @@ export function TerminalForm({
             {text("timezone", t("registers.form.timezone"), { required: true, maxLength: 64, hint: t("registers.form.timezoneHint") })}
             {text("latitude", t("registers.form.latitude"), { inputMode: "decimal", hint: t("registers.form.coordinatesHint") })}
             {text("longitude", t("registers.form.longitude"), { inputMode: "decimal" })}
-            {text("loading_docks", t("registers.columns.docks"), { required: true, inputMode: "numeric" })}
+            {text("loading_docks", t("registers.columns.docks"), { required: true, inputMode: "numeric", hint: t("registers.form.docksHint") })}
             {text("reefer_plug_count", t("registers.columns.reeferPlugs"), { inputMode: "numeric" })}
             <CheckField
               label={t("registers.columns.coldStorage")}

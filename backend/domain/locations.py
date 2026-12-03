@@ -120,7 +120,8 @@ def validate_terminal_fields(
 ) -> None:
     """Terminal fields apply to terminals only; mirrors ck_locations_terminal_fields.
 
-    A terminal has at least one loading dock (D32) and states whether it has cold storage (D33).
+    A terminal states its number of loading docks, zero included (D103: docks are a feature that
+    decides which load units can be sent there), and whether it has cold storage (D33).
     The temperature range is allowed only with cold storage. Reefer plugs are independent of the
     cold room (a trailer can be plugged in without one).
     """
@@ -137,8 +138,8 @@ def validate_terminal_fields(
         ):
             raise ValueError("terminal fields are allowed only for locations of type 'terminal'")
         return
-    if loading_docks is None or loading_docks < 1:
-        raise ValueError("a terminal needs at least one loading dock")
+    if loading_docks is None or loading_docks < 0:
+        raise ValueError("a terminal must state its loading docks (0 or more)")
     if cold_storage is None:
         raise ValueError("a terminal must state whether it has cold storage")
     if reefer_plug_count is not None and reefer_plug_count < 0:
@@ -331,8 +332,8 @@ def validate_site_features(
 ) -> None:
     """Forklift and tail lift needs are recorded for customer sites only (like has_loading_dock).
 
-    Terminals always have docks and forklifts (D32); None = not known. A site with a loading dock
-    does not need a tail lift.
+    Terminal docks are recorded on the terminal itself (D103); None = not known. A site with a
+    loading dock does not need a tail lift.
     """
     if has_loading_dock and tail_lift_required:
         raise ValueError("a site with a loading dock does not need a tail lift")

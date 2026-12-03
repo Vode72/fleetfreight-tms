@@ -248,7 +248,7 @@ def test_terminal_fields_rejected_on_other_types(
         {},  # docks and cold_storage are mandatory
         {"loading_docks": 4},
         {"cold_storage": False},
-        {"loading_docks": 0, "cold_storage": False},
+        {"loading_docks": -1, "cold_storage": False},
         {"loading_docks": 4, "cold_storage": False, "reefer_plug_count": -1},
         {"loading_docks": 4, "cold_storage": False, "temperature_min": "2"},
         {"loading_docks": 4, "cold_storage": True, "temperature_min": "9", "temperature_max": "8"},

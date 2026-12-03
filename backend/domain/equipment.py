@@ -195,25 +195,17 @@ def validate_vehicle(
 
 def validate_truck(
     *,
-    truck_type: TruckType,
     length_m: Decimal,
     fifth_wheel_from_front_m: Decimal | None,
-    low_fifth_wheel: bool,
-    drawbar_hitch: bool,
     max_gross_weight_kg: int,
     max_combination_weight_kg: int | None,
 ) -> None:
-    """Truck features (mirrors the CHECKs): fifth wheel and low fifth wheel belong to tractors,
-    a drawbar hitch to rigid trucks."""
-    if fifth_wheel_from_front_m is not None:
-        if truck_type is not TruckType.TRACTOR:
-            raise ValueError("fifth_wheel_from_front_m applies to a tractor only")
-        if not 0 < fifth_wheel_from_front_m <= length_m:
-            raise ValueError("fifth_wheel_from_front_m must be positive and within length_m")
-    if low_fifth_wheel and truck_type is not TruckType.TRACTOR:
-        raise ValueError("low_fifth_wheel applies to a tractor only")
-    if drawbar_hitch and truck_type is not TruckType.RIGID_TRUCK:
-        raise ValueError("drawbar_hitch applies to a rigid truck only")
+    """Truck features (mirrors the CHECKs). Fifth wheel, low fifth wheel and drawbar hitch are
+    allowed on both truck types (D104: special trucks, e.g. a rigid truck with a fifth wheel), so
+    no rule ties them to the type; the usual case is only the form's default. The fifth wheel
+    sits within the truck's length."""
+    if fifth_wheel_from_front_m is not None and not 0 < fifth_wheel_from_front_m <= length_m:
+        raise ValueError("fifth_wheel_from_front_m must be positive and within length_m")
     if max_combination_weight_kg is not None and max_combination_weight_kg < max_gross_weight_kg:
         raise ValueError("max_combination_weight_kg must not be below max_gross_weight_kg")
 

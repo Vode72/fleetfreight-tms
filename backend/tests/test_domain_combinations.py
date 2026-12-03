@@ -127,6 +127,11 @@ TRACTOR_T, RIGID_T = TruckType.TRACTOR, TruckType.RIGID_TRUCK
         (RIGID_T, {"semi_trailers": 1, "dollies": 1, "drawbar_hitch": True}),
         (RIGID_T, {"full_trailers": 1, "drawbar_hitch": True}),
         (RIGID_T, {"centre_axle_trailers": 1, "drawbar_hitch": True}),
+        # D104: special trucks, the couplings decide.
+        (RIGID_T, {"semi_trailers": 1, "fifth_wheel": True}),
+        (RIGID_T, {"semi_trailers": 2, "dollies": 1, "fifth_wheel": True}),
+        (TRACTOR_T, {"full_trailers": 1, "drawbar_hitch": True}),
+        (TRACTOR_T, {"semi_trailers": 1, "dollies": 1, "drawbar_hitch": True}),
     ],
 )
 def test_valid_structures(truck: TruckType, counts: dict[str, int | bool]) -> None:
@@ -137,11 +142,12 @@ def test_valid_structures(truck: TruckType, counts: dict[str, int | bool]) -> No
     ("truck", "counts", "message"),
     [
         (TRACTOR_T, {"semi_trailers": 2}, "1 \\+ dollies"),  # two semis without a dolly
-        (TRACTOR_T, {"semi_trailers": 1, "dollies": 1}, "1 \\+ dollies"),
-        (TRACTOR_T, {"dollies": 1}, "1 \\+ dollies"),
-        (TRACTOR_T, {"full_trailers": 1}, "does not pull"),
-        (TRACTOR_T, {"centre_axle_trailers": 1}, "does not pull"),
-        (RIGID_T, {"semi_trailers": 1, "drawbar_hitch": True}, "semi-trailers = dollies"),
+        (TRACTOR_T, {"dollies": 1}, "semi-trailers = dollies"),
+        (TRACTOR_T, {"full_trailers": 1}, "drawbar hitch"),  # no hitch recorded
+        (TRACTOR_T, {"centre_axle_trailers": 1}, "drawbar hitch"),
+        (TRACTOR_T, {"semi_trailers": 1, "full_trailers": 1, "drawbar_hitch": True}, "1 \\+"),
+        (TRACTOR_T, {"semi_trailers": 1, "fifth_wheel": False}, "fifth wheel"),
+        (RIGID_T, {"semi_trailers": 1, "drawbar_hitch": True}, "fifth wheel"),
         (RIGID_T, {"dollies": 1, "drawbar_hitch": True}, "semi-trailers = dollies"),
         (RIGID_T, {"full_trailers": 2, "drawbar_hitch": True}, "at most one"),
         (

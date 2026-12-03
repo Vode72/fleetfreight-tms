@@ -132,11 +132,8 @@ class TruckFields(BaseModel):
             axles=self.axles,
         )
         validate_truck(
-            truck_type=self.type,
             length_m=self.length_m,
             fifth_wheel_from_front_m=self.fifth_wheel_from_front_m,
-            low_fifth_wheel=self.low_fifth_wheel,
-            drawbar_hitch=self.drawbar_hitch,
             max_gross_weight_kg=self.max_gross_weight_kg,
             max_combination_weight_kg=self.max_combination_weight_kg,
         )
@@ -184,7 +181,7 @@ class TerminalFields(BaseModel):
     timezone: Text64
     latitude: Annotated[Coordinate, Field(ge=-90, le=90)] | None = None
     longitude: Annotated[Coordinate, Field(ge=-180, le=180)] | None = None
-    loading_docks: Annotated[int, Field(ge=1, le=1000)]
+    loading_docks: Annotated[int, Field(ge=0, le=1000)]
     cold_storage: bool
     temperature_min: Temperature | None = None
     temperature_max: Temperature | None = None
@@ -244,7 +241,7 @@ class TerminalPatch(BaseModel):
     timezone: Text64 | None = None
     latitude: Annotated[Coordinate, Field(ge=-90, le=90)] | None = None
     longitude: Annotated[Coordinate, Field(ge=-180, le=180)] | None = None
-    loading_docks: Annotated[int, Field(ge=1, le=1000)] | None = None
+    loading_docks: Annotated[int, Field(ge=0, le=1000)] | None = None
     cold_storage: bool | None = None
     temperature_min: Temperature | None = None
     temperature_max: Temperature | None = None

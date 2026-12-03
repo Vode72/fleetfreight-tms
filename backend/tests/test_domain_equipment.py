@@ -383,34 +383,22 @@ def test_customer_owned_has_no_lease_dates() -> None:
 
 
 TRUCK: dict[str, Any] = {
-    "truck_type": TruckType.TRACTOR,
     "length_m": Decimal("6.20"),
     "fifth_wheel_from_front_m": Decimal("3.70"),
-    "low_fifth_wheel": True,
-    "drawbar_hitch": False,
     "max_gross_weight_kg": 26000,
     "max_combination_weight_kg": 60000,
-}
-RIGID: dict[str, Any] = TRUCK | {
-    "truck_type": TruckType.RIGID_TRUCK,
-    "fifth_wheel_from_front_m": None,
-    "low_fifth_wheel": False,
-    "drawbar_hitch": True,
 }
 
 
 def test_truck_features() -> None:
     validate_truck(**TRUCK)
-    validate_truck(**RIGID)
+    validate_truck(**TRUCK | {"fifth_wheel_from_front_m": None})
     validate_truck(**TRUCK | {"max_combination_weight_kg": None})
     validate_truck(**TRUCK | {"max_combination_weight_kg": 26000})
     for bad in (
         TRUCK | {"max_combination_weight_kg": 25000},
         TRUCK | {"fifth_wheel_from_front_m": Decimal(0)},
         TRUCK | {"fifth_wheel_from_front_m": Decimal("6.30")},  # beyond the truck's length
-        TRUCK | {"drawbar_hitch": True},  # tractor with a drawbar hitch
-        RIGID | {"fifth_wheel_from_front_m": Decimal("3")},
-        RIGID | {"low_fifth_wheel": True},
     ):
         with pytest.raises(ValueError):
             validate_truck(**bad)

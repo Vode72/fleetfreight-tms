@@ -346,8 +346,9 @@ def _border(name: str, country: str, lat: str, lon: str, tz: str) -> _Place:
 
 
 _LUBECK = "Demo Port Lübeck"
-# Terminal network (D31): all have loading docks (D32); cold storage and reefer plugs only in
-# Central, Tampere and Oulu (D33). Terminals sit at the general city centre.
+# Terminal network (D31): all demo terminals have loading docks (D103 would allow none); cold
+# storage and reefer plugs only in Central, Tampere and Oulu (D33). Terminals sit at the
+# general city centre.
 _PLACES_WITHOUT_LOCALITY: tuple[_Place, ...] = (
     _terminal("Central", "60.169900", "24.938400", 12, cold=True, plugs=6),
     _terminal("Turku", "60.451800", "22.266600", 6),
@@ -1927,11 +1928,8 @@ def _seed_fleet(
             Decimal(spec.fifth_wheel_from_front_m) if spec.fifth_wheel_from_front_m else None
         )
         validate_truck(
-            truck_type=spec.type,
             length_m=length,
             fifth_wheel_from_front_m=fifth_wheel,
-            low_fifth_wheel=spec.low_fifth_wheel,
-            drawbar_hitch=spec.drawbar_hitch,
             max_gross_weight_kg=spec.max_gross_weight_kg,
             max_combination_weight_kg=spec.max_combination_weight_kg,
         )
