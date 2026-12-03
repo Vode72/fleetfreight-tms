@@ -18,3 +18,12 @@ def archive(archived_at: datetime | None, now: datetime) -> datetime:
     if now.tzinfo is None:
         raise ValueError("timestamps must be timezone-aware (UTC)")
     return archived_at if archived_at is not None else now
+
+
+def normalize_registration(value: str) -> str:
+    """Registration numbers are stored trimmed and in upper case, so "demo-1" and "DEMO-1" are
+    the same vehicle (the unique constraint compares stored values)."""
+    stripped = value.strip().upper()
+    if not stripped:
+        raise ValueError("registration must not be empty")
+    return stripped

@@ -88,7 +88,8 @@ export interface paths {
         /** List Trucks */
         get: operations["list_trucks_trucks_get"];
         put?: never;
-        post?: never;
+        /** Create Truck */
+        post: operations["create_truck_trucks_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -122,7 +123,163 @@ export interface paths {
         /** List Terminals */
         get: operations["list_terminals_terminals_get"];
         put?: never;
+        /** Create Terminal */
+        post: operations["create_terminal_terminals_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/register-options": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Register Options */
+        get: operations["register_options_register_options_get"];
+        put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/trucks/{truck_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Truck */
+        get: operations["get_truck_trucks__truck_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** Update Truck */
+        patch: operations["update_truck_trucks__truck_id__patch"];
+        trace?: never;
+    };
+    "/trucks/{truck_id}/archive": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Archive Truck */
+        post: operations["archive_truck_trucks__truck_id__archive_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/trucks/{truck_id}/unarchive": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Unarchive Truck */
+        post: operations["unarchive_truck_trucks__truck_id__unarchive_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/load-units/{unit_id}/archive": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Archive Load Unit */
+        post: operations["archive_load_unit_load_units__unit_id__archive_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/load-units/{unit_id}/unarchive": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Unarchive Load Unit */
+        post: operations["unarchive_load_unit_load_units__unit_id__unarchive_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/terminals/{terminal_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Terminal */
+        get: operations["get_terminal_terminals__terminal_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** Update Terminal */
+        patch: operations["update_terminal_terminals__terminal_id__patch"];
+        trace?: never;
+    };
+    "/terminals/{terminal_id}/archive": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Archive Terminal */
+        post: operations["archive_terminal_terminals__terminal_id__archive_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/terminals/{terminal_id}/unarchive": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Unarchive Terminal */
+        post: operations["unarchive_terminal_terminals__terminal_id__unarchive_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -150,6 +307,16 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        /** ArchiveState */
+        ArchiveState: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Archived At */
+            archived_at: string | null;
+        };
         /**
          * BodyType
          * @enum {string}
@@ -247,6 +414,16 @@ export interface components {
             /** Language */
             language?: string | null;
         };
+        /** Option */
+        Option: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Name */
+            name: string;
+        };
         /**
          * Ownership
          * @description Who owns the load unit, relative to its holder (`load_units.carrier_id`).
@@ -270,11 +447,110 @@ export interface components {
             language?: string | null;
         };
         /**
+         * RegisterOptions
+         * @description Choices for the forms: active rows only (D72, archived rows are not offered).
+         */
+        RegisterOptions: {
+            /** Carriers */
+            carriers: components["schemas"]["Option"][];
+            /** Home Locations */
+            home_locations: components["schemas"]["Option"][];
+        };
+        /**
          * Role
          * @description Application roles. The values are stored in the database (see the users CHECK constraint).
          * @enum {string}
          */
         Role: "admin" | "planner" | "viewer";
+        /** TerminalDetail */
+        TerminalDetail: {
+            /** Name */
+            name: string;
+            /** Address */
+            address?: string | null;
+            /** Postal Code */
+            postal_code?: string | null;
+            /** City */
+            city?: string | null;
+            /** Country */
+            country: string;
+            /** Timezone */
+            timezone: string;
+            /** Latitude */
+            latitude?: string | null;
+            /** Longitude */
+            longitude?: string | null;
+            /** Loading Docks */
+            loading_docks: number;
+            /** Cold Storage */
+            cold_storage: boolean;
+            /** Temperature Min */
+            temperature_min?: string | null;
+            /** Temperature Max */
+            temperature_max?: string | null;
+            /** Reefer Plug Count */
+            reefer_plug_count?: number | null;
+            /**
+             * Booking Required
+             * @default false
+             */
+            booking_required: boolean;
+            /** Max Vehicle Length M */
+            max_vehicle_length_m?: string | null;
+            /**
+             * Side Loading Possible
+             * @default false
+             */
+            side_loading_possible: boolean;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Archived At */
+            archived_at: string | null;
+        };
+        /** TerminalFields */
+        TerminalFields: {
+            /** Name */
+            name: string;
+            /** Address */
+            address?: string | null;
+            /** Postal Code */
+            postal_code?: string | null;
+            /** City */
+            city?: string | null;
+            /** Country */
+            country: string;
+            /** Timezone */
+            timezone: string;
+            /** Latitude */
+            latitude?: number | string | null;
+            /** Longitude */
+            longitude?: number | string | null;
+            /** Loading Docks */
+            loading_docks: number;
+            /** Cold Storage */
+            cold_storage: boolean;
+            /** Temperature Min */
+            temperature_min?: number | string | null;
+            /** Temperature Max */
+            temperature_max?: number | string | null;
+            /** Reefer Plug Count */
+            reefer_plug_count?: number | null;
+            /**
+             * Booking Required
+             * @default false
+             */
+            booking_required: boolean;
+            /** Max Vehicle Length M */
+            max_vehicle_length_m?: number | string | null;
+            /**
+             * Side Loading Possible
+             * @default false
+             */
+            side_loading_possible: boolean;
+        };
         /** TerminalItem */
         TerminalItem: {
             /**
@@ -315,6 +591,127 @@ export interface components {
             offset: number;
             /** Items */
             items: components["schemas"]["TerminalItem"][];
+        };
+        /**
+         * TerminalPatch
+         * @description Any subset of TerminalFields; send null to clear an optional field.
+         */
+        TerminalPatch: {
+            /** Name */
+            name?: string | null;
+            /** Address */
+            address?: string | null;
+            /** Postal Code */
+            postal_code?: string | null;
+            /** City */
+            city?: string | null;
+            /** Country */
+            country?: string | null;
+            /** Timezone */
+            timezone?: string | null;
+            /** Latitude */
+            latitude?: number | string | null;
+            /** Longitude */
+            longitude?: number | string | null;
+            /** Loading Docks */
+            loading_docks?: number | null;
+            /** Cold Storage */
+            cold_storage?: boolean | null;
+            /** Temperature Min */
+            temperature_min?: number | string | null;
+            /** Temperature Max */
+            temperature_max?: number | string | null;
+            /** Reefer Plug Count */
+            reefer_plug_count?: number | null;
+            /** Booking Required */
+            booking_required?: boolean | null;
+            /** Max Vehicle Length M */
+            max_vehicle_length_m?: number | string | null;
+            /** Side Loading Possible */
+            side_loading_possible?: boolean | null;
+        };
+        /** TruckDetail */
+        TruckDetail: {
+            /** Registration */
+            registration: string;
+            type: components["schemas"]["TruckType"];
+            /**
+             * Carrier Id
+             * Format: uuid
+             */
+            carrier_id: string;
+            /** Length M */
+            length_m: string;
+            /** Kerb Weight Kg */
+            kerb_weight_kg: number;
+            /** Max Gross Weight Kg */
+            max_gross_weight_kg: number;
+            /** Axles */
+            axles: number;
+            /** Fifth Wheel From Front M */
+            fifth_wheel_from_front_m?: string | null;
+            /**
+             * Low Fifth Wheel
+             * @default false
+             */
+            low_fifth_wheel: boolean;
+            /**
+             * Drawbar Hitch
+             * @default false
+             */
+            drawbar_hitch: boolean;
+            /** Max Combination Weight Kg */
+            max_combination_weight_kg?: number | null;
+            /** Home Location Id */
+            home_location_id?: string | null;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Carrier Name */
+            carrier_name: string;
+            /** Home Location Name */
+            home_location_name: string | null;
+            /** Fixed Body Registration */
+            fixed_body_registration: string | null;
+            /** Archived At */
+            archived_at: string | null;
+        };
+        /** TruckFields */
+        TruckFields: {
+            /** Registration */
+            registration: string;
+            type: components["schemas"]["TruckType"];
+            /**
+             * Carrier Id
+             * Format: uuid
+             */
+            carrier_id: string;
+            /** Length M */
+            length_m: number | string;
+            /** Kerb Weight Kg */
+            kerb_weight_kg: number;
+            /** Max Gross Weight Kg */
+            max_gross_weight_kg: number;
+            /** Axles */
+            axles: number;
+            /** Fifth Wheel From Front M */
+            fifth_wheel_from_front_m?: number | string | null;
+            /**
+             * Low Fifth Wheel
+             * @default false
+             */
+            low_fifth_wheel: boolean;
+            /**
+             * Drawbar Hitch
+             * @default false
+             */
+            drawbar_hitch: boolean;
+            /** Max Combination Weight Kg */
+            max_combination_weight_kg?: number | null;
+            /** Home Location Id */
+            home_location_id?: string | null;
         };
         /** TruckItem */
         TruckItem: {
@@ -360,6 +757,35 @@ export interface components {
             offset: number;
             /** Items */
             items: components["schemas"]["TruckItem"][];
+        };
+        /**
+         * TruckPatch
+         * @description Any subset of TruckFields; the merged row is validated as a whole.
+         */
+        TruckPatch: {
+            /** Registration */
+            registration?: string | null;
+            type?: components["schemas"]["TruckType"] | null;
+            /** Carrier Id */
+            carrier_id?: string | null;
+            /** Length M */
+            length_m?: number | string | null;
+            /** Kerb Weight Kg */
+            kerb_weight_kg?: number | null;
+            /** Max Gross Weight Kg */
+            max_gross_weight_kg?: number | null;
+            /** Axles */
+            axles?: number | null;
+            /** Fifth Wheel From Front M */
+            fifth_wheel_from_front_m?: number | string | null;
+            /** Low Fifth Wheel */
+            low_fifth_wheel?: boolean | null;
+            /** Drawbar Hitch */
+            drawbar_hitch?: boolean | null;
+            /** Max Combination Weight Kg */
+            max_combination_weight_kg?: number | null;
+            /** Home Location Id */
+            home_location_id?: string | null;
         };
         /**
          * TruckType
@@ -547,6 +973,39 @@ export interface operations {
             };
         };
     };
+    create_truck_trucks_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TruckFields"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TruckDetail"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     list_load_units_load_units_get: {
         parameters: {
             query?: {
@@ -606,6 +1065,377 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["TerminalPage"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    create_terminal_terminals_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TerminalFields"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TerminalDetail"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    register_options_register_options_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RegisterOptions"];
+                };
+            };
+        };
+    };
+    get_truck_trucks__truck_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                truck_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TruckDetail"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    update_truck_trucks__truck_id__patch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                truck_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TruckPatch"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TruckDetail"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    archive_truck_trucks__truck_id__archive_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                truck_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ArchiveState"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    unarchive_truck_trucks__truck_id__unarchive_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                truck_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ArchiveState"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    archive_load_unit_load_units__unit_id__archive_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                unit_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ArchiveState"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    unarchive_load_unit_load_units__unit_id__unarchive_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                unit_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ArchiveState"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_terminal_terminals__terminal_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                terminal_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TerminalDetail"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    update_terminal_terminals__terminal_id__patch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                terminal_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TerminalPatch"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TerminalDetail"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    archive_terminal_terminals__terminal_id__archive_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                terminal_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ArchiveState"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    unarchive_terminal_terminals__terminal_id__unarchive_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                terminal_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ArchiveState"];
                 };
             };
             /** @description Validation Error */

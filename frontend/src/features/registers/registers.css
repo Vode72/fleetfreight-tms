@@ -186,3 +186,206 @@
     min-height: var(--touch-target);
   }
 }
+
+/* --- Editing (admins and planners). Side panel on a desktop, full screen on a phone (D81). */
+
+.register-toolbar-actions {
+  margin-left: auto;
+}
+
+.register-row-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+.register-card .register-row-actions {
+  margin-top: var(--space-3);
+}
+
+.edit-primary {
+  color: var(--accent-contrast);
+  background: var(--accent);
+  border-color: var(--accent);
+}
+
+.edit-primary:hover {
+  background: var(--accent);
+  filter: brightness(1.08);
+}
+
+.edit-primary:disabled {
+  cursor: default;
+  filter: none;
+  opacity: 0.6;
+}
+
+.edit-layer {
+  position: fixed;
+  inset: 0;
+  z-index: 50;
+  display: flex;
+  justify-content: flex-end;
+}
+
+.edit-backdrop {
+  position: absolute;
+  inset: 0;
+  padding: 0;
+  cursor: default;
+  background: var(--overlay-bg);
+  border: 0;
+  border-radius: 0;
+}
+
+.edit-backdrop:hover {
+  background: var(--overlay-bg);
+}
+
+.edit-panel {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  width: min(36rem, 100vw);
+  height: 100%;
+  background: var(--panel-bg);
+  border-left: 1px solid var(--border);
+  box-shadow: var(--shadow-md);
+}
+
+.edit-panel[data-kind="alertdialog"] {
+  height: auto;
+  max-height: 100%;
+  align-self: center;
+  margin-right: auto;
+  margin-left: auto;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+}
+
+.edit-panel-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-4);
+  padding: var(--space-4);
+  background: var(--panel-header);
+  border-bottom: 1px solid var(--border);
+}
+
+.edit-panel-header h2 {
+  font-size: var(--font-size-lg);
+}
+
+.edit-form {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.edit-body {
+  flex: 1;
+  overflow-y: auto;
+  padding: var(--space-4);
+}
+
+.edit-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: var(--space-4);
+  align-content: start;
+}
+
+.edit-field {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  font-size: var(--font-size-sm);
+}
+
+.edit-field input,
+.edit-field select {
+  font: inherit;
+  font-size: var(--font-size-md);
+  color: var(--text-main);
+  background: var(--panel-bg);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-md);
+  padding: var(--space-2) var(--space-3);
+}
+
+.edit-field input:disabled {
+  color: var(--text-muted);
+}
+
+/* Error state: colour and text, never colour alone. */
+.edit-field [aria-invalid="true"] {
+  border-color: var(--severity-red);
+  border-width: 2px;
+}
+
+.edit-required,
+.edit-hint {
+  color: var(--text-muted-strong);
+}
+
+.edit-field-error {
+  color: var(--severity-red);
+}
+
+.edit-check {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-3);
+  min-height: 2rem;
+  align-self: end;
+}
+
+.edit-form-error {
+  margin: 0 var(--space-4) var(--space-3);
+}
+
+.edit-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--space-3);
+  padding: var(--space-4);
+  border-top: 1px solid var(--border);
+}
+
+@media (max-width: 640px) {
+  .edit-panel,
+  .edit-panel[data-kind="alertdialog"] {
+    width: 100vw;
+    height: 100%;
+    border: 0;
+    border-radius: 0;
+  }
+
+  .edit-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .edit-field input,
+  .edit-field select,
+  .edit-check,
+  .edit-actions button,
+  .edit-panel-header button,
+  .register-row-actions button,
+  .register-toolbar-actions button {
+    min-height: var(--touch-target);
+  }
+
+  .edit-actions button {
+    flex: 1;
+  }
+
+  .register-toolbar-actions {
+    margin-left: 0;
+  }
+
+  .register-toolbar-actions button {
+    width: 100%;
+  }
+}

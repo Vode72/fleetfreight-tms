@@ -4,7 +4,10 @@ import { Tabs } from "../../layout/Tabs";
 import { LoadUnitsList, TerminalsList, TrucksList } from "./RegisterLists";
 import "./registers.css";
 
-/** Rekisterinäkymät: read-only lists of trucks, load units and terminals. Editing comes later. */
+/**
+ * Rekisterinäkymät: lists of trucks, load units and terminals. Admins and planners add and edit
+ * trucks and terminals and archive or restore rows of all three (D72); the load unit form comes later.
+ */
 export function RegistersPage() {
   const { t } = useTranslation();
 

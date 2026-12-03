@@ -31,10 +31,16 @@ interface RegisterListProps<T extends RowBase> {
   filterKey: string;
   /** Extra filters rendered in the toolbar (controlled by the caller). */
   filters?: ReactNode;
+  /** Buttons at the end of the toolbar, e.g. "Add truck" (editors only). */
+  toolbarActions?: ReactNode;
+  /** Buttons for one row, e.g. edit and archive (editors only). */
+  rowActions?: (item: T) => ReactNode;
+  /** Changing this reloads the current page. */
+  refreshKey?: number;
 }
 
 /**
- * Read-only register list (rekisterinäkymät): search, "show archived", paging, and a table that
+ * Register list (rekisterinäkymät): search, "show archived", paging, and a table that
  * turns into cards on a phone (D81). Archived rows (D72) are marked, not hidden, once shown.
  */
 export function RegisterList<T extends RowBase>({
@@ -44,6 +50,9 @@ export function RegisterList<T extends RowBase>({
   fetchPage,
   filterKey,
   filters,
+  toolbarActions,
+  rowActions,
+  refreshKey = 0,
 }: RegisterListProps<T>) {
   const { t } = useTranslation();
   const searchId = useId();
@@ -57,12 +66,12 @@ export function RegisterList<T extends RowBase>({
   const [paging, setPaging] = useState({ key: pagingKey, offset: 0 });
   const offset = paging.key === pagingKey ? paging.offset : 0;
 
-  const { state, retry } = useRegisterList(fetchPage, filterKey, {
-    search: debouncedSearch,
-    include_archived: includeArchived,
-    limit: PAGE_SIZE,
-    offset,
-  });
+  const { state, retry } = useRegisterList(
+    fetchPage,
+    filterKey,
+    { search: debouncedSearch, include_archived: includeArchived, limit: PAGE_SIZE, offset },
+    refreshKey,
+  );
 
   const [titleColumn, ...otherColumns] = columns;
 
@@ -93,6 +102,7 @@ export function RegisterList<T extends RowBase>({
           />
           {t("registers.includeArchived")}
         </label>
+        {toolbarActions && <div className="register-toolbar-actions">{toolbarActions}</div>}
       </div>
 
       {state.status === "loading" && (
@@ -131,6 +141,7 @@ export function RegisterList<T extends RowBase>({
                       </div>
                     ))}
                   </dl>
+                  {rowActions && <div className="register-row-actions">{rowActions(item)}</div>}
                 </li>
               ))}
             </ul>
@@ -144,6 +155,11 @@ export function RegisterList<T extends RowBase>({
                         {column.header}
                       </th>
                     ))}
+                    {rowActions && (
+                      <th scope="col">
+                        <span className="visually-hidden">{t("registers.actions")}</span>
+                      </th>
+                    )}
                   </tr>
                 </thead>
                 <tbody>
@@ -158,6 +174,11 @@ export function RegisterList<T extends RowBase>({
                           {column.cell(item)}
                         </td>
                       ))}
+                      {rowActions && (
+                        <td>
+                          <div className="register-row-actions">{rowActions(item)}</div>
+                        </td>
+                      )}
                     </tr>
                   ))}
                 </tbody>

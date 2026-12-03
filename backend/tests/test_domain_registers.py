@@ -21,3 +21,11 @@ def test_archive_sets_the_time_and_is_idempotent() -> None:
 def test_archive_requires_a_timezone_aware_time() -> None:
     with pytest.raises(ValueError):
         archive(None, datetime(2026, 11, 18, 12, 0))
+
+
+def test_normalize_registration() -> None:
+    from domain.registers import normalize_registration
+
+    assert normalize_registration("  demo-12 ") == "DEMO-12"
+    with pytest.raises(ValueError):
+        normalize_registration("   ")
