@@ -985,7 +985,7 @@ def test_coupling_dimensions_and_trailer_lengths(test_engine: Engine) -> None:
             assert r.coupling_type is not None
         if r.coupling_type == "semi_trailer":
             assert 0 < r.kingpin_from_front_m < r.external_length_m
-            assert not r.tail_lift  # D25
+            assert not r.tail_lift  # D113 allows one; the demo semi-trailers have none
         assert r.external_height_m and r.external_width_m  # demo values for every load unit
     couplings = {r.coupling_type for r in rows if r.type == "trailer"}
     assert couplings == {"semi_trailer", "full_trailer"}

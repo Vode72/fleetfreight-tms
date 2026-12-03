@@ -144,16 +144,14 @@ Tonin hyväksymä 3.12.2026, revisio `d5958f658952` (sidontavarusteet).
 - **Lomake:** osiot Perustiedot, Mitat ja painot, Varusteet, Kuorman sidonta, Kylmäkone ja vyöhykkeet, Väliseinä (FD), Omistus. Perälauta piilossa puoliperävaunulta (D25).
 - **Tarkistukset (ff-logistiikka 3.12.2026):** FD:llä EUR-lavapaikat pakolliset ja vähintään yksi väliseinän paikka oltava mahdollinen (`validate_partition_usable`); oven korkeus ≤ sisäkorkeus, ulkomitat ≥ sisämitat (`validate_cargo_space`). Perälauta nollautuu, kun kytkennäksi valitaan puoliperävaunu.
 - **Osa 2b (myöhemmin):** kelpoisuusjaksot (ATP, katsastus, kylmäkonehuolto; D67, D70), vyöhykkeiden lavapaikat lavatyypeittäin, **HCT-yhdistelmän takakytkentä (D61)** puoliperävaunulle, koneen lisäys koodittomalle lämpökorille. Ehdotuksia: oviaukon leveys, kaksikerroslastaus, ripustuskiskot, megan alempi etuosa, kelakourun pituus, ro-ro-merikiinnityspisteet (varmistettava).
-- **Avoimet kysymykset Tonille (ff-logistiikka 3.12.2026):**
-  1. Vaatiiko lämpökori aina kylmäkoneen, vai onko kone ilman koodia valinnainen (isoterminen kori omana korityyppinään)?
-  2. Sisältyykö täys- ja keskiakseliperävaunun vetoaisa ulkopituuteen (D61-pituuslaskenta)?
-  3. Laajennetaanko D108:aa sidontaliinoilla (määrä ja LC daN), jotta D109 voi verrata tarvetta mukana oleviin?
-  4. Perälaudan nostokyky (kg) ja haarukkavaunu (D105)?
-  5. D25: sallitaanko perälaudallinen puoliperävaunu (kaupunkijakelu) samaan tapaan kuin D104?
-  6. Voimanlähde: tarvitaanko suora tieto "kytkettävissä sähköön" satamaa ja lauttaa varten (D27)?
-  7. Itsenäinen säätö: vyöhykekohtainen vai kuormatilakohtainen tieto (D76)?
-  8. D110 vs. D24/D56: D24 sanoo ADR-estosta "ei ohitettavissa". Merkitäänkö D24/D56 tarkennetuksi D110:llä (elintarvike + ADR = RISK, 7.5.2-kiellot = BLOCKED)?
-- **Kirjattu myöhemmäksi:** tilausrivin lastaustiedot 2C:hen (pinottavuus, kuorma päällä, ADR, lämpötila, elintarvike, hajutiedot; D110); D109 ja D110 lastaussuunnittelun MVP:hen ja Plan Checkiin.
+- **Tonin vastaukset 3.12.2026** (kirjattu D24, D25, D56, D61, D76, D108, D111–D113): lämpökorilla aina kone; vetoaisa sisältyy ulkopituuteen; sidontaliinat kirjataan; perälaudan nostokyky ja haarukkavaunu kirjataan; perälauta sallittu kaikille kuormatiloille (D113); kylmäkone kytkettävissä sähköön; FD:n lohkot aina erikseen säädettävät; D24 → D110.
+
+### Kuormatilan lisätiedot (D76, D108, D111, D113)
+Revisio `cd1e85922756`.
+- Kuormatila: sidontaliinat (määrä, LC daN), perälaudan nostokyky (kg, vain perälaudalla), haarukkavaunu. `ck_load_units_semi_trailer_no_tail_lift` poistettu (D113).
+- Kylmäkone: `plug_in_capable`; olemassa olevat sähkö- ja hybridikoneet merkitty kytkettäviksi, dieselit ei tiedossa.
+- Lämpökori vaatii aina koneen; vanha lämpökori ilman konetta saa sen muokkauksessa. FD:n lohkot tallentuvat aina erikseen säädettäviksi.
+- Downgrade pysähtyy, jos puoliperävaunulla on perälauta.
 
 ### 2C Kuorma ja keikka · tulossa
 - Kuorma: `orders` (tyypit D54, kuormatyyppi D37, tavaralaji D56, Earliest/Latest ja aikatyyppi noudolle ja toimitukselle D80: `domain/time_types.py` valmis), `order_lines`, `dangerous_goods`, `temperature_requirements`

@@ -138,7 +138,8 @@ def test_securing_is_optional(
 @pytest.mark.parametrize(
     "change",
     [
-        {"tail_lift": True},  # D25: a semi-trailer has no tail lift
+        {"tail_lift_capacity_kg": 1000},  # D111: needs a tail lift
+        {"lashing_strap_capacity_dan": 0},
         {"coupling_type": None},
         {"kingpin_from_front_m": "14.00"},  # beyond the outer length
         {"model_code": "MEGA"},  # needs a mega body
@@ -246,25 +247,59 @@ def test_edit_fd_keeps_its_structure(
             json={
                 "model_code": "FB",
                 "partition_max_rear_share": None,
-                "reefer": {**reefer, "compartments": reefer["compartments"][:1]},
+                "reefer": {
+                    **reefer,
+                    "compartments": [
+                        {**reefer["compartments"][0], "independently_controlled": False}
+                    ],
+                },
             },
         ).json()["detail"]
         == "thermo_structure"
     )
 
 
-def test_edit_a_seeded_reefer_without_code(
+def test_a_reefer_body_without_machine_gets_one_on_edit(
     client: TestClient, add_user: Callable[..., User], test_engine: Engine
 ) -> None:
-    """A reefer body without a thermo code keeps its single machine and compartment."""
+    """D76 (3.12.2026): every reefer body has a machine; an old row without one gets it on edit."""
     carrier = _carrier(test_engine)
     truck = _truck(test_engine, carrier, type="rigid_truck", length_m="9.50")
     body_id = _body(test_engine, carrier, truck, body_type="reefer")
     _sign_in(client, add_user)
+    path = f"/load-units/{body_id}"
 
-    created = client.get(f"/load-units/{body_id}").json()
-    assert created["reefer"] is None
-    assert client.patch(f"/load-units/{body_id}", json={"ldm": "6.00"}).status_code == 200
+    assert client.get(path).json()["reefer"] is None
+    assert client.patch(path, json={"ldm": "6.00"}).status_code == 422  # machine missing
+    reefer = {
+        "unit_name": "Demo Chill Mono 100",
+        "power_source": "electric",
+        "plug_in_capable": True,
+        "compartments": [{"temperature_min": "-25.0", "temperature_max": "8.0"}],
+    }
+    edited = client.patch(path, json={"reefer": reefer})
+    assert edited.status_code == 200
+    assert edited.json()["reefer"]["plug_in_capable"] is True
+    assert _count(test_engine, "reefer_units", str(body_id)) == 1
+    assert _count(test_engine, "reefer_evaporators", str(body_id)) == 1
+
+
+def test_fd_zones_are_always_controlled_separately(
+    client: TestClient, add_user: Callable[..., User], test_engine: Engine
+) -> None:
+    """D76: front -20 °C and rear +5 °C behind the partition; each zone has its own control."""
+    _sign_in(client, add_user)
+    unit = client.post("/load-units", json=_fd_body(_carrier(test_engine))).json()
+    flags = [c["independently_controlled"] for c in unit["reefer"]["compartments"]]
+    assert flags == [True, True]
+
+
+def test_new_reefer_body_needs_its_machine(
+    client: TestClient, add_user: Callable[..., User], test_engine: Engine
+) -> None:
+    _sign_in(client, add_user)
+    body = _trailer_body(_carrier(test_engine), body_type="reefer", model_code=None)
+    assert client.post("/load-units", json=body).status_code == 422
 
 
 # --- fixed bodies (D39)
@@ -352,7 +387,9 @@ def test_patch_merges_and_keeps_the_type(
     assert edited.json()["lashing_point_count"] == 20 and edited.json()["internal_length_m"]
     assert client.patch(path, json={"type": "fixed_body"}).status_code == 422  # not editable
     assert client.patch(path, json={"registration": None}).status_code == 422
-    assert client.patch(path, json={"tail_lift": True}).status_code == 422  # semi-trailer
+    # D113: a semi-trailer may have a tail lift, with its capacity (D111).
+    lift = client.patch(path, json={"tail_lift": True, "tail_lift_capacity_kg": 1500})
+    assert lift.status_code == 200 and lift.json()["tail_lift_capacity_kg"] == 1500
 
 
 def test_archived_load_unit_is_restored_before_editing(
@@ -385,8 +422,8 @@ def test_edit_a_reefer_body_without_code_that_has_a_machine(
     assert len(client.get(path).json()["reefer"]["compartments"]) == 2
     edited = client.patch(path, json={"lashing_point_count": 18})
     assert edited.status_code == 200
-    # reefer: null does not remove the machine.
-    assert client.patch(path, json={"reefer": None}).status_code == 200
+    # D76: a reefer body keeps its machine; reefer: null is refused.
+    assert client.patch(path, json={"reefer": None}).status_code == 422
     assert _count(test_engine, "reefer_units", str(unit)) == 1
 
 

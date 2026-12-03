@@ -8,10 +8,9 @@ Thermo models (FB, FD, FS) carry a reefer structure (D76): one machine at the fr
 evaporator unit per compartment (FB, FS: front; FD: front and rear) and one compartment per
 evaporator unit. A new thermo load unit is created with it, and an edit may change the machine's
 name and power source and the compartments' temperature ranges, but not the structure itself
-(`validate_thermo_structure_kept`). An edit neither adds a machine to a reefer body without one
-nor removes one (`reefer: null` is refused for thermo models and ignored otherwise); that comes
-with part 2b. The service periods of the machine (ATP, reefer service) are
-edited later (part 2b).
+(`validate_thermo_structure_kept`). Every reefer body has its machine (D76, 3.12.2026), so
+`reefer: null` is refused for a reefer body; the two FD zones are always controlled separately.
+The service periods of the machine (ATP, reefer service) are edited later (part 2b).
 """
 
 from datetime import date, datetime
@@ -45,7 +44,6 @@ from app.registers.editing import (
 )
 from db.models import Carrier, Compartment, LoadUnit, ReeferEvaporator, ReeferUnit, Truck
 from domain.equipment import (
-    THERMO_MODEL_CODES,
     THERMO_ZONES,
     BodyType,
     CouplingType,
@@ -65,6 +63,7 @@ from domain.equipment import (
     validate_partition,
     validate_partition_usable,
     validate_securing,
+    validate_tail_lift_capacity,
     validate_thermo_structure_kept,
     validate_zones,
 )
@@ -102,6 +101,8 @@ class ReeferFields(BaseModel):
 
     unit_name: Text100
     power_source: PowerSource
+    # D27, D76: can be plugged in at the quay, on the vessel and at terminals; None = not known.
+    plug_in_capable: bool | None = None
     compartments: Annotated[list[CompartmentFields], Field(min_length=1, max_length=2)]
 
     @field_validator("unit_name")
@@ -157,6 +158,11 @@ class LoadUnitData(BaseModel):
     lashing_point_capacity_dan: Annotated[int, Field(gt=0, le=100_000)] | None = None
     load_lock_bars: Count | None = None
     anti_slip_mats: bool | None = None
+    lashing_strap_count: Count | None = None
+    lashing_strap_capacity_dan: Annotated[int, Field(gt=0, le=100_000)] | None = None
+    # D111: tail lift lifting capacity (with a tail lift only) and a pallet jack carried.
+    tail_lift_capacity_kg: Annotated[int, Field(gt=0, le=10_000)] | None = None
+    pallet_jack: bool | None = None
     ownership: Ownership = Ownership.OWN
     lease_valid_from: date | None = None
     lease_valid_until: date | None = None
@@ -202,10 +208,17 @@ class LoadUnitFields(LoadUnitData):
         if self.partition_max_rear_share is not None and self.model_code is not ModelCode.FD:
             raise ValueError("partition_max_rear_share applies to FD (with a partition) only")
         validate_securing(
-            self.lashing_point_count, self.lashing_point_capacity_dan, self.load_lock_bars
+            self.lashing_point_count,
+            self.lashing_point_capacity_dan,
+            self.load_lock_bars,
+            self.lashing_strap_count,
+            self.lashing_strap_capacity_dan,
         )
-        if self.model_code in THERMO_MODEL_CODES and self.reefer is None:
-            raise ValueError("a thermo model (FB, FD, FS) needs its reefer unit and compartments")
+        validate_tail_lift_capacity(self.tail_lift, self.tail_lift_capacity_kg)
+        # D76 (3.12.2026): every reefer body has its reefer unit; insulated bodies without one
+        # are not used.
+        if is_thermo(self.body_type) and self.reefer is None:
+            raise ValueError("a reefer body needs its reefer unit and compartments")
         if self.reefer is not None:
             if not is_thermo(self.body_type):
                 raise ValueError("only a reefer body has a reefer unit")
@@ -267,6 +280,10 @@ class LoadUnitPatch(BaseModel):
     lashing_point_capacity_dan: Annotated[int, Field(gt=0, le=100_000)] | None = None
     load_lock_bars: Count | None = None
     anti_slip_mats: bool | None = None
+    lashing_strap_count: Count | None = None
+    lashing_strap_capacity_dan: Annotated[int, Field(gt=0, le=100_000)] | None = None
+    tail_lift_capacity_kg: Annotated[int, Field(gt=0, le=10_000)] | None = None
+    pallet_jack: bool | None = None
     ownership: Ownership | None = None
     lease_valid_from: date | None = None
     lease_valid_until: date | None = None
@@ -328,6 +345,7 @@ def _reefer_of(session: Session, unit: LoadUnit) -> ReeferFields | None:
     return ReeferFields.model_construct(
         unit_name=machine.unit_name,
         power_source=PowerSource(machine.power_source),
+        plug_in_capable=machine.plug_in_capable,
         compartments=[
             CompartmentFields.model_construct(
                 temperature_min=row.temperature_min,
@@ -397,6 +415,9 @@ def _check_links(session: Session, unit: LoadUnit | None, row: LoadUnitFields) -
 def _write_reefer(session: Session, unit: LoadUnit, reefer: ReeferFields, *, new: bool) -> None:
     """Create the structure for a new thermo unit, or update names and ranges in place."""
     code = ModelCode(unit.model_code) if unit.model_code else None
+    # D76 (3.12.2026): the two FD zones, front and rear of the partition, are always controlled
+    # separately (e.g. front -20 °C, rear +5 °C); the set points belong to the load.
+    separate = code is ModelCode.FD
     try:
         for number, compartment in enumerate(reefer.compartments, start=1):
             validate_compartment(number, compartment.temperature_min, compartment.temperature_max)
@@ -407,6 +428,7 @@ def _write_reefer(session: Session, unit: LoadUnit, reefer: ReeferFields, *, new
             load_unit_id=unit.id,
             unit_name=reefer.unit_name,
             power_source=reefer.power_source.value,
+            plug_in_capable=reefer.plug_in_capable,
         )
         session.add(machine)
         _commit(session, flush_only=True)
@@ -425,7 +447,7 @@ def _write_reefer(session: Session, unit: LoadUnit, reefer: ReeferFields, *, new
                     number=number,
                     temperature_min=compartment.temperature_min,
                     temperature_max=compartment.temperature_max,
-                    independently_controlled=compartment.independently_controlled,
+                    independently_controlled=separate or compartment.independently_controlled,
                 )
             )
         return
@@ -442,10 +464,11 @@ def _write_reefer(session: Session, unit: LoadUnit, reefer: ReeferFields, *, new
         raise HTTPException(status.HTTP_409_CONFLICT, "thermo_structure")
     machine_row.unit_name = reefer.unit_name
     machine_row.power_source = reefer.power_source.value
+    machine_row.plug_in_capable = reefer.plug_in_capable
     for row, compartment in zip(rows, reefer.compartments, strict=True):
         row.temperature_min = compartment.temperature_min
         row.temperature_max = compartment.temperature_max
-        row.independently_controlled = compartment.independently_controlled
+        row.independently_controlled = separate or compartment.independently_controlled
 
 
 # --- endpoints
@@ -495,7 +518,11 @@ def update_load_unit(
     # would autoflush it outside the error handling.
     _commit(session, flush_only=True)
     if row.reefer is not None:
-        _write_reefer(session, unit, row.reefer, new=False)
+        has_machine = session.scalar(
+            select(ReeferUnit.id).where(ReeferUnit.load_unit_id == unit.id)
+        )
+        # A reefer body recorded without its machine gets one now (D76: always a machine).
+        _write_reefer(session, unit, row.reefer, new=has_machine is None)
     _commit(session)
     _audit(ctx, "update", "load_unit", unit.id)
     return _detail(session, unit)

@@ -91,12 +91,17 @@ interface Values {
   lashing_point_capacity_dan: string;
   load_lock_bars: string;
   anti_slip_mats: TriState;
+  lashing_strap_count: string;
+  lashing_strap_capacity_dan: string;
+  tail_lift_capacity_kg: string;
+  pallet_jack: TriState;
   ownership: Ownership;
   lease_valid_from: string;
   lease_valid_until: string;
   has_reefer: boolean;
   unit_name: string;
   power_source: PowerSource;
+  plug_in_capable: TriState;
   zones: Zone[];
 }
 
@@ -142,14 +147,27 @@ export const EMPTY_LOAD_UNIT: Values = {
   lashing_point_capacity_dan: "",
   load_lock_bars: "",
   anti_slip_mats: "",
+  lashing_strap_count: "",
+  lashing_strap_capacity_dan: "",
+  tail_lift_capacity_kg: "",
+  pallet_jack: "",
   ownership: "own",
   lease_valid_from: "",
   lease_valid_until: "",
   has_reefer: false,
   unit_name: "",
   power_source: "diesel",
+  plug_in_capable: "",
   zones: [],
 };
+
+function triState(value: boolean | null | undefined): TriState {
+  return value === true ? "yes" : value === false ? "no" : "";
+}
+
+function fromTriState(value: TriState): boolean | null {
+  return value === "" ? null : value === "yes";
+}
 
 function fromDetail(unit: LoadUnitDetail): Values {
   const reefer = unit.reefer;
@@ -189,13 +207,18 @@ function fromDetail(unit: LoadUnitDetail): Values {
     lashing_point_count: integerText(unit.lashing_point_count),
     lashing_point_capacity_dan: integerText(unit.lashing_point_capacity_dan),
     load_lock_bars: integerText(unit.load_lock_bars),
-    anti_slip_mats: unit.anti_slip_mats === true ? "yes" : unit.anti_slip_mats === false ? "no" : "",
+    anti_slip_mats: triState(unit.anti_slip_mats),
+    lashing_strap_count: integerText(unit.lashing_strap_count),
+    lashing_strap_capacity_dan: integerText(unit.lashing_strap_capacity_dan),
+    tail_lift_capacity_kg: integerText(unit.tail_lift_capacity_kg),
+    pallet_jack: triState(unit.pallet_jack),
     ownership: unit.ownership,
     lease_valid_from: unit.lease_valid_from ?? "",
     lease_valid_until: unit.lease_valid_until ?? "",
     has_reefer: reefer != null,
     unit_name: reefer?.unit_name ?? "",
     power_source: reefer?.power_source ?? "diesel",
+    plug_in_capable: triState(reefer?.plug_in_capable),
     zones: (reefer?.compartments ?? []).map((c) => ({
       temperature_min: decimalText(c.temperature_min),
       temperature_max: decimalText(c.temperature_max),
@@ -259,7 +282,6 @@ export function validateLoadUnit(values: Values): { errors: FieldErrors; body: L
   const axles = trailer ? integer("axles", true, 1) : null;
   if (kerb !== null && gross !== null && gross < kerb) errors.max_gross_weight_kg = "registers.errors.grossBelowKerb";
 
-  if (values.tail_lift && semi) errors.tail_lift = "registers.errors.semiTrailerTailLift";
   if (values.model_code === "FS" && !values.side_doors) errors.side_doors = "registers.errors.fsSideDoors";
 
   const fd = values.model_code === "FD";
@@ -275,6 +297,9 @@ export function validateLoadUnit(values: Values): { errors: FieldErrors; body: L
   const lashingCount = integer("lashing_point_count");
   const lashingCapacity = integer("lashing_point_capacity_dan", false, 1);
   const lockBars = integer("load_lock_bars");
+  const strapCount = integer("lashing_strap_count");
+  const strapCapacity = integer("lashing_strap_capacity_dan", false, 1);
+  const liftCapacity = values.tail_lift ? integer("tail_lift_capacity_kg", false, 1) : null;
 
   const leased = values.ownership === "leased" || values.ownership === "rented";
   if (leased && !values.lease_valid_from) errors.lease_valid_from = required;
@@ -285,8 +310,8 @@ export function validateLoadUnit(values: Values): { errors: FieldErrors; body: L
     errors.lease_valid_until = "registers.errors.leaseOrder";
   }
 
-  const thermoCode = THERMO_CODES.includes(values.model_code as ModelCode);
-  const reeferNeeded = thermoCode || values.has_reefer;
+  // D76 (3.12.2026): every reefer body has its reefer unit.
+  const reeferNeeded = values.body_type === "reefer";
   if (reeferNeeded && !values.unit_name.trim()) errors.unit_name = required;
   const zones = reeferNeeded
     ? values.zones.map((zone, index) => {
@@ -296,7 +321,7 @@ export function validateLoadUnit(values: Values): { errors: FieldErrors; body: L
         if (bad(min)) errors[`zone${String(index)}_min`] = "registers.errors.temperature";
         if (bad(max)) errors[`zone${String(index)}_max`] = "registers.errors.temperature";
         if (!bad(min) && !bad(max) && Number(min) > Number(max)) errors[`zone${String(index)}_max`] = "registers.errors.temperatureOrder";
-        return { temperature_min: min ?? "", temperature_max: max ?? "", independently_controlled: fd && zone.independently_controlled };
+        return { temperature_min: min ?? "", temperature_max: max ?? "", independently_controlled: zone.independently_controlled };
       })
     : [];
 
@@ -350,12 +375,21 @@ export function validateLoadUnit(values: Values): { errors: FieldErrors; body: L
       lashing_point_count: lashingCount,
       lashing_point_capacity_dan: lashingCapacity,
       load_lock_bars: lockBars,
-      anti_slip_mats: values.anti_slip_mats === "" ? null : values.anti_slip_mats === "yes",
+      anti_slip_mats: fromTriState(values.anti_slip_mats),
+      lashing_strap_count: strapCount,
+      lashing_strap_capacity_dan: strapCapacity,
+      tail_lift_capacity_kg: liftCapacity,
+      pallet_jack: fromTriState(values.pallet_jack),
       ownership: values.ownership,
       lease_valid_from: leased ? values.lease_valid_from || null : null,
       lease_valid_until: leased ? values.lease_valid_until || null : null,
       reefer: reeferNeeded
-        ? { unit_name: values.unit_name.trim(), power_source: values.power_source, compartments: zones }
+        ? {
+            unit_name: values.unit_name.trim(),
+            power_source: values.power_source,
+            plug_in_capable: fromTriState(values.plug_in_capable),
+            compartments: zones,
+          }
         : null,
     },
   };
@@ -421,10 +455,9 @@ export function LoadUnitForm({
 
   const setModelCode = (code: ModelCode | "") => {
     setValues((old) => {
-      const thermo = THERMO_CODES.includes(code as ModelCode);
-      const count = thermo ? zoneCount(code) : 0;
+      const count = old.body_type === "reefer" ? zoneCount(code) : 0;
       const zones = Array.from({ length: count }, (_, i) => old.zones[i] ?? EMPTY_ZONE);
-      return { ...old, model_code: code, zones, has_reefer: thermo };
+      return { ...old, model_code: code, zones, has_reefer: count > 0 };
     });
   };
 
@@ -471,7 +504,7 @@ export function LoadUnitForm({
   const fd = values.model_code === "FD";
   // Editing keeps the reefer structure (D76): body and thermo model are fixed for reefer units.
   const structureLocked = current !== null && (current.body_type === "reefer" || THERMO_CODES.includes(current.model_code as ModelCode));
-  const showReefer = values.has_reefer || THERMO_CODES.includes(values.model_code as ModelCode);
+  const showReefer = values.body_type === "reefer";
 
   const carrierOptions = (options?.carriers ?? []).map((c) => ({ value: c.id, label: c.name }));
   if (current && !carrierOptions.some((o) => o.value === current.carrier_id)) {
@@ -570,7 +603,15 @@ export function LoadUnitForm({
                   options={BODY_TYPES.map((v) => ({ value: v, label: t(`registers.bodyType.${v}`) }))}
                   onChange={(v) => {
                     const body = BODY_TYPES.find((b) => b === v) ?? "curtainsider";
-                    setValues((old) => ({ ...old, body_type: body, model_code: "", zones: [], has_reefer: false }));
+                    // D76: a reefer body always has its reefer unit (one zone until a code says more).
+                    const reefer = body === "reefer";
+                    setValues((old) => ({
+                      ...old,
+                      body_type: body,
+                      model_code: "",
+                      zones: reefer ? [EMPTY_ZONE] : [],
+                      has_reefer: reefer,
+                    }));
                   }}
                 />
               )}
@@ -595,13 +636,7 @@ export function LoadUnitForm({
                   value={values.coupling_type}
                   options={COUPLING_TYPES.map((v) => ({ value: v, label: t(`registers.couplingType.${v}`) }))}
                   onChange={(v) => {
-                    const coupling = COUPLING_TYPES.find((c) => c === v) ?? "semi_trailer";
-                    // D25: a semi-trailer has no tail lift, so the hidden flag is cleared too.
-                    setValues((old) => ({
-                      ...old,
-                      coupling_type: coupling,
-                      tail_lift: coupling === "semi_trailer" ? false : old.tail_lift,
-                    }));
+                    set("coupling_type", COUPLING_TYPES.find((c) => c === v) ?? "semi_trailer");
                   }}
                 />
               )}
@@ -626,21 +661,34 @@ export function LoadUnitForm({
 
             <Section title={t("registers.form.sections.equipment")}>
               {check("xl_certified", t("registers.form.xlCertified"))}
-              {!semi && check("tail_lift", t("registers.features.tailLift"))}
+              {check("tail_lift", t("registers.features.tailLift"))}
+              {values.tail_lift && text("tail_lift_capacity_kg", t("registers.form.tailLiftCapacity"), { inputMode: "numeric" })}
+              <SelectField
+                label={t("registers.form.palletJack")}
+                value={values.pallet_jack}
+                options={[
+                  { value: "yes", label: t("registers.yes") },
+                  { value: "no", label: t("registers.no") },
+                ]}
+                emptyLabel={t("registers.form.unknown")}
+                onChange={(v) => {
+                  set("pallet_jack", v === "yes" || v === "no" ? v : "");
+                }}
+              />
               {check("side_doors", t("registers.features.sideDoors"))}
               {check("coil_well", t("registers.form.coilWell"))}
               {check("top_loading", t("registers.form.topLoading"))}
               {check("tir_cable", t("registers.form.tirCable"))}
               {trailer && check("rail_craneable", t("registers.form.railCraneable"))}
-              {(errors.side_doors ?? errors.tail_lift) && (
-                <p className="edit-field-error edit-wide">{t(errors.side_doors ?? errors.tail_lift ?? "registers.errors.invalid")}</p>
-              )}
+              {errors.side_doors && <p className="edit-field-error edit-wide">{t(errors.side_doors)}</p>}
             </Section>
 
             <Section title={t("registers.form.sections.securing")}>
               {text("lashing_point_count", t("registers.form.lashingPoints"), { inputMode: "numeric" })}
               {text("lashing_point_capacity_dan", t("registers.form.lashingCapacity"), { inputMode: "numeric" })}
               {text("load_lock_bars", t("registers.form.loadLockBars"), { inputMode: "numeric" })}
+              {text("lashing_strap_count", t("registers.form.lashingStraps"), { inputMode: "numeric" })}
+              {text("lashing_strap_capacity_dan", t("registers.form.lashingStrapCapacity"), { inputMode: "numeric" })}
               <SelectField
                 label={t("registers.form.antiSlipMats")}
                 value={values.anti_slip_mats}
@@ -668,6 +716,20 @@ export function LoadUnitForm({
                     set("power_source", POWER_SOURCES.find((p) => p === v) ?? "diesel");
                   }}
                 />
+                <SelectField
+                  label={t("registers.form.plugInCapable")}
+                  hint={t("registers.form.plugInHint")}
+                  value={values.plug_in_capable}
+                  options={[
+                    { value: "yes", label: t("registers.yes") },
+                    { value: "no", label: t("registers.no") },
+                  ]}
+                  emptyLabel={t("registers.form.unknown")}
+                  onChange={(v) => {
+                    set("plug_in_capable", v === "yes" || v === "no" ? v : "");
+                  }}
+                />
+                {fd && <p className="edit-hint edit-wide">{t("registers.form.fdZonesHint")}</p>}
                 {values.zones.map((zone, index) => (
                   <fieldset key={index} className="edit-zone edit-wide">
                     <legend>
@@ -694,15 +756,6 @@ export function LoadUnitForm({
                         setZone(index, { temperature_max: v });
                       }}
                     />
-                    {fd && (
-                      <CheckField
-                        label={t("registers.form.independentlyControlled")}
-                        checked={zone.independently_controlled}
-                        onChange={(v) => {
-                          setZone(index, { independently_controlled: v });
-                        }}
-                      />
-                    )}
                   </fieldset>
                 ))}
               </Section>

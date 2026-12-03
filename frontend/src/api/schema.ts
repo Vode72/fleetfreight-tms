@@ -521,6 +521,14 @@ export interface components {
             load_lock_bars?: number | null;
             /** Anti Slip Mats */
             anti_slip_mats?: boolean | null;
+            /** Lashing Strap Count */
+            lashing_strap_count?: number | null;
+            /** Lashing Strap Capacity Dan */
+            lashing_strap_capacity_dan?: number | null;
+            /** Tail Lift Capacity Kg */
+            tail_lift_capacity_kg?: number | null;
+            /** Pallet Jack */
+            pallet_jack?: boolean | null;
             /** @default own */
             ownership: components["schemas"]["Ownership"];
             /** Lease Valid From */
@@ -649,6 +657,14 @@ export interface components {
             load_lock_bars?: number | null;
             /** Anti Slip Mats */
             anti_slip_mats?: boolean | null;
+            /** Lashing Strap Count */
+            lashing_strap_count?: number | null;
+            /** Lashing Strap Capacity Dan */
+            lashing_strap_capacity_dan?: number | null;
+            /** Tail Lift Capacity Kg */
+            tail_lift_capacity_kg?: number | null;
+            /** Pallet Jack */
+            pallet_jack?: boolean | null;
             /** @default own */
             ownership: components["schemas"]["Ownership"];
             /** Lease Valid From */
@@ -776,6 +792,14 @@ export interface components {
             load_lock_bars?: number | null;
             /** Anti Slip Mats */
             anti_slip_mats?: boolean | null;
+            /** Lashing Strap Count */
+            lashing_strap_count?: number | null;
+            /** Lashing Strap Capacity Dan */
+            lashing_strap_capacity_dan?: number | null;
+            /** Tail Lift Capacity Kg */
+            tail_lift_capacity_kg?: number | null;
+            /** Pallet Jack */
+            pallet_jack?: boolean | null;
             ownership?: components["schemas"]["Ownership"] | null;
             /** Lease Valid From */
             lease_valid_from?: string | null;
@@ -870,6 +894,8 @@ export interface components {
             /** Unit Name */
             unit_name: string;
             power_source: components["schemas"]["PowerSource"];
+            /** Plug In Capable */
+            plug_in_capable?: boolean | null;
             /** Compartments */
             compartments: components["schemas"]["CompartmentFields-Input"][];
         };
@@ -881,6 +907,8 @@ export interface components {
             /** Unit Name */
             unit_name: string;
             power_source: components["schemas"]["PowerSource"];
+            /** Plug In Capable */
+            plug_in_capable?: boolean | null;
             /** Compartments */
             compartments: components["schemas"]["CompartmentFields-Output"][];
         };

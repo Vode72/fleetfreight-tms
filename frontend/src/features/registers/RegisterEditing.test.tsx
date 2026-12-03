@@ -537,15 +537,21 @@ describe("load unit form", () => {
     expect(within(dialog).queryByLabelText(/^External length/)).not.toBeInTheDocument();
   });
 
-  it("hides and clears the tail lift for a semi-trailer (D25)", async () => {
+  it("offers the tail lift and its capacity for any coupling (D113, D111)", async () => {
     const backend = backendWithRegisters();
     const dialog = await openAdd(backend);
-    expect(within(dialog).queryByLabelText(en.registers.features.tailLift)).not.toBeInTheDocument();
-    await userEvent.selectOptions(within(dialog).getByLabelText(/^Coupling/), "full_trailer");
+    expect(within(dialog).queryByLabelText(/^Tail lift capacity/)).not.toBeInTheDocument();
     await userEvent.click(within(dialog).getByLabelText(en.registers.features.tailLift));
-    await userEvent.selectOptions(within(dialog).getByLabelText(/^Coupling/), "semi_trailer");
-    await userEvent.selectOptions(within(dialog).getByLabelText(/^Coupling/), "full_trailer");
-    expect(within(dialog).getByLabelText(en.registers.features.tailLift)).not.toBeChecked();
+    expect(within(dialog).getByLabelText(/^Tail lift capacity/)).toBeInTheDocument();
+  });
+
+  it("shows the reefer unit for every reefer body (D76)", async () => {
+    const backend = backendWithRegisters();
+    const dialog = await openAdd(backend);
+    await userEvent.selectOptions(within(dialog).getByLabelText(/^Body/), "reefer");
+    expect(within(dialog).getByRole("group", { name: en.registers.form.sections.reefer })).toBeInTheDocument();
+    expect(within(dialog).getByLabelText(/^Can be plugged in/)).toBeInTheDocument();
+    expect(within(dialog).getAllByRole("group", { name: /^Zone/ })).toHaveLength(1);
   });
 });
 
@@ -564,7 +570,8 @@ describe("load unit rules", () => {
       axles: "3",
     };
     expect(validateLoadUnit(base).body).not.toBeNull();
-    expect(validateLoadUnit({ ...base, tail_lift: true }).errors.tail_lift).toBe("registers.errors.semiTrailerTailLift");
+    expect(validateLoadUnit({ ...base, tail_lift: true }).body).toMatchObject({ tail_lift: true }); // D113
+    expect(validateLoadUnit({ ...base, body_type: "reefer" }).errors.unit_name).toBe("registers.errors.required"); // D76
     expect(validateLoadUnit({ ...base, kingpin_from_front_m: "14" }).errors.kingpin_from_front_m).toBe(
       "registers.errors.kingpinBeyondLength",
     );
