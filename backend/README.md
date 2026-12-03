@@ -124,7 +124,7 @@ signed-in user's own preferences (any role) and returns the updated `/auth/me` b
   type semi / full / centre-axle trailer, kingpin position, external size, model code, side doors, partition),
   `reefer_units`, `reefer_evaporators`, `compartments` and `equipment_qualifications` (D70). A fixed body references its rigid
   truck (one body per truck) and has no length, weights, axles or coupling type of its own (the truck holds
-  them) and is not rail-craneable. A semi-trailer has no tail lift (D25).
+  them) and is not rail-craneable. Any coupling may have a tail lift (D113, which replaced D25), with its lifting capacity (D111).
 - Model code (D75): FB / FD / FS (invented demo thermo codes) and CS / MEGA / COIL. The code never decides
   features (MEGA + `coil_well`, not MEGA_COIL); compatibility comes from the feature columns.
 - Reefer unit, evaporators and zones (D76): one reefer unit (the machine, at the front) per load unit with

@@ -767,3 +767,70 @@ def test_securing_migration_adds_and_removes_columns(test_engine: Engine) -> Non
         assert not securing & {c["name"] for c in inspect(test_engine).get_columns("load_units")}
     finally:
         command.upgrade(cfg, "head")
+
+
+# --- cd1e85922756: load unit extras, tail lift on semi-trailers (D108, D111, D113)
+
+
+def test_downgrade_stops_while_a_semi_trailer_has_a_tail_lift(test_engine: Engine) -> None:
+    from tests.test_fleet_db import _trailer
+    from tests.test_registers_db import _carrier
+
+    cfg = _config(test_engine)
+    command.upgrade(cfg, "head")
+    with test_engine.begin() as conn:
+        conn.execute(text("TRUNCATE equipment_qualifications, trucks, carriers CASCADE"))
+    carrier = _carrier(test_engine, "Demo Lift Oy")
+    _trailer(test_engine, carrier, registration="DEMO-LIFT-M1", tail_lift=True)
+    try:
+        with pytest.raises(RuntimeError, match="tail lift"):
+            command.downgrade(cfg, "d5958f658952")
+    finally:
+        with test_engine.begin() as conn:
+            conn.execute(text("TRUNCATE carriers CASCADE"))
+        command.upgrade(cfg, "head")
+    command.downgrade(cfg, "d5958f658952")
+    try:
+        columns = {c["name"] for c in inspect(test_engine).get_columns("reefer_units")}
+        assert "plug_in_capable" not in columns
+    finally:
+        command.upgrade(cfg, "head")
+
+
+def test_plug_in_backfill_follows_the_power_source(test_engine: Engine) -> None:
+    from tests.test_fleet_db import _reefer, _trailer
+    from tests.test_registers_db import _carrier
+
+    cfg = _config(test_engine)
+    command.upgrade(cfg, "head")
+    with test_engine.begin() as conn:
+        conn.execute(text("TRUNCATE equipment_qualifications, trucks, carriers CASCADE"))
+    command.downgrade(cfg, "d5958f658952")
+    try:
+        carrier = _carrier(test_engine, "Demo Plug Oy")
+        units = {
+            power: _reefer(
+                test_engine,
+                _trailer(
+                    test_engine,
+                    carrier,
+                    registration=f"DEMO-PLUG-{power.upper()}",
+                    body_type="reefer",
+                ),
+                power_source=power,
+            )
+            for power in ("diesel", "electric", "hybrid")
+        }
+        command.upgrade(cfg, "head")
+        with test_engine.connect() as conn:
+            plugs = {
+                power: conn.execute(
+                    text("SELECT plug_in_capable FROM reefer_units WHERE id = :id"), {"id": row}
+                ).scalar_one()
+                for power, row in units.items()
+            }
+        assert plugs == {"diesel": None, "electric": True, "hybrid": True}
+    finally:
+        command.upgrade(cfg, "head")
+        with test_engine.begin() as conn:
+            conn.execute(text("TRUNCATE carriers CASCADE"))

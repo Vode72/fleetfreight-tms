@@ -233,12 +233,10 @@ def validate_load_unit(
     - fixed_body: a truck is required; those vehicle-level fields and the coupling type must be
       empty (the truck holds them); it is not rail-craneable.
     - kingpin_from_front_m: semi-trailers only, inside the outer length.
-    - D25: a semi-trailer has no tail lift.
+    - D113 (replaces D25): any coupling may have a tail lift.
     - leased / rented: lease_valid_from is required (the end may be open); the other ownerships:
       no lease dates.
     """
-    if tail_lift and coupling_type is CouplingType.SEMI_TRAILER:
-        raise ValueError("a semi-trailer cannot have a tail lift (D25)")
     if kingpin_from_front_m is not None:
         if coupling_type is not CouplingType.SEMI_TRAILER:
             raise ValueError("kingpin_from_front_m applies to a semi-trailer only")
@@ -477,14 +475,29 @@ def validate_securing(
     lashing_point_count: int | None,
     lashing_point_capacity_dan: int | None,
     load_lock_bars: int | None,
+    lashing_strap_count: int | None = None,
+    lashing_strap_capacity_dan: int | None = None,
 ) -> None:
-    """D108 single-row rules; the database has the same CHECK."""
-    if lashing_point_count is not None and lashing_point_count < 0:
-        raise ValueError("lashing_point_count must not be negative")
-    if lashing_point_capacity_dan is not None and lashing_point_capacity_dan <= 0:
-        raise ValueError("lashing_point_capacity_dan must be positive")
-    if load_lock_bars is not None and load_lock_bars < 0:
-        raise ValueError("load_lock_bars must not be negative")
+    """D108 single-row rules; the database has the same CHECKs."""
+    for name, value in (
+        ("lashing_point_count", lashing_point_count),
+        ("load_lock_bars", load_lock_bars),
+        ("lashing_strap_count", lashing_strap_count),
+    ):
+        if value is not None and value < 0:
+            raise ValueError(f"{name} must not be negative")
+    for name, value in (
+        ("lashing_point_capacity_dan", lashing_point_capacity_dan),
+        ("lashing_strap_capacity_dan", lashing_strap_capacity_dan),
+    ):
+        if value is not None and value <= 0:
+            raise ValueError(f"{name} must be positive")
+
+
+def validate_tail_lift_capacity(tail_lift: bool, capacity_kg: int | None) -> None:
+    """D111: the lifting capacity is recorded only for a tail lift and is positive."""
+    if capacity_kg is not None and (not tail_lift or capacity_kg <= 0):
+        raise ValueError("tail_lift_capacity_kg needs a tail lift and must be positive")
 
 
 def validate_partition_allowed(model_code: ModelCode | None, partition: bool) -> None:

@@ -537,15 +537,70 @@ describe("load unit form", () => {
     expect(within(dialog).queryByLabelText(/^External length/)).not.toBeInTheDocument();
   });
 
-  it("hides and clears the tail lift for a semi-trailer (D25)", async () => {
+  it("offers the tail lift and its capacity for any coupling (D113, D111)", async () => {
     const backend = backendWithRegisters();
     const dialog = await openAdd(backend);
-    expect(within(dialog).queryByLabelText(en.registers.features.tailLift)).not.toBeInTheDocument();
-    await userEvent.selectOptions(within(dialog).getByLabelText(/^Coupling/), "full_trailer");
+    expect(within(dialog).queryByLabelText(/^Tail lift capacity/)).not.toBeInTheDocument();
     await userEvent.click(within(dialog).getByLabelText(en.registers.features.tailLift));
-    await userEvent.selectOptions(within(dialog).getByLabelText(/^Coupling/), "semi_trailer");
-    await userEvent.selectOptions(within(dialog).getByLabelText(/^Coupling/), "full_trailer");
-    expect(within(dialog).getByLabelText(en.registers.features.tailLift)).not.toBeChecked();
+    expect(within(dialog).getByLabelText(/^Tail lift capacity/)).toBeInTheDocument();
+  });
+
+  it("shows the reefer unit for every reefer body (D76)", async () => {
+    const backend = backendWithRegisters();
+    const dialog = await openAdd(backend);
+    await userEvent.selectOptions(within(dialog).getByLabelText(/^Body/), "reefer");
+    expect(within(dialog).getByRole("group", { name: en.registers.form.sections.reefer })).toBeInTheDocument();
+    expect(within(dialog).getByLabelText(/^Can be plugged in/)).toBeInTheDocument();
+    expect(within(dialog).getAllByRole("group", { name: /^Zone/ })).toHaveLength(1);
+  });
+});
+
+describe("old reefer body without its machine", () => {
+  it("offers empty zones to fill in (D76)", async () => {
+    const backend = backendWithRegisters();
+    backend.routes[`GET /load-units/${UNIT_ID}`] = () =>
+      json({
+        ...UNIT,
+        truck_id: null,
+        body_type: "reefer",
+        coupling_type: "semi_trailer",
+        model_code: null,
+        internal_width_m: "2.46",
+        internal_height_m: "2.60",
+        door_height_m: null,
+        external_length_m: "13.60",
+        kingpin_from_front_m: null,
+        external_height_m: null,
+        external_width_m: null,
+        kerb_weight_kg: 8000,
+        axles: 3,
+        xl_certified: false,
+        coil_well: false,
+        tir_cable: false,
+        top_loading: false,
+        rail_craneable: false,
+        partition_thickness_mm: 50,
+        partition_step_pallet_rows: 1,
+        min_pallets_front: 4,
+        min_pallets_rear: 4,
+        partition_max_rear_share: null,
+        lashing_point_count: null,
+        lashing_point_capacity_dan: null,
+        load_lock_bars: null,
+        anti_slip_mats: null,
+        lashing_strap_count: null,
+        lashing_strap_capacity_dan: null,
+        tail_lift_capacity_kg: null,
+        pallet_jack: null,
+        lease_valid_from: null,
+        lease_valid_until: null,
+        reefer: null,
+      });
+    await renderApp("/registers", { backend });
+    await userEvent.click(await screen.findByRole("tab", { name: en.registers.tabs.loadUnits }));
+    await userEvent.click(await screen.findByRole("button", { name: "Edit DEMO-TRL-1" }));
+    const dialog = await screen.findByRole("dialog", { name: en.registers.form.editLoadUnit });
+    expect(await within(dialog).findAllByRole("group", { name: /^Zone/ })).toHaveLength(1);
   });
 });
 
@@ -564,7 +619,8 @@ describe("load unit rules", () => {
       axles: "3",
     };
     expect(validateLoadUnit(base).body).not.toBeNull();
-    expect(validateLoadUnit({ ...base, tail_lift: true }).errors.tail_lift).toBe("registers.errors.semiTrailerTailLift");
+    expect(validateLoadUnit({ ...base, tail_lift: true }).body).toMatchObject({ tail_lift: true }); // D113
+    expect(validateLoadUnit({ ...base, body_type: "reefer" }).errors.unit_name).toBe("registers.errors.required"); // D76
     expect(validateLoadUnit({ ...base, kingpin_from_front_m: "14" }).errors.kingpin_from_front_m).toBe(
       "registers.errors.kingpinBeyondLength",
     );

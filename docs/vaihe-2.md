@@ -139,21 +139,29 @@ Tonin päätös 3.12.2026, revisio `1812f9ba9c10`.
 Tonin hyväksymä 3.12.2026, revisio `d5958f658952` (sidontavarusteet).
 - **API:** `GET`/`POST`/`PATCH /load-units`; `GET /register-options` antaa myös kiinteän korin autovaihtoehdot (aktiiviset kuorma-autot, tieto onko autolla jo kori). Tyyppiä (traileri / kiinteä kori) ei voi muuttaa luonnin jälkeen.
 - **Säännöt:** yhden rivin säännöt domainista (`validate_load_unit`, `validate_model_code`, `validate_partition`, `validate_securing`). Kiinteä kori: aktiivinen saman kuljetusliikkeen kuorma-auto, yksi kori per auto (`truck_has_body`, `truck_inactive`, `fixed_body_host`). Väliseinä seuraa mallikoodia (FD); takaosan enimmäisosuus vain FD:lle.
-- **Kylmärakenne (D76):** uusi lämpömalli (FB, FD, FS) luodaan koneen, sisäyksiköiden ja vyöhykkeiden kanssa (FB, FS: yksi keulassa; FD: keula ja perä). Muokkaus voi muuttaa koneen nimen, voimanlähteen ja vyöhykkeiden lämpötila-alueet, mutta ei rakennetta: lämpömallin tai lämpökorin vaihto antaa 409 `thermo_structure` (arkistoi ja lisää uudelleen).
-- **Sidonta (D108):** sidontapisteet, kestävyys (daN), lastaustuet, kitkamatot; tyhjä = ei tiedossa.
-- **Lomake:** osiot Perustiedot, Mitat ja painot, Varusteet, Kuorman sidonta, Kylmäkone ja vyöhykkeet, Väliseinä (FD), Omistus. Perälauta piilossa puoliperävaunulta (D25).
-- **Tarkistukset (ff-logistiikka 3.12.2026):** FD:llä EUR-lavapaikat pakolliset ja vähintään yksi väliseinän paikka oltava mahdollinen (`validate_partition_usable`); oven korkeus ≤ sisäkorkeus, ulkomitat ≥ sisämitat (`validate_cargo_space`). Perälauta nollautuu, kun kytkennäksi valitaan puoliperävaunu.
-- **Osa 2b (myöhemmin):** kelpoisuusjaksot (ATP, katsastus, kylmäkonehuolto; D67, D70), vyöhykkeiden lavapaikat lavatyypeittäin, **HCT-yhdistelmän takakytkentä (D61)** puoliperävaunulle, koneen lisäys koodittomalle lämpökorille. Ehdotuksia: oviaukon leveys, kaksikerroslastaus, ripustuskiskot, megan alempi etuosa, kelakourun pituus, ro-ro-merikiinnityspisteet (varmistettava).
-- **Avoimet kysymykset Tonille (ff-logistiikka 3.12.2026):**
-  1. Vaatiiko lämpökori aina kylmäkoneen, vai onko kone ilman koodia valinnainen (isoterminen kori omana korityyppinään)?
-  2. Sisältyykö täys- ja keskiakseliperävaunun vetoaisa ulkopituuteen (D61-pituuslaskenta)?
-  3. Laajennetaanko D108:aa sidontaliinoilla (määrä ja LC daN), jotta D109 voi verrata tarvetta mukana oleviin?
-  4. Perälaudan nostokyky (kg) ja haarukkavaunu (D105)?
-  5. D25: sallitaanko perälaudallinen puoliperävaunu (kaupunkijakelu) samaan tapaan kuin D104?
-  6. Voimanlähde: tarvitaanko suora tieto "kytkettävissä sähköön" satamaa ja lauttaa varten (D27)?
-  7. Itsenäinen säätö: vyöhykekohtainen vai kuormatilakohtainen tieto (D76)?
-  8. D110 vs. D24/D56: D24 sanoo ADR-estosta "ei ohitettavissa". Merkitäänkö D24/D56 tarkennetuksi D110:llä (elintarvike + ADR = RISK, 7.5.2-kiellot = BLOCKED)?
-- **Kirjattu myöhemmäksi:** tilausrivin lastaustiedot 2C:hen (pinottavuus, kuorma päällä, ADR, lämpötila, elintarvike, hajutiedot; D110); D109 ja D110 lastaussuunnittelun MVP:hen ja Plan Checkiin.
+- **Kylmärakenne (D76):** jokaisella lämpökorilla on kone (3.12.2026). Uusi lämpökori luodaan koneen, sisäyksiköiden ja vyöhykkeiden kanssa (ilman koodia, FB, FS: yksi keulassa; FD: keula ja perä, lohkot aina erikseen säädettäviä). Muokkaus voi muuttaa koneen nimen, voimanlähteen, sähkökytkettävyyden ja vyöhykkeiden lämpötila-alueet, mutta ei rakennetta: lämpömallin tai lämpökorin vaihto antaa 409 `thermo_structure` (arkistoi ja lisää uudelleen). Vanha lämpökori ilman konetta saa sen muokkauksessa.
+- **Sidonta (D108):** sidontapisteet, kestävyys (daN), lastaustuet, kitkamatot, sidontaliinat (määrä, LC daN); tyhjä = ei tiedossa.
+- **Lomake:** osiot Perustiedot, Mitat ja painot, Varusteet, Kuorman sidonta, Kylmäkone ja vyöhykkeet, Väliseinä (FD), Omistus. Perälauta kaikille kuormatiloille (D113), nostokyky näkyy perälaudan kanssa (D111).
+- **Tarkistukset (ff-logistiikka 3.12.2026):** FD:llä EUR-lavapaikat pakolliset ja vähintään yksi väliseinän paikka oltava mahdollinen (`validate_partition_usable`); oven korkeus ≤ sisäkorkeus, ulkomitat ≥ sisämitat (`validate_cargo_space`).
+- **Osa 2b (myöhemmin):** kelpoisuusjaksot (ATP, katsastus, kylmäkonehuolto; D67, D70), vyöhykkeiden lavapaikat lavatyypeittäin, **HCT-yhdistelmän takakytkentä (D61)** puoliperävaunulle. Ehdotuksia: oviaukon leveys, kaksikerroslastaus, ripustuskiskot, megan alempi etuosa, kelakourun pituus, ro-ro-merikiinnityspisteet (varmistettava).
+- **Tonin vastaukset 3.12.2026** (kirjattu D24, D25, D56, D61, D76, D108, D111–D113): lämpökorilla aina kone; vetoaisa sisältyy ulkopituuteen; sidontaliinat kirjataan; perälaudan nostokyky ja haarukkavaunu kirjataan; perälauta sallittu kaikille kuormatiloille (D113); kylmäkone kytkettävissä sähköön; FD:n lohkot aina erikseen säädettävät; D24 → D110.
+
+### Kuormatilan lisätiedot (D76, D108, D111, D113)
+Revisio `cd1e85922756`.
+- Kuormatila: sidontaliinat (määrä, LC daN), perälaudan nostokyky (kg, vain perälaudalla), haarukkavaunu. `ck_load_units_semi_trailer_no_tail_lift` poistettu (D113).
+- Kylmäkone: `plug_in_capable`; olemassa olevat sähkö- ja hybridikoneet merkitty kytkettäviksi, dieselit ei tiedossa.
+- Lämpökori vaatii aina koneen; vanha lämpökori ilman konetta saa sen muokkauksessa. FD:n lohkot tallentuvat aina erikseen säädettäviksi muokattaessa tai luotaessa; olemassa olevia rivejä migraatio ei muuta (demon FD:t ovat jo erikseen säädettäviä).
+- Sähkökytkettävyyden oletus: sähkö- ja hybridikoneet ovat kytkettäviä (hybridi = dieselkone sähköisellä varakäytöllä), dieselkoneiden tieto puuttuu kunnes kirjataan.
+- Downgrade pysähtyy, jos puoliperävaunulla on perälauta.
+- **Katselmointikorjaukset:** uuden kylmärakenteen vyöhykkeet seuraavat mallia (koodittomalla yksi, 422); sähkökonetta ei voi merkitä kytkemättömäksi; perälaudan poisto tyhjentää nostokyvyn; vanha lämpökori ilman konetta saa lomakkeella tyhjät vyöhykkeet täytettäviksi; ulkopituuden vihje: täys- ja keskiakseliperävaunulla vetoaisa mukaan.
+- **Avoimet kysymykset Tonille (ff-logistiikka 3.12.2026, ennen Plan Checkiä):**
+  1. **D110 tarkennus:** ADR 7.5.4 koskee luokkia 6.1, 6.2 ja osaa luokan 9 aineista, ja niille varotoimet (väliseinä, välissä muita kolleja tai välimatka) ovat pakollisia. Ehdotus: näiden luokkien ja elintarvikkeen yhdistelmä ilman kirjattua varotoimea = BLOCKED, varotoimi kirjattu = RISK; muut ADR-luokat + elintarvike = RISK (yrityksen käytäntö). Tarkka teksti luetaan ADR:stä.
+  2. **Vetoaisa ja yhdistelmän pituus (D61):** vetosilmukka kytkeytyy auton takapään sisäpuolelle, joten pituuksien summa liioittelee. Kirjataanko autolle vetokoukun sijainti ja mitataanko perävaunun ulkopituus vetosilmukan keskipisteestä?
+  3. **Sidontaliinan STF:** kitkasidonnassa (yli kuorman) mitoittaa esikiristysvoima STF (daN), ei LC. Lisätäänkö STF D108:aan?
+  4. **Thermo saattamattomalla lautalla ja satamassa:** "ei kytkettävissä" = RISK vai BLOCKED, "ei tiedossa" = OPEN? Varustamokohtaiset vaatimukset varmistetaan erikseen.
+  5. **Perälaudan tyyppi:** alle taittuva vai pystyyn nouseva (toimii takaovena; vaikuttaa laituripurkuun) ja tason syvyys?
+  6. **Kolmilämpöiset kuormatilat:** tarvitaanko yli kahta lohkoa v1:ssä?
+- **Myöhemmäksi (ff-backend):** perälaudan tarkastusjaksot, kun perälauta poistetaan (osa 2b).
 
 ### 2C Kuorma ja keikka · tulossa
 - Kuorma: `orders` (tyypit D54, kuormatyyppi D37, tavaralaji D56, Earliest/Latest ja aikatyyppi noudolle ja toimitukselle D80: `domain/time_types.py` valmis), `order_lines`, `dangerous_goods`, `temperature_requirements`

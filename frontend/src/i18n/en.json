@@ -315,7 +315,6 @@
       "zone": "Zone {{number}} ({{unit}})",
       "evaporatorFront": "front evaporator unit",
       "evaporatorRear": "rear evaporator unit",
-      "independentlyControlled": "Controlled separately",
       "partitionThickness": "Partition thickness (mm)",
       "partitionStep": "Partition step (pallet rows)",
       "minPalletsFront": "Min. pallets in front",
@@ -325,7 +324,15 @@
       "leaseFrom": "Lease from",
       "leaseUntil": "Lease until",
       "dateHint": "YYYY-MM-DD",
-      "eurPalletPlaces": "EUR pallet places"
+      "eurPalletPlaces": "EUR pallet places",
+      "tailLiftCapacity": "Tail lift capacity (kg)",
+      "palletJack": "Pallet jack carried",
+      "lashingStraps": "Lashing straps carried",
+      "lashingStrapCapacity": "Strap lashing capacity LC (daN)",
+      "plugInCapable": "Can be plugged in",
+      "plugInHint": "Shore power at the quay, on board and at terminals.",
+      "fdZonesHint": "Each zone has its own evaporator unit and is set separately, e.g. front −20 °C and rear +5 °C. The set points belong to the load.",
+      "externalLengthHint": "For a full or centre-axle trailer, including the drawbar."
     },
     "archive": {
       "archive": "Archive",
@@ -369,7 +376,6 @@
       "homeInvalid": "Choose an active terminal.",
       "fixedBodyHost": "The truck’s fixed body requires a rigid truck of the same carrier. Archive or move the body first.",
       "kingpinBeyondLength": "Must be within the external length",
-      "semiTrailerTailLift": "A semi-trailer has no tail lift (D25).",
       "fsSideDoors": "FS (Thermo Side) has side doors.",
       "shareRange": "Above 0 and at most 1, three decimals",
       "date": "Use the format YYYY-MM-DD",

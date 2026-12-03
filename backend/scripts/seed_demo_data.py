@@ -600,7 +600,7 @@ SITE_FEATURES: dict[str, tuple[bool | None, bool | None]] = {
     "Demo Dairy Plant Site": (True, False),
     # Small shop without a loading dock: no forklift, unloading with a tail lift. Intended Plan
     # Check scenario: the only tail lift body is based at the Central terminal, so the delivery
-    # goes through a terminal (D25).
+    # goes through a terminal (D113, which replaced D25: any load unit may have a tail lift).
     "Demo Kauppa Oy \u2013 Kuopio Shop Site": (False, True),
     "Demo Kauppa Oy \u2013 Turku Shop Site": (False, None),
 }
@@ -2067,7 +2067,14 @@ def _seed_fleet(
         machine = session.scalar(select(ReeferUnit).where(ReeferUnit.load_unit_id == unit.id))
         if machine is None:
             machine = ReeferUnit(
-                load_unit_id=unit.id, unit_name=unit_name, power_source=power.value
+                load_unit_id=unit.id,
+                unit_name=unit_name,
+                power_source=power.value,
+                # D27, D76: electric and hybrid units plug in at the quay, on board and at
+                # terminals; a diesel unit's standby is not recorded in the demo.
+                plug_in_capable=True
+                if power in (PowerSource.ELECTRIC, PowerSource.HYBRID)
+                else None,
             )
             session.add(machine)
             session.flush()

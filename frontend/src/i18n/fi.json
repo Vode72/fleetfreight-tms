@@ -315,7 +315,6 @@
       "zone": "Vyöhyke {{number}} ({{unit}})",
       "evaporatorFront": "keulan sisäyksikkö",
       "evaporatorRear": "perän sisäyksikkö",
-      "independentlyControlled": "Säädetään erikseen",
       "partitionThickness": "Väliseinän paksuus (mm)",
       "partitionStep": "Väliseinän siirtoaskel (lavariviä)",
       "minPalletsFront": "Lavoja vähintään edessä",
@@ -325,7 +324,15 @@
       "leaseFrom": "Leasing alkaen",
       "leaseUntil": "Leasing päättyy",
       "dateHint": "VVVV-KK-PP",
-      "eurPalletPlaces": "EUR-lavapaikat"
+      "eurPalletPlaces": "EUR-lavapaikat",
+      "tailLiftCapacity": "Perälaudan nostokyky (kg)",
+      "palletJack": "Haarukkavaunu mukana",
+      "lashingStraps": "Sidontaliinoja mukana",
+      "lashingStrapCapacity": "Liinan sidontakyky LC (daN)",
+      "plugInCapable": "Kytkettävissä sähköön",
+      "plugInHint": "Sähkö rannassa, laivassa ja terminaaleissa.",
+      "fdZonesHint": "Kummallakin lohkolla on oma sisäyksikkö ja oma lämpötila, esim. keula −20 °C ja perä +5 °C. Asetuslämpötilat kuuluvat kuormalle.",
+      "externalLengthHint": "Täys- ja keskiakseliperävaunulla vetoaisa mukaan."
     },
     "archive": {
       "archive": "Arkistoi",
@@ -369,7 +376,6 @@
       "homeInvalid": "Valitse aktiivinen terminaali.",
       "fixedBodyHost": "Auton kiinteä kori vaatii saman kuljetusliikkeen kuorma-auton. Arkistoi tai siirrä kori ensin.",
       "kingpinBeyondLength": "Oltava ulkopituuden sisällä",
-      "semiTrailerTailLift": "Puoliperävaunussa ei ole perälautaa (D25).",
       "fsSideDoors": "FS-mallissa (Thermo Side) on sivuovet.",
       "shareRange": "Yli 0 ja enintään 1, kolme desimaalia",
       "date": "Muoto VVVV-KK-PP",

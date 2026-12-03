@@ -966,10 +966,10 @@ class LoadUnit(Base):
         CheckConstraint(
             "(type = 'fixed_body') = (coupling_type IS NULL)", name="ck_load_units_coupling_link"
         ),
-        # D25: a semi-trailer has no tail lift.
+        # D113 (replaces D25): any coupling may have a tail lift; its capacity only with one (D111).
         CheckConstraint(
-            "coupling_type IS DISTINCT FROM 'semi_trailer' OR NOT tail_lift",
-            name="ck_load_units_semi_trailer_no_tail_lift",
+            "tail_lift_capacity_kg IS NULL OR (tail_lift AND tail_lift_capacity_kg > 0)",
+            name="ck_load_units_tail_lift_capacity",
         ),
         # Kingpin position: semi-trailers only, inside the outer length.
         CheckConstraint(
@@ -1015,6 +1015,12 @@ class LoadUnit(Base):
             " AND (lashing_point_capacity_dan IS NULL OR lashing_point_capacity_dan > 0)"
             " AND (load_lock_bars IS NULL OR load_lock_bars >= 0)",
             name="ck_load_units_securing",
+        ),
+        # D108: lashing straps carried and their lashing capacity (LC).
+        CheckConstraint(
+            "(lashing_strap_count IS NULL OR lashing_strap_count >= 0)"
+            " AND (lashing_strap_capacity_dan IS NULL OR lashing_strap_capacity_dan > 0)",
+            name="ck_load_units_straps",
         ),
         CheckConstraint(
             "lease_valid_from IS NULL OR lease_valid_until IS NULL"
@@ -1087,6 +1093,11 @@ class LoadUnit(Base):
     lashing_point_capacity_dan: Mapped[int | None] = mapped_column(Integer)
     load_lock_bars: Mapped[int | None] = mapped_column(Integer)
     anti_slip_mats: Mapped[bool | None] = mapped_column(Boolean)
+    lashing_strap_count: Mapped[int | None] = mapped_column(Integer)
+    lashing_strap_capacity_dan: Mapped[int | None] = mapped_column(Integer)
+    # D111: tail lift lifting capacity (only with a tail lift) and a pallet jack carried.
+    tail_lift_capacity_kg: Mapped[int | None] = mapped_column(Integer)
+    pallet_jack: Mapped[bool | None] = mapped_column(Boolean)
     # Relative to the holder `carrier_id`; see domain.equipment.Ownership.
     ownership: Mapped[str] = mapped_column(String(20), server_default=Ownership.OWN.value)
     # Dates, both ends inclusive. NULL end of a lease = open-ended.
@@ -1120,6 +1131,8 @@ class ReeferUnit(Base):
     # Invented make and model in demo data.
     unit_name: Mapped[str] = mapped_column(String(100))
     power_source: Mapped[str] = mapped_column(String(10))
+    # D27, D76: can be plugged in at the quay, on the vessel and at terminals; NULL = not known.
+    plug_in_capable: Mapped[bool | None] = mapped_column(Boolean)
     created_at: Mapped[datetime] = _created_at()
     updated_at: Mapped[datetime] = _updated_at()
 

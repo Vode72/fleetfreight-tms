@@ -290,7 +290,7 @@ def test_special_features_and_rail_flag_are_stored(test_engine: Engine, carrier:
     _trailer(
         test_engine,
         carrier,
-        coupling_type="full_trailer",  # a semi-trailer cannot have a tail lift (D25)
+        coupling_type="full_trailer",
         xl_certified=True,
         coil_well=True,
         tir_cable=True,
@@ -337,10 +337,8 @@ def test_trailer_needs_a_coupling_type_and_a_fixed_body_has_none(
     _body(test_engine, carrier, truck)
 
 
-def test_semi_trailer_cannot_have_a_tail_lift_d25(test_engine: Engine, carrier: uuid.UUID) -> None:
-    _rejected(_trailer, test_engine, carrier, coupling_type="semi_trailer", tail_lift=True)
-    _trailer(test_engine, carrier, coupling_type="semi_trailer", tail_lift=False)
-    for coupling in ("full_trailer", "centre_axle_trailer"):
+def test_any_coupling_may_have_a_tail_lift_d113(test_engine: Engine, carrier: uuid.UUID) -> None:
+    for coupling in ("semi_trailer", "full_trailer", "centre_axle_trailer"):
         _trailer(test_engine, carrier, coupling_type=coupling, tail_lift=True)
     truck = _truck(test_engine, carrier, type="rigid_truck")
     _body(test_engine, carrier, truck, tail_lift=True)  # a fixed body may have one
@@ -935,7 +933,9 @@ def test_each_rule_is_enforced_by_the_intended_constraint(
         ),
         "ex_equipment_qualifications_no_overlap": lambda: _equipment(e, truck_id=truck),
         "ck_load_units_coupling_link": lambda: _trailer(e, carrier, coupling_type=None),
-        "ck_load_units_semi_trailer_no_tail_lift": lambda: _trailer(e, carrier, tail_lift=True),
+        "ck_load_units_tail_lift_capacity": lambda: _trailer(
+            e, carrier, tail_lift_capacity_kg=1000
+        ),
         "ck_load_units_kingpin": lambda: _trailer(e, carrier, kingpin_from_front_m="20"),
         "ck_load_units_fixed_body_no_rail": lambda: _body(
             e, carrier, _truck(e, carrier, type="rigid_truck"), rail_craneable=True
@@ -960,5 +960,26 @@ def test_securing_equipment_values(test_engine: Engine, carrier: uuid.UUID) -> N
         {"lashing_point_count": -1},
         {"lashing_point_capacity_dan": 0},
         {"load_lock_bars": -1},
+    ):
+        _rejected(_trailer, test_engine, carrier, **bad)
+
+
+def test_straps_tail_lift_and_semi_trailer_tail_lift(
+    test_engine: Engine, carrier: uuid.UUID
+) -> None:
+    """D108 straps, D111 tail lift capacity and pallet jack, D113 tail lift on a semi-trailer."""
+    _trailer(
+        test_engine,
+        carrier,
+        tail_lift=True,
+        tail_lift_capacity_kg=1500,
+        pallet_jack=True,
+        lashing_strap_count=20,
+        lashing_strap_capacity_dan=2500,
+    )
+    for bad in (
+        {"lashing_strap_count": -1},
+        {"lashing_strap_capacity_dan": 0},
+        {"tail_lift": True, "tail_lift_capacity_kg": 0},
     ):
         _rejected(_trailer, test_engine, carrier, **bad)

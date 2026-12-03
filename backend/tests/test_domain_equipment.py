@@ -350,10 +350,15 @@ def test_coupling_rules() -> None:
         validate_load_unit(**BODY | {"coupling_type": CouplingType.SEMI_TRAILER})
 
 
-def test_a_semi_trailer_has_no_tail_lift_d25() -> None:
-    validate_load_unit(**TRAILER | {"tail_lift": False})
-    with pytest.raises(ValueError, match="D25"):
-        validate_load_unit(**TRAILER | {"tail_lift": True})
+def test_a_semi_trailer_may_have_a_tail_lift_d113() -> None:
+    from domain.equipment import validate_tail_lift_capacity
+
+    validate_load_unit(**TRAILER | {"tail_lift": True})
+    validate_tail_lift_capacity(True, 1500)
+    validate_tail_lift_capacity(False, None)
+    for tail_lift, capacity in ((False, 1000), (True, 0)):
+        with pytest.raises(ValueError):
+            validate_tail_lift_capacity(tail_lift, capacity)
 
 
 def test_kingpin_rules() -> None:
