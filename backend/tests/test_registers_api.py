@@ -58,13 +58,6 @@ def test_every_role_can_read(
     assert response.json() == {"items": [], "total": 0, "limit": 50, "offset": 0}
 
 
-def test_load_units_have_no_create_yet(client: TestClient, add_user: Callable[..., User]) -> None:
-    # Trucks and terminals are edited in test_register_editing_api.py; the load unit form
-    # comes in its own PR.
-    _sign_in(client, add_user, Role.ADMIN)
-    assert client.post("/load-units", json={}).status_code == 405
-
-
 # --- trucks
 
 

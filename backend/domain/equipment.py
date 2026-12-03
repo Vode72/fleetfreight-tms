@@ -416,6 +416,48 @@ def validate_zones(
         raise ValueError("FD (Thermo Double) has exactly two temperature zones")
 
 
+# The evaporator units of each thermo model, in compartment order (D76): compartment 1 is served
+# by the front unit, compartment 2 (FD only) by the rear one.
+THERMO_ZONES: dict[ModelCode, tuple[EvaporatorPosition, ...]] = {
+    ModelCode.FB: (EvaporatorPosition.FRONT,),
+    ModelCode.FS: (EvaporatorPosition.FRONT,),
+    ModelCode.FD: (EvaporatorPosition.FRONT, EvaporatorPosition.REAR),
+}
+
+
+def validate_thermo_structure_kept(
+    old_code: ModelCode | None,
+    new_code: ModelCode | None,
+    old_body: BodyType,
+    new_body: BodyType,
+) -> None:
+    """An edit keeps the reefer structure (machine, evaporator units, compartments) as it is.
+
+    The structure follows the thermo model code (D76), and other rows (service periods, later
+    trips) hang on it, so a change between thermo and non-thermo or between thermo codes is
+    refused; a unit that is really rebuilt is archived and added again.
+    """
+    thermo_codes_changed = (
+        old_code in THERMO_MODEL_CODES or new_code in THERMO_MODEL_CODES
+    ) and old_code != new_code
+    if thermo_codes_changed or is_thermo(old_body) != is_thermo(new_body):
+        raise ValueError("the thermo model and the reefer body cannot be changed")
+
+
+def validate_securing(
+    lashing_point_count: int | None,
+    lashing_point_capacity_dan: int | None,
+    load_lock_bars: int | None,
+) -> None:
+    """D108 single-row rules; the database has the same CHECK."""
+    if lashing_point_count is not None and lashing_point_count < 0:
+        raise ValueError("lashing_point_count must not be negative")
+    if lashing_point_capacity_dan is not None and lashing_point_capacity_dan <= 0:
+        raise ValueError("lashing_point_capacity_dan must be positive")
+    if load_lock_bars is not None and load_lock_bars < 0:
+        raise ValueError("load_lock_bars must not be negative")
+
+
 def validate_partition_allowed(model_code: ModelCode | None, partition: bool) -> None:
     """Only FD has a partition, and FD always has one (D76); the database has the same CHECK."""
     if partition != (model_code is ModelCode.FD):

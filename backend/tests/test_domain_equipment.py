@@ -719,3 +719,28 @@ def test_equipment_subject_with_four_kinds() -> None:
             reefer_unit_id=one,
             qtype=EquipmentQualificationType.INSPECTION,
         )
+
+
+def test_securing_and_thermo_structure() -> None:
+    from domain.equipment import (
+        BodyType,
+        ModelCode,
+        validate_securing,
+        validate_thermo_structure_kept,
+    )
+
+    validate_securing(None, None, None)
+    validate_securing(0, 2000, 0)
+    for bad in ((-1, None, None), (None, 0, None), (None, None, -1)):
+        with pytest.raises(ValueError):
+            validate_securing(*bad)
+    reefer, box = BodyType.REEFER, BodyType.BOX
+    validate_thermo_structure_kept(ModelCode.FD, ModelCode.FD, reefer, reefer)
+    validate_thermo_structure_kept(ModelCode.CS, ModelCode.MEGA, box, box)
+    for old, new, old_body, new_body in (
+        (ModelCode.FD, ModelCode.FB, reefer, reefer),
+        (ModelCode.FB, None, reefer, reefer),
+        (None, None, reefer, box),
+    ):
+        with pytest.raises(ValueError):
+            validate_thermo_structure_kept(old, new, old_body, new_body)

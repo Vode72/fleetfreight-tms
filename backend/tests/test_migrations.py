@@ -747,3 +747,23 @@ def test_terminal_handling_migration_round_trip(test_engine: Engine) -> None:
         with test_engine.begin() as conn:
             conn.execute(text("DELETE FROM locations WHERE name = 'Demo Ramp M'"))
         command.upgrade(cfg, "head")
+
+
+# --- d5958f658952: load unit securing equipment (D108)
+
+
+def test_securing_migration_adds_and_removes_columns(test_engine: Engine) -> None:
+    cfg = _config(test_engine)
+    command.upgrade(cfg, "head")
+    securing = {
+        "lashing_point_count",
+        "lashing_point_capacity_dan",
+        "load_lock_bars",
+        "anti_slip_mats",
+    }
+    assert securing <= {c["name"] for c in inspect(test_engine).get_columns("load_units")}
+    command.downgrade(cfg, "1812f9ba9c10")
+    try:
+        assert not securing & {c["name"] for c in inspect(test_engine).get_columns("load_units")}
+    finally:
+        command.upgrade(cfg, "head")

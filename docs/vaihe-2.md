@@ -135,6 +135,16 @@ Tonin päätös 3.12.2026, revisio `1812f9ba9c10`.
 - Demoterminaaleilla trukki on ja siirrettävää siltaa ei ole (kiinteät laiturit). Seed lisää tiedot vain uusille riveille, joten vanha kehityskanta päivitetään käsin tai luodaan uudelleen.
 - Downgrade poistaa sillan sarakkeen ja tyhjentää terminaalien trukkitiedon (vanha CHECK sallii trukin vain asiakkaan toimipaikoille). Tietoinen poikkeama D103/D104-revision käytännöstä (pysähtyy): tieto on täydentävää eikä sen menetys riko muita rivejä, ja pysähtyminen estäisi downgraden aina demodatan kanssa.
 
+### Rekisterien muokkaus, osa 2a: kuormatilat (D39, D60, D75, D76, D108)
+Tonin hyväksymä 3.12.2026, revisio `d5958f658952` (sidontavarusteet).
+- **API:** `GET`/`POST`/`PATCH /load-units`; `GET /register-options` antaa myös kiinteän korin autovaihtoehdot (aktiiviset kuorma-autot, tieto onko autolla jo kori). Tyyppiä (traileri / kiinteä kori) ei voi muuttaa luonnin jälkeen.
+- **Säännöt:** yhden rivin säännöt domainista (`validate_load_unit`, `validate_model_code`, `validate_partition`, `validate_securing`). Kiinteä kori: aktiivinen saman kuljetusliikkeen kuorma-auto, yksi kori per auto (`truck_has_body`, `truck_inactive`, `fixed_body_host`). Väliseinä seuraa mallikoodia (FD); takaosan enimmäisosuus vain FD:lle.
+- **Kylmärakenne (D76):** uusi lämpömalli (FB, FD, FS) luodaan koneen, sisäyksiköiden ja vyöhykkeiden kanssa (FB, FS: yksi keulassa; FD: keula ja perä). Muokkaus voi muuttaa koneen nimen, voimanlähteen ja vyöhykkeiden lämpötila-alueet, mutta ei rakennetta: lämpömallin tai lämpökorin vaihto antaa 409 `thermo_structure` (arkistoi ja lisää uudelleen).
+- **Sidonta (D108):** sidontapisteet, kestävyys (daN), lastaustuet, kitkamatot; tyhjä = ei tiedossa.
+- **Lomake:** osiot Perustiedot, Mitat ja painot, Varusteet, Kuorman sidonta, Kylmäkone ja vyöhykkeet, Väliseinä (FD), Omistus. Perälauta piilossa puoliperävaunulta (D25).
+- **Osa 2b (myöhemmin):** kelpoisuusjaksot (ATP, katsastus, kylmäkonehuolto; D67, D70), vyöhykkeiden lavapaikat lavatyypeittäin.
+- **Kirjattu myöhemmäksi:** tilausrivin lastaustiedot 2C:hen (pinottavuus, kuorma päällä, ADR, lämpötila, elintarvike, hajutiedot; D110); D109 ja D110 lastaussuunnittelun MVP:hen ja Plan Checkiin.
+
 ### 2C Kuorma ja keikka · tulossa
 - Kuorma: `orders` (tyypit D54, kuormatyyppi D37, tavaralaji D56, Earliest/Latest ja aikatyyppi noudolle ja toimitukselle D80: `domain/time_types.py` valmis), `order_lines`, `dangerous_goods`, `temperature_requirements`
 - Keikka: `jobs`, `round_trips` (D86), `trips`, `nodes`, `legs` ja `leg_trips` (D55), `order_nodes`, `line_bookings`, `handling_events`, `deviations`, `seals`
