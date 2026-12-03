@@ -3,6 +3,7 @@ import "leaflet/dist/leaflet.css";
 import { useEffect, useRef } from "react";
 import { useTranslation } from "react-i18next";
 
+import { useTheme } from "../../theme/theme";
 import type { ParkingItem, SearchPoint } from "./parkingsApi";
 
 /**
@@ -22,6 +23,13 @@ function token(name: string): string {
   return getComputedStyle(document.documentElement).getPropertyValue(name).trim();
 }
 
+/** Leaflet puts a string tooltip in as HTML; a text node keeps a place name plain text. */
+function textNode(text: string): HTMLElement {
+  const span = document.createElement("span");
+  span.textContent = text;
+  return span;
+}
+
 interface ParkingMapProps {
   items: readonly ParkingItem[];
   selectedId: string | null;
@@ -37,6 +45,8 @@ interface ParkingMapProps {
  */
 export function ParkingMap({ items, selectedId, onSelect, point, onCentreChange }: ParkingMapProps) {
   const { t } = useTranslation();
+  // Marker colours come from the theme tokens, so a theme change redraws them.
+  const { theme } = useTheme();
   const container = useRef<HTMLDivElement>(null);
   const map = useRef<L.Map | null>(null);
   const layer = useRef<L.LayerGroup | null>(null);
@@ -89,13 +99,13 @@ export function ParkingMap({ items, selectedId, onSelect, point, onCentreChange 
         weight: 2,
         fillOpacity: 0.7,
       })
-        .bindTooltip(item.name)
+        .bindTooltip(textNode(item.name))
         .on("click", () => {
           callbacks.current.onSelect(item.id);
         })
         .addTo(group);
     }
-  }, [items, selectedId, point]);
+  }, [items, selectedId, point, theme]);
 
   // A new result set is fitted into view once; moving the map afterwards is the user's choice.
   const fittedFor = useRef("");

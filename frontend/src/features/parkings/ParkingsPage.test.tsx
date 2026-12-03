@@ -146,7 +146,7 @@ describe("secure parking search", () => {
     expect(last?.getAll("services")).toEqual(["shower"]);
     expect(last?.get("adr")).toBe("true");
     expect(
-      await screen.findByText("2 areas left out because the filtered information is not recorded."),
+      await screen.findByText("2 areas left out because the filtered information or, in a distance search, their location is not recorded."),
     ).toBeInTheDocument();
   });
 

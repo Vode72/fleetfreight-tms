@@ -11,7 +11,7 @@ counted in `unknown_count`. Distances are as the crow flies and labelled so in t
 
 from collections import defaultdict
 from collections.abc import Sequence
-from datetime import UTC, date, datetime
+from datetime import date, datetime
 from decimal import Decimal
 from typing import Annotated, Any
 from uuid import UUID
@@ -19,7 +19,7 @@ from zoneinfo import ZoneInfo
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from pydantic import BaseModel
-from sqlalchemy import select
+from sqlalchemy import or_, select
 from sqlalchemy.orm import Session
 
 from app.auth.deps import AuthContext, current_context
@@ -302,14 +302,24 @@ def search_parkings(
     )
     if country is not None:
         query = query.where(Location.country == country)
-    rows = [(p, d) for p, d in session.execute(query.order_by(Location.name))]
-
-    certs = _certificates(session, [place.id for place, _d in rows])
     box = (
         bounding_box(lat, lon, radius_km)
         if lat is not None and lon is not None and radius_km is not None
         else None
     )
+    if box is not None:
+        # Prefilter in the database: rows surely outside the circle are not loaded. Rows without
+        # coordinates stay, because they are counted as unknown.
+        query = query.where(
+            or_(
+                Location.latitude.is_(None),
+                Location.latitude.between(box[0], box[1])
+                & Location.longitude.between(box[2], box[3]),
+            )
+        )
+    rows = [(p, d) for p, d in session.execute(query.order_by(Location.name))]
+
+    certs = _certificates(session, [place.id for place, _d in rows])
     matched: list[_Hit] = []
     unknown = 0
     for place, details in rows:
@@ -339,15 +349,23 @@ def search_parkings(
         # Nearest first; areas without coordinates last, by name.
         matched.sort(key=lambda m: (m[4] is None, m[4] or Decimal(0), m[0].name))
     page = matched[offset : offset + limit]
-    risk_day = on or datetime.now(UTC).date()
-    risks = _country_levels(session, {m[0].country for m in page}, risk_day)
+    # The risk level is for the first day of the stop, the same day the card shows; without `on`
+    # that is today in each area's own time zone, so it can differ across the date line.
+    by_day: dict[date, set[str]] = defaultdict(set)
+    for p, _d, _e, stop, _dist in page:
+        by_day[stop[0]].add(p.country)
+    risks = {
+        (country, day): level
+        for day, countries in by_day.items()
+        for country, level in _country_levels(session, countries, day).items()
+    }
     return ParkingSearchResult(
         total=len(matched),
         limit=limit,
         offset=offset,
         unknown_count=unknown,
         items=[
-            ParkingItem(**_item_fields(p, d, e, s, dist, risks[p.country]))
+            ParkingItem(**_item_fields(p, d, e, s, dist, risks[(p.country, s[0])]))
             for p, d, e, s, dist in page
         ],
     )

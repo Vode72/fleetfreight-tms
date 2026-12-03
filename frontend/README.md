@@ -25,6 +25,10 @@ The secure parking map uses Leaflet with OpenStreetMap tiles by default. To use 
 server, set `VITE_MAP_TILE_URL` (a `{z}/{x}/{y}` template) when building or running Vite. The
 OpenStreetMap attribution stays on the map; a heavy-use deployment needs its own tile service
 under the OSM tile usage policy. Tiles are not cached by the service worker.
+Every map view sends the viewer's IP address, the map area and the page as Referer to the tile
+server; OSM's policy requires the Referer, so a `Referrer-Policy: no-referrer` on the frontend
+would block its tiles. The planned Content-Security-Policy needs the tile host in `img-src` and
+Leaflet's inline styles in `style-src`.
 
 ## Installable app and offline shell (D81, D88)
 

@@ -236,7 +236,8 @@ function Filters({
             type="date"
             value={filters.on}
             onChange={(e) => {
-              update({ on: e.target.value });
+              // Without a first day the last day has no meaning; clear it so it does not return later.
+              update(e.target.value ? { on: e.target.value } : { on: "", onUntil: "" });
             }}
           />
         </label>
