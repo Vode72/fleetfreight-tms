@@ -269,7 +269,7 @@
       "maxVehicleLength": "Max vehicle length (m)",
       "bookingRequired": "Booking required",
       "sideLoading": "Side loading possible",
-      "docksHint": "0 if the terminal has no dock: no closed box trailers are sent there, side unloading only."
+      "docksHint": "0 if the terminal has no dock: load units unloaded only from the rear (e.g. a box body without a tail lift) are not sent there."
     },
     "archive": {
       "archive": "Archive",

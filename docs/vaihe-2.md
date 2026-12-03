@@ -120,12 +120,13 @@ Tonin hyväksymä rajaus 2.12.2026: vetoautot ja terminaalit lisätään ja muok
   - Rinnakkaiset muokkaukset: optimistinen lukitus (`updated_at`) ja rivilukitus auton ja korin arkistointiin.
 - **Valmis kun:** lisäys, muokkaus, arkistointi ja palautus toimivat adminilla ja plannerilla työpöydällä ja puhelimella, viewer saa 403, testit menevät läpi
 
-### Laituriton terminaali ja erikoisautot (D103, D104) · haara `feat/d103-d104`
+### Laituriton terminaali ja erikoisautot (D103, D104)
 Tonin päätökset 3.12.2026, toteutus revisiolla `8f9e8e4c5ed4`.
 - **D103:** `ck_locations_terminal_fields` sallii `loading_docks = 0` (kenttä pysyy pakollisena). Lomakkeen vihje kertoo, ettei laiturittomaan terminaaliin ohjata umpikaappia.
 - **D104:** `ck_trucks_low_fifth_wheel_tractor` ja `ck_trucks_drawbar_hitch_rigid` poistettu; `ck_trucks_fifth_wheel` tarkistaa enää sijainnin auton pituuden sisällä kummallekin tyypille. `validate_truck` ei enää sido kytkentävarusteita tyyppiin. Lomake näyttää kaikki varusteet, tyypin perustapaus ensin.
 - **Downgrade** pysähtyy, jos laiturittomia terminaaleja tai erikoisautoja on olemassa.
-- **Vaiheeseen 5 (Plan Check), kirjattu:** laiturittomaan terminaaliin ei ohjata umpikaappia (FB, FD) eikä muuta vain perästä purettavaa kuormatilaa; sivuaukeava (FS) käy. Perälautaorderien terminaaliflow (D25) ohjataan vain terminaaliin, jossa purku onnistuu. Puuttuva tieto ei ole OK.
+- **Vaiheeseen 5 (Plan Check), kirjattu:** sääntö perustuu ominaisuuksiin, ei mallikoodeihin (D75). Laiturittomassa terminaalissa purku onnistuu, kun kuormatila voidaan purkaa sivulta (`side_loading_possible(body_type, side_doors)` ja terminaalin `side_loading_possible`) tai sillä on perälauta; muuten BLOCKED. Esimerkiksi umpikori ilman perälautaa (FB, FD) ei käy, sivuaukeava (FS) käy. Perälautapoikkeus on vahvistettava Tonilta. Perälautaorderien terminaaliflow (D25) ohjataan vain terminaaliin, jossa purku onnistuu. Puuttuva tieto ei ole OK: puuttuva sivuovitieto tulkitaan perästä purettavaksi.
+- **Yhdistelmät (D61):** `validate_combination_structure` päättelee rakenteen kytkentävarusteista, ei autotyypistä: puoliperävaunu suoraan auton perässä vaatii vetopöydän, täys- ja keskiakseliperävaunu sekä dolly vetokoukun. Vaiheeseen 5: lakiluokka (esim. kuorma-auto + puoliperävaunu on rakenteeltaan puoliperävaunuyhdistelmä) luokitellaan kytkentätavan mukaan D90:n rajoja verrattaessa; määritelmä tarkistetaan EUR-Lexistä ennen toteutusta.
 
 ### 2C Kuorma ja keikka · tulossa
 - Kuorma: `orders` (tyypit D54, kuormatyyppi D37, tavaralaji D56, Earliest/Latest ja aikatyyppi noudolle ja toimitukselle D80: `domain/time_types.py` valmis), `order_lines`, `dangerous_goods`, `temperature_requirements`

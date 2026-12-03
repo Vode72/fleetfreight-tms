@@ -681,3 +681,40 @@ def test_downgrade_stops_while_a_dockless_terminal_exists(test_engine: Engine) -
         with test_engine.begin() as conn:
             conn.execute(text("DELETE FROM locations WHERE name = 'Demo Dockless M'"))
         command.upgrade(cfg, "head")
+
+
+def test_downgrade_stops_while_a_special_truck_exists(test_engine: Engine) -> None:
+    from tests.test_fleet_db import _truck
+    from tests.test_registers_db import _carrier
+
+    cfg = _config(test_engine)
+    command.upgrade(cfg, "head")
+    with test_engine.begin() as conn:
+        conn.execute(text("TRUNCATE equipment_qualifications, trucks, carriers CASCADE"))
+    carrier = _carrier(test_engine, "Demo Special Oy")
+    _truck(
+        test_engine,
+        carrier,
+        registration="DEMO-SPECIAL-M1",
+        type="rigid_truck",
+        length_m="9.50",
+        fifth_wheel_from_front_m="7",
+    )
+    try:
+        with pytest.raises(RuntimeError, match="special"):
+            command.downgrade(cfg, "10744b89c6a5")
+    finally:
+        with test_engine.begin() as conn:
+            conn.execute(text("TRUNCATE carriers CASCADE"))
+        command.upgrade(cfg, "head")
+    # After a clean downgrade the old type rules are back.
+    command.downgrade(cfg, "10744b89c6a5")
+    try:
+        carrier = _carrier(test_engine, "Demo Special Oy")
+        with pytest.raises(IntegrityError):
+            # A tractor with a hitch.
+            _truck(test_engine, carrier, registration="DEMO-SPECIAL-M2", drawbar_hitch=True)
+    finally:
+        with test_engine.begin() as conn:
+            conn.execute(text("TRUNCATE carriers CASCADE"))
+        command.upgrade(cfg, "head")
