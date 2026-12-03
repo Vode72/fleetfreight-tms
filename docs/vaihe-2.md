@@ -1,6 +1,6 @@
 # Vaihe 2: tietomalli
 
-Tila: **käynnissä** (2A, tietomalli v1, 2B-1, 2B-2 ja 2B-3a valmiit; 2B-3b ja 2B-3e valmiit; 2B-3c osat 1 ja 2 tehty, seuraavaksi osa 3; kuljetusliikkeen merkki ja kotimaan hinnasto D98 tehty, D97–D100 Ehdotus; rekisterinäkymien lukuosa yhdistetty (PR #46), muokkauksen osa 1 tehty, odottaa katselmointia; A2 → D102 Ehdotus) · Päivitetty 2.12.2026
+Tila: **käynnissä** (2A, tietomalli v1, 2B-1, 2B-2, 2B-3a, 2B-3b ja 2B-3e valmiit; 2B-3c osat 1 ja 2 tehty, osa 3 kun 2C tarvitsee; D98 tehty, D97–D100 Ehdotus; rekisterinäkymät ja muokkaus (osat 1 ja 2a) yhdistetty, PR #46 ja #49–#54; turvaparkkien karttahaku (D114 osa 1) työn alla; D102, D112 ja D114 Ehdotus) · Päivitetty 3.12.2026
 
 Tavoite: koko tietomalli v1 (`suunnitelma.md` luku 3) Alembic-revisioina, tilakoneet testeineen ja
 yhdistetty demodata, jonka päälle vaiheen 4 läpimenevä polku rakennetaan. Taulut luodaan luvun 3
@@ -102,7 +102,7 @@ Tonin hyväksymä rajaus 1.12.2026: ensin pelkkä lukeminen, muokkaus omana PR:n
 - **Ei tässä:** lisäys- ja muokkauslomakkeet, yksityiskohtanäkymät, kartta (D101, 2C:n jälkeen).
 - **Valmis kun:** listat toimivat kaikilla rooleilla työpöydällä ja puhelimella, testit menevät läpi ✓ (yhdistetty 1.12.2026, PR #46)
 
-### Rekisterien muokkaus, osa 1 (D72, D81) · haara `feat/register-editing`
+### Rekisterien muokkaus, osa 1 (D72, D81) · yhdistetty, PR #49
 Tonin hyväksymä rajaus 2.12.2026: vetoautot ja terminaalit lisätään ja muokataan lomakkeella, ja kaikki kolme rekisteriä voi arkistoida ja palauttaa. Kuormatilan lomake on oma PR:nsä (osa 2), koska rivillä on paljon sääntöjä (D39, D75, D76).
 - **Oikeudet:** admin ja planner kirjoittavat, viewer lukee. Planner saa arkistoida kalustoa, koska kaluston poistuminen käytöstä on liikenteenohjauksen arkea (Toni 2.12.2026). Terminaalin arkistoi ja palauttaa vain admin, koska terminaalin sulkeminen muuttaa verkkoa (Toni 3.12.2026). Fyysistä poistoa ei tarjota (D72: vain admin ja vain viittaamaton rivi, myöhemmin).
 - **API:** `GET /register-options` (aktiiviset kuljetusliikkeet ja kotipaikat; auton kotipaikka on aina oma terminaali, Toni 3.12.2026), `GET`/`POST`/`PATCH` `/trucks` ja `/terminals`, `POST .../archive` ja `.../unarchive` vetoautoille, kuormatiloille ja terminaaleille. PATCH yhdistää tallennetun rivin ja muutoksen ja tarkistaa kokonaisuuden samoilla domain-säännöillä kuin kanta (`validate_vehicle`, `validate_truck`, `validate_terminal_fields`, postinumero, aikavyöhyke). Rekisterinumero tallennetaan isoilla kirjaimilla. Sama rekisterinumero tai paikan nimi → 409 (`registration_taken`, `name_taken`).
