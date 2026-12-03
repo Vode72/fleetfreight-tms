@@ -154,6 +154,7 @@ Revisio `cd1e85922756`.
 - Sähkökytkettävyyden oletus: sähkö- ja hybridikoneet ovat kytkettäviä (hybridi = dieselkone sähköisellä varakäytöllä), dieselkoneiden tieto puuttuu kunnes kirjataan.
 - Downgrade pysähtyy, jos puoliperävaunulla on perälauta.
 - **Katselmointikorjaukset:** uuden kylmärakenteen vyöhykkeet seuraavat mallia (koodittomalla yksi, 422); sähkökonetta ei voi merkitä kytkemättömäksi; perälaudan poisto tyhjentää nostokyvyn; vanha lämpökori ilman konetta saa lomakkeella tyhjät vyöhykkeet täytettäviksi; ulkopituuden vihje: täys- ja keskiakseliperävaunulla vetoaisa mukaan.
+- **Revisio `a8a8f66f0125`:** liinan esikiristysvoima STF (`lashing_strap_stf_dan`, valinnainen, > 0); yläraja 10 000 daN on vain API-validointia.
 - **Tonin vastaukset 3.12.2026 (ennen Plan Checkiä):** D110 tarkennettu (7.5.4-luokat ilman varotoimea BLOCKED, luokkaa 1 ei kuljeteta); vetokoukun sijaintia ei kirjata, lautalla kokonainen yksikkö 17 m (D61); liinan STF kirjataan (D108, revisio `a8a8f66f0125`); laivalla aina sähkökytkentä (D76); perälaudat pystyyn nousevia (D111); enintään 2 lämpövyöhykettä (D76).
 - **Myöhemmäksi (ff-backend):** perälaudan tarkastusjaksot, kun perälauta poistetaan (osa 2b).
 
