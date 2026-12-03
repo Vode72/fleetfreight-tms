@@ -980,6 +980,7 @@ def test_straps_tail_lift_and_semi_trailer_tail_lift(
     for bad in (
         {"lashing_strap_count": -1},
         {"lashing_strap_capacity_dan": 0},
+        {"lashing_strap_stf_dan": 0},
         {"tail_lift": True, "tail_lift_capacity_kg": 0},
     ):
         _rejected(_trailer, test_engine, carrier, **bad)

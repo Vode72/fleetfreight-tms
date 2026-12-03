@@ -140,6 +140,7 @@ def test_securing_is_optional(
     [
         {"tail_lift_capacity_kg": 1000},  # D111: needs a tail lift
         {"lashing_strap_capacity_dan": 0},
+        {"lashing_strap_stf_dan": 0},
         {"coupling_type": None},
         {"kingpin_from_front_m": "14.00"},  # beyond the outer length
         {"model_code": "MEGA"},  # needs a mega body
@@ -488,3 +489,17 @@ def test_removing_the_tail_lift_clears_its_capacity(
     _sign_in(client, add_user)
     response = client.patch(f"/load-units/{unit}", json={"tail_lift": False})
     assert response.status_code == 200 and response.json()["tail_lift_capacity_kg"] is None
+
+
+def test_strap_stf_is_recorded(
+    client: TestClient, add_user: Callable[..., User], test_engine: Engine
+) -> None:
+    """D108: STF sizes top-over lashing, LC direct lashing; both optional."""
+    _sign_in(client, add_user)
+    straps = {
+        "lashing_strap_count": 20,
+        "lashing_strap_capacity_dan": 2500,
+        "lashing_strap_stf_dan": 400,
+    }
+    body = client.post("/load-units", json=_trailer_body(_carrier(test_engine), **straps)).json()
+    assert {k: body[k] for k in straps} == straps

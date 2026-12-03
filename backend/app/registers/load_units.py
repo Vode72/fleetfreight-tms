@@ -166,6 +166,7 @@ class LoadUnitData(BaseModel):
     anti_slip_mats: bool | None = None
     lashing_strap_count: Count | None = None
     lashing_strap_capacity_dan: Annotated[int, Field(gt=0, le=100_000)] | None = None
+    lashing_strap_stf_dan: Annotated[int, Field(gt=0, le=10_000)] | None = None
     # D111: tail lift lifting capacity (with a tail lift only) and a pallet jack carried.
     tail_lift_capacity_kg: Annotated[int, Field(gt=0, le=10_000)] | None = None
     pallet_jack: bool | None = None
@@ -219,6 +220,7 @@ class LoadUnitFields(LoadUnitData):
             self.load_lock_bars,
             self.lashing_strap_count,
             self.lashing_strap_capacity_dan,
+            self.lashing_strap_stf_dan,
         )
         validate_tail_lift_capacity(self.tail_lift, self.tail_lift_capacity_kg)
         # D76 (3.12.2026): every reefer body has its reefer unit; insulated bodies without one
@@ -288,6 +290,7 @@ class LoadUnitPatch(BaseModel):
     anti_slip_mats: bool | None = None
     lashing_strap_count: Count | None = None
     lashing_strap_capacity_dan: Annotated[int, Field(gt=0, le=100_000)] | None = None
+    lashing_strap_stf_dan: Annotated[int, Field(gt=0, le=10_000)] | None = None
     tail_lift_capacity_kg: Annotated[int, Field(gt=0, le=10_000)] | None = None
     pallet_jack: bool | None = None
     ownership: Ownership | None = None

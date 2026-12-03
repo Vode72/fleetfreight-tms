@@ -494,6 +494,7 @@ describe("load unit form", () => {
     await fill(en.registers.columns.axles, "3");
     await fill(en.registers.form.eurPalletPlaces, "32");
     await fill(en.registers.form.lashingCapacity, "2000");
+    await fill(en.registers.form.lashingStrapStf, "400");
     await fill(en.registers.form.reeferName, "Demo Chill Duo 300");
     const zone1 = within(dialog).getByRole("group", { name: "Zone 1 (front evaporator unit)" });
     const zone2 = within(dialog).getByRole("group", { name: "Zone 2 (rear evaporator unit)" });
@@ -512,6 +513,7 @@ describe("load unit form", () => {
       model_code: "FD",
       internal_length_m: "13.30",
       lashing_point_capacity_dan: 2000,
+      lashing_strap_stf_dan: 400,
       lashing_point_count: null, // D108: unknown stays null
       anti_slip_mats: null,
       reefer: {
@@ -590,6 +592,7 @@ describe("old reefer body without its machine", () => {
         anti_slip_mats: null,
         lashing_strap_count: null,
         lashing_strap_capacity_dan: null,
+        lashing_strap_stf_dan: null,
         tail_lift_capacity_kg: null,
         pallet_jack: null,
         lease_valid_from: null,

@@ -93,6 +93,7 @@ interface Values {
   anti_slip_mats: TriState;
   lashing_strap_count: string;
   lashing_strap_capacity_dan: string;
+  lashing_strap_stf_dan: string;
   tail_lift_capacity_kg: string;
   pallet_jack: TriState;
   ownership: Ownership;
@@ -149,6 +150,7 @@ export const EMPTY_LOAD_UNIT: Values = {
   anti_slip_mats: "",
   lashing_strap_count: "",
   lashing_strap_capacity_dan: "",
+  lashing_strap_stf_dan: "",
   tail_lift_capacity_kg: "",
   pallet_jack: "",
   ownership: "own",
@@ -210,6 +212,7 @@ function fromDetail(unit: LoadUnitDetail): Values {
     anti_slip_mats: triState(unit.anti_slip_mats),
     lashing_strap_count: integerText(unit.lashing_strap_count),
     lashing_strap_capacity_dan: integerText(unit.lashing_strap_capacity_dan),
+    lashing_strap_stf_dan: integerText(unit.lashing_strap_stf_dan),
     tail_lift_capacity_kg: integerText(unit.tail_lift_capacity_kg),
     pallet_jack: triState(unit.pallet_jack),
     ownership: unit.ownership,
@@ -304,6 +307,7 @@ export function validateLoadUnit(values: Values): { errors: FieldErrors; body: L
   const lockBars = integer("load_lock_bars");
   const strapCount = integer("lashing_strap_count");
   const strapCapacity = integer("lashing_strap_capacity_dan", false, 1);
+  const strapStf = integer("lashing_strap_stf_dan", false, 1);
   const liftCapacity = values.tail_lift ? integer("tail_lift_capacity_kg", false, 1) : null;
 
   const leased = values.ownership === "leased" || values.ownership === "rented";
@@ -383,6 +387,7 @@ export function validateLoadUnit(values: Values): { errors: FieldErrors; body: L
       anti_slip_mats: fromTriState(values.anti_slip_mats),
       lashing_strap_count: strapCount,
       lashing_strap_capacity_dan: strapCapacity,
+      lashing_strap_stf_dan: strapStf,
       tail_lift_capacity_kg: liftCapacity,
       pallet_jack: fromTriState(values.pallet_jack),
       ownership: values.ownership,
@@ -699,6 +704,10 @@ export function LoadUnitForm({
               {text("load_lock_bars", t("registers.form.loadLockBars"), { inputMode: "numeric" })}
               {text("lashing_strap_count", t("registers.form.lashingStraps"), { inputMode: "numeric" })}
               {text("lashing_strap_capacity_dan", t("registers.form.lashingStrapCapacity"), { inputMode: "numeric" })}
+              {text("lashing_strap_stf_dan", t("registers.form.lashingStrapStf"), {
+                inputMode: "numeric",
+                hint: t("registers.form.lashingStrapStfHint"),
+              })}
               <SelectField
                 label={t("registers.form.antiSlipMats")}
                 value={values.anti_slip_mats}

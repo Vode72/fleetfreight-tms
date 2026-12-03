@@ -332,7 +332,9 @@
       "plugInCapable": "Can be plugged in",
       "plugInHint": "Shore power at the quay, on board and at terminals.",
       "fdZonesHint": "Each zone has its own evaporator unit and is set separately, e.g. front −20 °C and rear +5 °C. The set points belong to the load.",
-      "externalLengthHint": "For a full or centre-axle trailer, including the drawbar."
+      "externalLengthHint": "For a full or centre-axle trailer, including the drawbar.",
+      "lashingStrapStf": "Strap tension force STF (daN)",
+      "lashingStrapStfHint": "Top-over lashing is sized by STF, direct lashing by LC."
     },
     "archive": {
       "archive": "Archive",
