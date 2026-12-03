@@ -654,7 +654,12 @@ export function LoadUnitForm({
               {text("door_height_m", t("registers.form.doorHeight"), { inputMode: "decimal" })}
               {text("ldm", t("registers.columns.ldm"), { inputMode: "decimal" })}
               {text("pallet_places", t("registers.form.eurPalletPlaces"), { inputMode: "numeric", required: fd })}
-              {trailer && text("external_length_m", t("registers.form.externalLength"), { required: true, inputMode: "decimal" })}
+              {trailer &&
+                text("external_length_m", t("registers.form.externalLength"), {
+                  required: true,
+                  inputMode: "decimal",
+                  hint: values.coupling_type === "semi_trailer" ? undefined : t("registers.form.externalLengthHint"),
+                })}
               {semi && text("kingpin_from_front_m", t("registers.form.kingpin"), { inputMode: "decimal" })}
               {text("external_height_m", t("registers.form.externalHeight"), { inputMode: "decimal" })}
               {text("external_width_m", t("registers.form.externalWidth"), { inputMode: "decimal" })}

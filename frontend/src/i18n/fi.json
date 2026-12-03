@@ -331,7 +331,8 @@
       "lashingStrapCapacity": "Liinan sidontakyky LC (daN)",
       "plugInCapable": "Kytkettävissä sähköön",
       "plugInHint": "Sähkö rannassa, laivassa ja terminaaleissa.",
-      "fdZonesHint": "Kummallakin lohkolla on oma sisäyksikkö ja oma lämpötila, esim. keula −20 °C ja perä +5 °C. Asetuslämpötilat kuuluvat kuormalle."
+      "fdZonesHint": "Kummallakin lohkolla on oma sisäyksikkö ja oma lämpötila, esim. keula −20 °C ja perä +5 °C. Asetuslämpötilat kuuluvat kuormalle.",
+      "externalLengthHint": "Täys- ja keskiakseliperävaunulla vetoaisa mukaan."
     },
     "archive": {
       "archive": "Arkistoi",

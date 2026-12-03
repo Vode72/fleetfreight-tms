@@ -113,6 +113,12 @@ class ReeferFields(BaseModel):
             raise ValueError("unit_name must not be empty")
         return stripped
 
+    @model_validator(mode="after")
+    def _electric_plugs_in(self) -> Self:
+        if self.power_source is PowerSource.ELECTRIC and self.plug_in_capable is False:
+            raise ValueError("an electric reefer unit is plugged in to run")
+        return self
+
 
 class LoadUnitData(BaseModel):
     """The stored fields of a load unit (shared by the request and the response)."""
@@ -482,6 +488,11 @@ def get_load_unit(unit_id: UUID, _: ReaderDep, session: SessionDep) -> LoadUnitD
 @router.post("/load-units", response_model=LoadUnitDetail, status_code=status.HTTP_201_CREATED)
 def create_load_unit(body: LoadUnitFields, ctx: EditorDep, session: SessionDep) -> LoadUnitDetail:
     _check_links(session, None, body)
+    if body.reefer is not None and len(body.reefer.compartments) != len(zones_of(body.model_code)):
+        # A new structure follows the model (D76): FD two zones, others one.
+        raise HTTPException(
+            status.HTTP_422_UNPROCESSABLE_CONTENT, "compartments must match the model"
+        )
     unit = LoadUnit(**_row_values(body))
     session.add(unit)
     _commit(session, flush_only=True)
@@ -501,6 +512,10 @@ def update_load_unit(
     current = _current(session, unit)
     merged = _merge(current, body, _REQUIRED)
     merged["type"] = unit.type
+    # Removing the tail lift removes its capacity too, unless the request sets one (D111).
+    changes = body.model_dump(exclude_unset=True)
+    if changes.get("tail_lift") is False and "tail_lift_capacity_kg" not in changes:
+        merged["tail_lift_capacity_kg"] = None
     row = _validated(LoadUnitFields, merged)
     try:
         validate_thermo_structure_kept(

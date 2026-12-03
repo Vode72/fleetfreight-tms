@@ -460,3 +460,31 @@ def test_invisible_and_bidi_characters_are_refused(
     _sign_in(client, add_user)
     body = _trailer_body(_carrier(test_engine), registration=f"DEMO{char}1")
     assert client.post("/load-units", json=body).status_code == 422
+
+
+def test_new_reefer_structure_follows_the_model(
+    client: TestClient, add_user: Callable[..., User], test_engine: Engine
+) -> None:
+    """A reefer body without a code gets one zone; two are refused with 422, not a crash."""
+    _sign_in(client, add_user)
+    fd = _fd_body(_carrier(test_engine))
+    body = {**fd, "model_code": None, "partition_max_rear_share": None}
+    assert client.post("/load-units", json=body).status_code == 422
+
+
+def test_electric_unit_cannot_be_unpluggable(
+    client: TestClient, add_user: Callable[..., User], test_engine: Engine
+) -> None:
+    _sign_in(client, add_user)
+    fd = _fd_body(_carrier(test_engine))
+    fd["reefer"] = {**fd["reefer"], "power_source": "electric", "plug_in_capable": False}
+    assert client.post("/load-units", json=fd).status_code == 422
+
+
+def test_removing_the_tail_lift_clears_its_capacity(
+    client: TestClient, add_user: Callable[..., User], test_engine: Engine
+) -> None:
+    unit = _trailer(test_engine, _carrier(test_engine), tail_lift=True, tail_lift_capacity_kg=1500)
+    _sign_in(client, add_user)
+    response = client.patch(f"/load-units/{unit}", json={"tail_lift": False})
+    assert response.status_code == 200 and response.json()["tail_lift_capacity_kg"] is None

@@ -331,7 +331,8 @@
       "lashingStrapCapacity": "Strap lashing capacity LC (daN)",
       "plugInCapable": "Can be plugged in",
       "plugInHint": "Shore power at the quay, on board and at terminals.",
-      "fdZonesHint": "Each zone has its own evaporator unit and is set separately, e.g. front −20 °C and rear +5 °C. The set points belong to the load."
+      "fdZonesHint": "Each zone has its own evaporator unit and is set separately, e.g. front −20 °C and rear +5 °C. The set points belong to the load.",
+      "externalLengthHint": "For a full or centre-axle trailer, including the drawbar."
     },
     "archive": {
       "archive": "Archive",
