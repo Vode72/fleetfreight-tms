@@ -158,8 +158,7 @@ def test_create_truck(
 @pytest.mark.parametrize(
     "change",
     [
-        {"drawbar_hitch": True},  # tractor
-        {"type": "rigid_truck", "low_fifth_wheel": True},
+        {"fifth_wheel_from_front_m": "6.30"},  # beyond the length
         {"max_combination_weight_kg": 20000},  # below gross weight
         {"max_gross_weight_kg": 5000},  # below kerb weight
         {"length_m": "6.205"},  # precision
@@ -218,10 +217,15 @@ def test_patch_truck_merges_and_validates_the_whole_row(
     assert ok.status_code == 200
     assert ok.json()["axles"] == 2 and ok.json()["low_fifth_wheel"] is True
 
-    # Turning the tractor into a rigid truck while it keeps a low fifth wheel is refused.
-    assert client.patch(f"/trucks/{truck}", json={"type": "rigid_truck"}).status_code == 422
-    both = {"type": "rigid_truck", "low_fifth_wheel": False}
-    assert client.patch(f"/trucks/{truck}", json=both).status_code == 200
+    # A shorter truck cannot keep a fifth wheel beyond its length (the merged row is checked).
+    assert (
+        client.patch(f"/trucks/{truck}", json={"fifth_wheel_from_front_m": "3.70"}).status_code
+        == 200
+    )
+    assert client.patch(f"/trucks/{truck}", json={"length_m": "3.50"}).status_code == 422
+    # D104: special trucks, e.g. a rigid truck that keeps its low fifth wheel and gets a hitch.
+    special = {"type": "rigid_truck", "drawbar_hitch": True}
+    assert client.patch(f"/trucks/{truck}", json=special).status_code == 200
     # Required fields cannot be cleared; optional ones can.
     assert client.patch(f"/trucks/{truck}", json={"axles": None}).status_code == 422
     cleared = client.patch(f"/trucks/{truck}", json={"max_combination_weight_kg": None})
@@ -343,7 +347,7 @@ def test_create_and_edit_terminal(
 @pytest.mark.parametrize(
     "change",
     [
-        {"loading_docks": 0},
+        {"loading_docks": -1},
         {"postal_code": "7010"},  # Finnish codes are five digits
         {"timezone": "Europe/Nowhere"},
         {"latitude": "62.89"},  # without longitude

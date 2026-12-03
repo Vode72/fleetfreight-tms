@@ -256,9 +256,10 @@ class Location(Base):
             "opening_hours IS NULL OR jsonb_typeof(opening_hours) = 'object'",
             name="ck_locations_opening_hours_object",
         ),
-        # Terminal fields: required for terminals (D32, D33), forbidden for every other type.
+        # Terminal fields: required for terminals (D33, D103: zero docks allowed), forbidden for
+        # every other type.
         CheckConstraint(
-            "(type = 'terminal' AND loading_docks IS NOT NULL AND loading_docks >= 1"
+            "(type = 'terminal' AND loading_docks IS NOT NULL AND loading_docks >= 0"
             " AND cold_storage IS NOT NULL"
             " AND (reefer_plug_count IS NULL OR reefer_plug_count >= 0)"
             " AND (cold_storage OR (temperature_min IS NULL AND temperature_max IS NULL))"
@@ -838,17 +839,12 @@ class Truck(Base):
         CheckConstraint(in_list("type", TruckType), name="ck_trucks_type"),
         CheckConstraint("btrim(registration) <> ''", name="ck_trucks_registration_not_blank"),
         CheckConstraint(_VEHICLE_CHECKS, name="ck_trucks_dimensions"),
-        # The fifth wheel (and a low one) belong to tractors, the drawbar hitch to rigid trucks.
+        # Fifth wheel and drawbar hitch are allowed on both types (D104: special trucks); the
+        # fifth wheel sits within the truck's length.
         CheckConstraint(
-            "fifth_wheel_from_front_m IS NULL OR (type = 'tractor' AND fifth_wheel_from_front_m > 0"
-            " AND fifth_wheel_from_front_m <= length_m)",
+            "fifth_wheel_from_front_m IS NULL"
+            " OR (fifth_wheel_from_front_m > 0 AND fifth_wheel_from_front_m <= length_m)",
             name="ck_trucks_fifth_wheel",
-        ),
-        CheckConstraint(
-            "NOT low_fifth_wheel OR type = 'tractor'", name="ck_trucks_low_fifth_wheel_tractor"
-        ),
-        CheckConstraint(
-            "NOT drawbar_hitch OR type = 'rigid_truck'", name="ck_trucks_drawbar_hitch_rigid"
         ),
         CheckConstraint(
             "max_combination_weight_kg IS NULL OR max_combination_weight_kg >= max_gross_weight_kg",

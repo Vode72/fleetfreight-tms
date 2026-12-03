@@ -218,8 +218,8 @@ describe("register editing", () => {
     await userEvent.click(screen.getByRole("button", { name: "Edit DEMO-001" }));
     const dialog = await screen.findByRole("dialog", { name: en.registers.form.editTruck });
     expect(await within(dialog).findByLabelText(/^Registration/)).toHaveValue("DEMO-001");
-    // A tractor has no drawbar hitch option.
-    expect(within(dialog).queryByLabelText(en.registers.features.drawbarHitch)).not.toBeInTheDocument();
+    // D104: both coupling options are offered for either type.
+    expect(within(dialog).getByLabelText(en.registers.features.drawbarHitch)).toBeInTheDocument();
 
     await fill(en.registers.columns.registration, "DEMO-002");
     await userEvent.click(within(dialog).getByRole("button", { name: en.registers.form.save }));
@@ -375,9 +375,9 @@ describe("register form rules", () => {
     home_location_id: "",
   };
 
-  it("clears tractor features from a rigid truck", () => {
+  it("keeps special coupling features on either type (D104)", () => {
     const { body } = validateTruck(truck);
-    expect(body).toMatchObject({ fifth_wheel_from_front_m: null, low_fifth_wheel: false, drawbar_hitch: true });
+    expect(body).toMatchObject({ fifth_wheel_from_front_m: "3.5", low_fifth_wheel: true, drawbar_hitch: true });
   });
 
   it("checks weights and decimals", () => {
@@ -399,7 +399,7 @@ describe("register form rules", () => {
     timezone: "Europe/Helsinki",
     latitude: "62.9",
     longitude: "",
-    loading_docks: "0",
+    loading_docks: "x",
     cold_storage: false,
     temperature_min: "5",
     temperature_max: "",
@@ -415,8 +415,14 @@ describe("register form rules", () => {
     expect(errors).toEqual({
       postal_code: "registers.errors.postalCodeFi",
       longitude: "registers.errors.coordinatesPair",
-      loading_docks: "registers.errors.atLeastOneDock",
+      loading_docks: "registers.errors.wholeNumber",
     });
+  });
+
+  it("accepts a dockless terminal (D103)", () => {
+    const { errors, body } = validateTerminal({ ...terminal, postal_code: "70100", longitude: "27.7", loading_docks: "0" });
+    expect(errors).toEqual({});
+    expect(body?.loading_docks).toBe(0);
   });
 
   it("drops temperatures without cold storage", () => {

@@ -99,8 +99,8 @@ export function validateTruck(values: Values): { errors: FieldErrors; body: Truc
     errors.max_combination_weight_kg = "registers.errors.combinationBelowGross";
   }
 
-  const tractor = values.type === "tractor";
-  const fifthWheel = tractor ? normalizeDecimal(values.fifth_wheel_from_front_m) : null;
+  // D104: fifth wheel and drawbar hitch are allowed on both types (special trucks).
+  const fifthWheel = normalizeDecimal(values.fifth_wheel_from_front_m);
   if (fifthWheel !== null) {
     if (!isDecimal(fifthWheel, 2) || Number(fifthWheel) <= 0) {
       errors.fifth_wheel_from_front_m = "registers.errors.positiveDecimal";
@@ -122,10 +122,9 @@ export function validateTruck(values: Values): { errors: FieldErrors; body: Truc
       kerb_weight_kg: kerb,
       max_gross_weight_kg: gross,
       axles,
-      // Features that do not belong to the chosen type are cleared (the API refuses them).
       fifth_wheel_from_front_m: fifthWheel,
-      low_fifth_wheel: tractor && values.low_fifth_wheel,
-      drawbar_hitch: !tractor && values.drawbar_hitch,
+      low_fifth_wheel: values.low_fifth_wheel,
+      drawbar_hitch: values.drawbar_hitch,
       max_combination_weight_kg: combination,
       home_location_id: values.home_location_id || null,
     },
@@ -324,34 +323,29 @@ export function TruckForm({
                 set("axles", v);
               }}
             />
-            {tractor && (
-              <TextField
-                label={t("registers.form.fifthWheelFromFront")}
-                inputMode="decimal"
-                value={values.fifth_wheel_from_front_m}
-                error={errors.fifth_wheel_from_front_m}
-                onChange={(v) => {
-                  set("fifth_wheel_from_front_m", v);
-                }}
-              />
-            )}
-            {tractor ? (
+            {/* D104: both types may carry either coupling; the usual one is listed first. */}
+            <TextField
+              label={t("registers.form.fifthWheelFromFront")}
+              inputMode="decimal"
+              value={values.fifth_wheel_from_front_m}
+              error={errors.fifth_wheel_from_front_m}
+              onChange={(v) => {
+                set("fifth_wheel_from_front_m", v);
+              }}
+            />
+            {(tractor
+              ? (["low_fifth_wheel", "drawbar_hitch"] as const)
+              : (["drawbar_hitch", "low_fifth_wheel"] as const)
+            ).map((feature) => (
               <CheckField
-                label={t("registers.features.lowFifthWheel")}
-                checked={values.low_fifth_wheel}
+                key={feature}
+                label={t(feature === "low_fifth_wheel" ? "registers.features.lowFifthWheel" : "registers.features.drawbarHitch")}
+                checked={values[feature]}
                 onChange={(v) => {
-                  set("low_fifth_wheel", v);
+                  set(feature, v);
                 }}
               />
-            ) : (
-              <CheckField
-                label={t("registers.features.drawbarHitch")}
-                checked={values.drawbar_hitch}
-                onChange={(v) => {
-                  set("drawbar_hitch", v);
-                }}
-              />
-            )}
+            ))}
           </div>
           <FormFooter error={formError} busy={busy} onCancel={onClose} />
         </form>

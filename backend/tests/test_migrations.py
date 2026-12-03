@@ -643,3 +643,41 @@ def test_routing_migration_creates_and_removes_tables(test_engine: Engine) -> No
     command.downgrade(cfg, "7767d6908268")
     assert not tables & set(inspect(test_engine).get_table_names())
     command.upgrade(cfg, "head")
+
+
+# --- 8f9e8e4c5ed4: dockless terminals (D103) and special trucks (D104)
+
+
+def test_dockless_and_special_truck_migration_round_trip(test_engine: Engine) -> None:
+    cfg = _config(test_engine)
+    command.upgrade(cfg, "head")
+    command.downgrade(cfg, "10744b89c6a5")
+    with test_engine.begin() as conn, pytest.raises(IntegrityError):
+        conn.execute(
+            text(
+                "INSERT INTO locations (type, name, country, timezone, loading_docks,"
+                " cold_storage) VALUES ('terminal', 'Demo Dockless M', 'FI', 'Europe/Helsinki',"
+                " 0, false)"
+            )
+        )
+    command.upgrade(cfg, "head")
+
+
+def test_downgrade_stops_while_a_dockless_terminal_exists(test_engine: Engine) -> None:
+    cfg = _config(test_engine)
+    command.upgrade(cfg, "head")
+    with test_engine.begin() as conn:
+        conn.execute(
+            text(
+                "INSERT INTO locations (type, name, country, timezone, loading_docks,"
+                " cold_storage) VALUES ('terminal', 'Demo Dockless M', 'FI', 'Europe/Helsinki',"
+                " 0, false)"
+            )
+        )
+    try:
+        with pytest.raises(RuntimeError, match="dockless"):
+            command.downgrade(cfg, "10744b89c6a5")
+    finally:
+        with test_engine.begin() as conn:
+            conn.execute(text("DELETE FROM locations WHERE name = 'Demo Dockless M'"))
+        command.upgrade(cfg, "head")

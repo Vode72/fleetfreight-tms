@@ -272,7 +272,7 @@ def list_terminals(
     rows = session.scalars(query.order_by(Location.name, Location.id).limit(limit).offset(offset))
     items = []
     for place in rows:
-        # The terminal CHECK (D32, D33) guarantees these two for type = 'terminal'.
+        # The terminal CHECK (D33, D103) guarantees these two for type = 'terminal'.
         # Explicit check instead of assert, which `python -O` would remove.
         if place.loading_docks is None or place.cold_storage is None:
             raise RuntimeError(f"terminal {place.id} violates the terminal CHECK")

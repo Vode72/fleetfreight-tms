@@ -268,7 +268,8 @@
       "temperatureMax": "Highest temperature (°C)",
       "maxVehicleLength": "Max vehicle length (m)",
       "bookingRequired": "Booking required",
-      "sideLoading": "Side loading possible"
+      "sideLoading": "Side loading possible",
+      "docksHint": "0 if the terminal has no dock: no closed box trailers are sent there, side unloading only."
     },
     "archive": {
       "archive": "Archive",
@@ -293,7 +294,6 @@
       "decimalRange": "Check the number and its range",
       "coordinatesPair": "Give both latitude and longitude, or neither",
       "temperatureOrder": "Must not be below the lowest temperature",
-      "atLeastOneDock": "At least one loading dock",
       "checkFields": "Check the marked fields.",
       "rejected": "The server did not accept the values. Check the fields.",
       "registrationTaken": "This registration is already in the register.",

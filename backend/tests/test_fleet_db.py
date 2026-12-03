@@ -383,10 +383,18 @@ def test_tractor_features(test_engine: Engine, carrier: uuid.UUID) -> None:
     _truck(test_engine, carrier)  # all optional
     _rejected(_truck, test_engine, carrier, fifth_wheel_from_front_m="0")
     _rejected(_truck, test_engine, carrier, fifth_wheel_from_front_m="6.30")  # beyond the length
-    _rejected(_truck, test_engine, carrier, type="rigid_truck", fifth_wheel_from_front_m="3.7")
-    _rejected(_truck, test_engine, carrier, type="rigid_truck", low_fifth_wheel=True)
-    _rejected(_truck, test_engine, carrier, drawbar_hitch=True)  # a tractor has no drawbar hitch
     _truck(test_engine, carrier, type="rigid_truck", drawbar_hitch=True)
+    # D104: special trucks, a rigid truck with a (low) fifth wheel and a tractor with a hitch.
+    _truck(
+        test_engine,
+        carrier,
+        registration="DEMO-SPECIAL-1",
+        type="rigid_truck",
+        length_m="9.50",
+        fifth_wheel_from_front_m="7.20",
+        low_fifth_wheel=True,
+    )
+    _truck(test_engine, carrier, registration="DEMO-SPECIAL-2", drawbar_hitch=True)
 
 
 def test_truck_defaults_for_the_new_flags(test_engine: Engine, carrier: uuid.UUID) -> None:
@@ -932,7 +940,6 @@ def test_each_rule_is_enforced_by_the_intended_constraint(
         "ck_load_units_fixed_body_no_rail": lambda: _body(
             e, carrier, _truck(e, carrier, type="rigid_truck"), rail_craneable=True
         ),
-        "ck_trucks_drawbar_hitch_rigid": lambda: _truck(e, carrier, drawbar_hitch=True),
         "ck_trucks_fifth_wheel": lambda: _truck(e, carrier, fifth_wheel_from_front_m="9"),
     }
     for expected, insert in cases.items():
