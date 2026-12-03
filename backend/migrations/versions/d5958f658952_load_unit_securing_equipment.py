@@ -5,6 +5,8 @@ points, their rated capacity (daN), the number of load lock bars carried and whe
 mats are carried. All are optional; NULL = not known (Plan Check: OPEN). The EN 12642 XL body
 (`xl_certified`) already exists.
 
+The downgrade drops the four columns and with them any recorded securing equipment.
+
 Revision ID: d5958f658952
 Revises: 1812f9ba9c10
 Create Date: 2026-12-03 10:54:31.998251

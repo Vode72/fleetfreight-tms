@@ -142,7 +142,17 @@ Tonin hyväksymä 3.12.2026, revisio `d5958f658952` (sidontavarusteet).
 - **Kylmärakenne (D76):** uusi lämpömalli (FB, FD, FS) luodaan koneen, sisäyksiköiden ja vyöhykkeiden kanssa (FB, FS: yksi keulassa; FD: keula ja perä). Muokkaus voi muuttaa koneen nimen, voimanlähteen ja vyöhykkeiden lämpötila-alueet, mutta ei rakennetta: lämpömallin tai lämpökorin vaihto antaa 409 `thermo_structure` (arkistoi ja lisää uudelleen).
 - **Sidonta (D108):** sidontapisteet, kestävyys (daN), lastaustuet, kitkamatot; tyhjä = ei tiedossa.
 - **Lomake:** osiot Perustiedot, Mitat ja painot, Varusteet, Kuorman sidonta, Kylmäkone ja vyöhykkeet, Väliseinä (FD), Omistus. Perälauta piilossa puoliperävaunulta (D25).
-- **Osa 2b (myöhemmin):** kelpoisuusjaksot (ATP, katsastus, kylmäkonehuolto; D67, D70), vyöhykkeiden lavapaikat lavatyypeittäin.
+- **Tarkistukset (ff-logistiikka 3.12.2026):** FD:llä EUR-lavapaikat pakolliset ja vähintään yksi väliseinän paikka oltava mahdollinen (`validate_partition_usable`); oven korkeus ≤ sisäkorkeus, ulkomitat ≥ sisämitat (`validate_cargo_space`). Perälauta nollautuu, kun kytkennäksi valitaan puoliperävaunu.
+- **Osa 2b (myöhemmin):** kelpoisuusjaksot (ATP, katsastus, kylmäkonehuolto; D67, D70), vyöhykkeiden lavapaikat lavatyypeittäin, **HCT-yhdistelmän takakytkentä (D61)** puoliperävaunulle, koneen lisäys koodittomalle lämpökorille. Ehdotuksia: oviaukon leveys, kaksikerroslastaus, ripustuskiskot, megan alempi etuosa, kelakourun pituus, ro-ro-merikiinnityspisteet (varmistettava).
+- **Avoimet kysymykset Tonille (ff-logistiikka 3.12.2026):**
+  1. Vaatiiko lämpökori aina kylmäkoneen, vai onko kone ilman koodia valinnainen (isoterminen kori omana korityyppinään)?
+  2. Sisältyykö täys- ja keskiakseliperävaunun vetoaisa ulkopituuteen (D61-pituuslaskenta)?
+  3. Laajennetaanko D108:aa sidontaliinoilla (määrä ja LC daN), jotta D109 voi verrata tarvetta mukana oleviin?
+  4. Perälaudan nostokyky (kg) ja haarukkavaunu (D105)?
+  5. D25: sallitaanko perälaudallinen puoliperävaunu (kaupunkijakelu) samaan tapaan kuin D104?
+  6. Voimanlähde: tarvitaanko suora tieto "kytkettävissä sähköön" satamaa ja lauttaa varten (D27)?
+  7. Itsenäinen säätö: vyöhykekohtainen vai kuormatilakohtainen tieto (D76)?
+  8. D110 vs. D24/D56: D24 sanoo ADR-estosta "ei ohitettavissa". Merkitäänkö D24/D56 tarkennetuksi D110:llä (elintarvike + ADR = RISK, 7.5.2-kiellot = BLOCKED)?
 - **Kirjattu myöhemmäksi:** tilausrivin lastaustiedot 2C:hen (pinottavuus, kuorma päällä, ADR, lämpötila, elintarvike, hajutiedot; D110); D109 ja D110 lastaussuunnittelun MVP:hen ja Plan Checkiin.
 
 ### 2C Kuorma ja keikka · tulossa

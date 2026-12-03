@@ -249,7 +249,11 @@ export function validateLoadUnit(values: Values): { errors: FieldErrors; body: L
   const externalHeight = decimal("external_height_m", 2);
   const externalWidth = decimal("external_width_m", 2);
   const ldm = decimal("ldm", 2);
-  const pallets = integer("pallet_places");
+  const pallets = integer("pallet_places", values.model_code === "FD");
+  const above = (a: string | null, b: string | null) => a !== null && b !== null && Number(a) > Number(b);
+  if (!errors.door_height_m && above(doorHeight, internalHeight)) errors.door_height_m = "registers.errors.doorAboveSpace";
+  if (!errors.external_height_m && above(internalHeight, externalHeight)) errors.external_height_m = "registers.errors.outsideBelowInside";
+  if (!errors.external_width_m && above(internalWidth, externalWidth)) errors.external_width_m = "registers.errors.outsideBelowInside";
   const kerb = trailer ? integer("kerb_weight_kg", true, 1) : null;
   const gross = trailer ? integer("max_gross_weight_kg", true, 1) : null;
   const axles = trailer ? integer("axles", true, 1) : null;
@@ -591,7 +595,13 @@ export function LoadUnitForm({
                   value={values.coupling_type}
                   options={COUPLING_TYPES.map((v) => ({ value: v, label: t(`registers.couplingType.${v}`) }))}
                   onChange={(v) => {
-                    set("coupling_type", COUPLING_TYPES.find((c) => c === v) ?? "semi_trailer");
+                    const coupling = COUPLING_TYPES.find((c) => c === v) ?? "semi_trailer";
+                    // D25: a semi-trailer has no tail lift, so the hidden flag is cleared too.
+                    setValues((old) => ({
+                      ...old,
+                      coupling_type: coupling,
+                      tail_lift: coupling === "semi_trailer" ? false : old.tail_lift,
+                    }));
                   }}
                 />
               )}
@@ -603,7 +613,7 @@ export function LoadUnitForm({
               {text("internal_height_m", t("registers.form.internalHeight"), { required: true, inputMode: "decimal" })}
               {text("door_height_m", t("registers.form.doorHeight"), { inputMode: "decimal" })}
               {text("ldm", t("registers.columns.ldm"), { inputMode: "decimal" })}
-              {text("pallet_places", t("registers.columns.pallets"), { inputMode: "numeric" })}
+              {text("pallet_places", t("registers.form.eurPalletPlaces"), { inputMode: "numeric", required: fd })}
               {trailer && text("external_length_m", t("registers.form.externalLength"), { required: true, inputMode: "decimal" })}
               {semi && text("kingpin_from_front_m", t("registers.form.kingpin"), { inputMode: "decimal" })}
               {text("external_height_m", t("registers.form.externalHeight"), { inputMode: "decimal" })}

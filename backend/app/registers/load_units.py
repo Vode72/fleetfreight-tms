@@ -8,7 +8,9 @@ Thermo models (FB, FD, FS) carry a reefer structure (D76): one machine at the fr
 evaporator unit per compartment (FB, FS: front; FD: front and rear) and one compartment per
 evaporator unit. A new thermo load unit is created with it, and an edit may change the machine's
 name and power source and the compartments' temperature ranges, but not the structure itself
-(`validate_thermo_structure_kept`). The service periods of the machine (ATP, reefer service) are
+(`validate_thermo_structure_kept`). An edit neither adds a machine to a reefer body without one
+nor removes one (`reefer: null` is refused for thermo models and ignored otherwise); that comes
+with part 2b. The service periods of the machine (ATP, reefer service) are
 edited later (part 2b).
 """
 
@@ -55,11 +57,13 @@ from domain.equipment import (
     PowerSource,
     TruckType,
     is_thermo,
+    validate_cargo_space,
     validate_compartment,
     validate_fixed_body_host,
     validate_load_unit,
     validate_model_code,
     validate_partition,
+    validate_partition_usable,
     validate_securing,
     validate_thermo_structure_kept,
     validate_zones,
@@ -186,7 +190,15 @@ class LoadUnitFields(LoadUnitData):
             rail_craneable=self.rail_craneable,
         )
         validate_model_code(self.model_code, self.body_type, self.side_doors)
+        validate_cargo_space(
+            internal_height_m=self.internal_height_m,
+            internal_width_m=self.internal_width_m,
+            door_height_m=self.door_height_m,
+            external_height_m=self.external_height_m,
+            external_width_m=self.external_width_m,
+        )
         validate_partition(self.partition_spec())
+        validate_partition_usable(self.partition_spec(), self.pallet_places)
         if self.partition_max_rear_share is not None and self.model_code is not ModelCode.FD:
             raise ValueError("partition_max_rear_share applies to FD (with a partition) only")
         validate_securing(
@@ -199,7 +211,7 @@ class LoadUnitFields(LoadUnitData):
                 raise ValueError("only a reefer body has a reefer unit")
             flags = [c.independently_controlled for c in self.reefer.compartments]
             validate_zones(len(flags), flags, self.model_code)
-            if len(flags) != len(zones_of(self.model_code)):
+            if self.model_code in THERMO_ZONES and len(flags) != len(zones_of(self.model_code)):
                 raise ValueError("the compartments must match the model's evaporator units")
         return self
 
@@ -330,7 +342,9 @@ def _reefer_of(session: Session, unit: LoadUnit) -> ReeferFields | None:
 def _current(session: Session, unit: LoadUnit) -> dict[str, Any]:
     values: dict[str, Any] = {name: getattr(unit, name) for name in _COLUMNS}
     reefer = _reefer_of(session, unit)
-    values["reefer"] = reefer.model_dump() if reefer is not None else None
+    # A machine without compartments (not created by this API) is left out of the merge, so an
+    # unrelated edit is not refused for it.
+    values["reefer"] = reefer.model_dump() if reefer is not None and reefer.compartments else None
     return values
 
 
@@ -383,8 +397,11 @@ def _check_links(session: Session, unit: LoadUnit | None, row: LoadUnitFields) -
 def _write_reefer(session: Session, unit: LoadUnit, reefer: ReeferFields, *, new: bool) -> None:
     """Create the structure for a new thermo unit, or update names and ranges in place."""
     code = ModelCode(unit.model_code) if unit.model_code else None
-    for number, compartment in enumerate(reefer.compartments, start=1):
-        validate_compartment(number, compartment.temperature_min, compartment.temperature_max)
+    try:
+        for number, compartment in enumerate(reefer.compartments, start=1):
+            validate_compartment(number, compartment.temperature_min, compartment.temperature_max)
+    except ValueError as error:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, str(error)) from error
     if new:
         machine = ReeferUnit(
             load_unit_id=unit.id,
@@ -392,7 +409,7 @@ def _write_reefer(session: Session, unit: LoadUnit, reefer: ReeferFields, *, new
             power_source=reefer.power_source.value,
         )
         session.add(machine)
-        session.flush()
+        _commit(session, flush_only=True)
         for number, (position, compartment) in enumerate(
             zip(zones_of(code), reefer.compartments, strict=True), start=1
         ):
@@ -400,7 +417,7 @@ def _write_reefer(session: Session, unit: LoadUnit, reefer: ReeferFields, *, new
                 reefer_unit_id=machine.id, load_unit_id=unit.id, position=position.value
             )
             session.add(evaporator)
-            session.flush()
+            _commit(session, flush_only=True)
             session.add(
                 Compartment(
                     load_unit_id=unit.id,
@@ -474,6 +491,9 @@ def update_load_unit(
     _check_links(session, unit, row)
     for column, value in _row_values(row).items():
         setattr(unit, column, value)
+    # Flush now, so a duplicate registration or truck is answered 409 before the reefer queries
+    # would autoflush it outside the error handling.
+    _commit(session, flush_only=True)
     if row.reefer is not None:
         _write_reefer(session, unit, row.reefer, new=False)
     _commit(session)

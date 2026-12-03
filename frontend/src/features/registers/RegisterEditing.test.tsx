@@ -492,6 +492,7 @@ describe("load unit form", () => {
     await fill(en.registers.form.kerbWeight, "8800");
     await fill(en.registers.columns.maxGross, "39000");
     await fill(en.registers.columns.axles, "3");
+    await fill(en.registers.form.eurPalletPlaces, "32");
     await fill(en.registers.form.lashingCapacity, "2000");
     await fill(en.registers.form.reeferName, "Demo Chill Duo 300");
     const zone1 = within(dialog).getByRole("group", { name: "Zone 1 (front evaporator unit)" });
@@ -536,12 +537,15 @@ describe("load unit form", () => {
     expect(within(dialog).queryByLabelText(/^External length/)).not.toBeInTheDocument();
   });
 
-  it("hides the tail lift for a semi-trailer (D25)", async () => {
+  it("hides and clears the tail lift for a semi-trailer (D25)", async () => {
     const backend = backendWithRegisters();
     const dialog = await openAdd(backend);
     expect(within(dialog).queryByLabelText(en.registers.features.tailLift)).not.toBeInTheDocument();
     await userEvent.selectOptions(within(dialog).getByLabelText(/^Coupling/), "full_trailer");
-    expect(within(dialog).getByLabelText(en.registers.features.tailLift)).toBeInTheDocument();
+    await userEvent.click(within(dialog).getByLabelText(en.registers.features.tailLift));
+    await userEvent.selectOptions(within(dialog).getByLabelText(/^Coupling/), "semi_trailer");
+    await userEvent.selectOptions(within(dialog).getByLabelText(/^Coupling/), "full_trailer");
+    expect(within(dialog).getByLabelText(en.registers.features.tailLift)).not.toBeChecked();
   });
 });
 
@@ -565,6 +569,7 @@ describe("load unit rules", () => {
       "registers.errors.kingpinBeyondLength",
     );
     expect(validateLoadUnit({ ...base, ownership: "leased" }).errors.lease_valid_from).toBe("registers.errors.required");
+    expect(validateLoadUnit({ ...base, door_height_m: "2.80" }).errors.door_height_m).toBe("registers.errors.doorAboveSpace");
     expect(
       validateLoadUnit({ ...base, body_type: "reefer", model_code: "FS", has_reefer: true, unit_name: "X", zones: [] })
         .errors.side_doors,

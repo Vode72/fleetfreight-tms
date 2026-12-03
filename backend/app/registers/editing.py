@@ -9,7 +9,7 @@ result is validated, so a partial update can never leave a combination the rules
 """
 
 import logging
-import re
+import unicodedata
 from datetime import UTC, datetime
 from decimal import Decimal
 from typing import Annotated, Any, Self
@@ -76,12 +76,12 @@ _DUPLICATES = {
 # linehaul_active, thermo_linehaul_active. Rule refusals that span tables are 422 with a code:
 # carrier_inactive, home_invalid, fixed_body_host.
 
-_CONTROL_CHARS = re.compile(r"[\x00-\x1f\x7f]")
-
 
 def _no_control_chars(value: str) -> str:
-    """Control characters (NUL above all, which PostgreSQL refuses) never reach the database."""
-    if _CONTROL_CHARS.search(value):
+    """Control and format characters never reach the database: NUL (which PostgreSQL refuses),
+    line and paragraph separators, and invisible or bidirectional marks that could make a
+    registration or name look like another one."""
+    if any(unicodedata.category(char) in ("Cc", "Cf", "Zl", "Zp") for char in value):
         raise ValueError("control characters are not allowed")
     return value
 

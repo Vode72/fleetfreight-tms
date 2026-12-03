@@ -744,3 +744,33 @@ def test_securing_and_thermo_structure() -> None:
     ):
         with pytest.raises(ValueError):
             validate_thermo_structure_kept(old, new, old_body, new_body)
+
+
+def test_cargo_space_and_usable_partition() -> None:
+    from domain.equipment import PartitionSpec, validate_cargo_space, validate_partition_usable
+
+    validate_cargo_space(
+        internal_height_m=Decimal("2.60"),
+        internal_width_m=Decimal("2.46"),
+        door_height_m=Decimal("2.50"),
+        external_height_m=Decimal("4.00"),
+        external_width_m=Decimal("2.60"),
+    )
+    with pytest.raises(ValueError, match="door"):
+        validate_cargo_space(
+            internal_height_m=Decimal("2.60"),
+            internal_width_m=Decimal("2.46"),
+            door_height_m=Decimal("2.70"),
+            external_height_m=None,
+            external_width_m=None,
+        )
+    fd = PartitionSpec(internal_length_m=Decimal("13.30"), partition=True)
+    validate_partition_usable(fd, 32)
+    validate_partition_usable(PartitionSpec(internal_length_m=Decimal("13.30")), None)
+    with pytest.raises(ValueError, match="pallet places"):
+        validate_partition_usable(fd, None)
+    with pytest.raises(ValueError, match="no partition position"):
+        validate_partition_usable(
+            PartitionSpec(internal_length_m=Decimal("13.30"), partition=True, min_pallets_rear=30),
+            32,
+        )

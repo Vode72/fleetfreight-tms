@@ -444,6 +444,35 @@ def validate_thermo_structure_kept(
         raise ValueError("the thermo model and the reefer body cannot be changed")
 
 
+def validate_cargo_space(
+    *,
+    internal_height_m: Decimal,
+    internal_width_m: Decimal,
+    door_height_m: Decimal | None,
+    external_height_m: Decimal | None,
+    external_width_m: Decimal | None,
+) -> None:
+    """Plausible inner and outer sizes: the door fits in the space and the outside is at least
+    the inside."""
+    if door_height_m is not None and door_height_m > internal_height_m:
+        raise ValueError("door_height_m must not exceed internal_height_m")
+    if external_height_m is not None and external_height_m < internal_height_m:
+        raise ValueError("external_height_m must not be below internal_height_m")
+    if external_width_m is not None and external_width_m < internal_width_m:
+        raise ValueError("external_width_m must not be below internal_width_m")
+
+
+def validate_partition_usable(spec: PartitionSpec, eur_pallet_places: int | None) -> None:
+    """An FD can be loaded as two zones: its EUR pallet places are known and at least one
+    partition position exists (D76)."""
+    if not spec.partition:
+        return
+    if eur_pallet_places is None:
+        raise ValueError("an FD needs its EUR pallet places to place the partition")
+    if not partition_positions(spec, eur_pallet_places):
+        raise ValueError("no partition position fits the pallet places and the limits")
+
+
 def validate_securing(
     lashing_point_count: int | None,
     lashing_point_capacity_dan: int | None,

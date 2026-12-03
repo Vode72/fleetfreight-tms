@@ -148,6 +148,8 @@ def test_securing_is_optional(
         {"lashing_point_capacity_dan": 0},
         {"load_lock_bars": -1},
         {"partition_max_rear_share": "0.333"},  # FD only
+        {"door_height_m": "2.80"},  # higher than the space
+        {"external_width_m": "2.40"},  # narrower than the inside
         {"truck_id": str(uuid.uuid4())},  # a trailer has no truck
         {"reefer": {"unit_name": "X", "power_source": "diesel", "compartments": []}},
     ],
@@ -207,6 +209,8 @@ def test_create_fd_builds_its_reefer_structure(
         {"reefer": None},  # FD needs its machine
         {"model_code": "FB"},  # FB has one compartment, two given
         {"model_code": "FS"},  # FS needs side doors (and one compartment)
+        {"pallet_places": None},  # FD needs its pallet places for the partition
+        {"pallet_places": 33, "min_pallets_rear": 30},  # no partition position fits
     ],
 )
 def test_create_thermo_rejects_a_wrong_structure(
@@ -360,3 +364,62 @@ def test_archived_load_unit_is_restored_before_editing(
 
     response = client.patch(f"/load-units/{unit}", json={"axles": 2})
     assert response.status_code == 409 and response.json()["detail"] == "row_archived"
+
+
+def test_edit_a_reefer_body_without_code_that_has_a_machine(
+    client: TestClient, add_user: Callable[..., User], test_engine: Engine
+) -> None:
+    """Like the seeded reefer fixed body: no thermo code, one machine and one or two zones."""
+    from tests.test_fleet_db import _compartment, _evaporator, _reefer
+
+    carrier = _carrier(test_engine)
+    unit = _trailer(test_engine, carrier, body_type="reefer", model_code=None)
+    machine = _reefer(test_engine, unit)
+    front = _evaporator(test_engine, machine, unit, "front")
+    rear = _evaporator(test_engine, machine, unit, "rear")
+    _compartment(test_engine, unit, 1, evaporator_id=front)
+    _compartment(test_engine, unit, 2, evaporator_id=rear)
+    _sign_in(client, add_user)
+    path = f"/load-units/{unit}"
+
+    assert len(client.get(path).json()["reefer"]["compartments"]) == 2
+    edited = client.patch(path, json={"lashing_point_count": 18})
+    assert edited.status_code == 200
+    # reefer: null does not remove the machine.
+    assert client.patch(path, json={"reefer": None}).status_code == 200
+    assert _count(test_engine, "reefer_units", str(unit)) == 1
+
+
+def test_moving_a_fixed_body_to_a_truck_with_a_body_is_409(
+    client: TestClient, add_user: Callable[..., User], test_engine: Engine
+) -> None:
+    carrier = _carrier(test_engine)
+    first = _truck(test_engine, carrier, registration="DEMO-R-1", type="rigid_truck")
+    second = _truck(test_engine, carrier, registration="DEMO-R-2", type="rigid_truck")
+    body = _body(test_engine, carrier, first)
+    _body(test_engine, carrier, second)
+    _sign_in(client, add_user)
+
+    response = client.patch(f"/load-units/{body}", json={"truck_id": str(second)})
+    assert response.status_code == 409 and response.json()["detail"] == "truck_has_body"
+
+
+def test_duplicate_registration_on_a_thermo_edit_is_409(
+    client: TestClient, add_user: Callable[..., User], test_engine: Engine
+) -> None:
+    carrier = _carrier(test_engine)
+    _trailer(test_engine, carrier, registration="DEMO-TAKEN")
+    _sign_in(client, add_user)
+    unit = client.post("/load-units", json=_fd_body(carrier)).json()
+
+    response = client.patch(f"/load-units/{unit['id']}", json={"registration": "DEMO-TAKEN"})
+    assert response.status_code == 409 and response.json()["detail"] == "registration_taken"
+
+
+@pytest.mark.parametrize("char", ["\u202e", "\u200b", "\u2028", "\u0085"])
+def test_invisible_and_bidi_characters_are_refused(
+    client: TestClient, add_user: Callable[..., User], test_engine: Engine, char: str
+) -> None:
+    _sign_in(client, add_user)
+    body = _trailer_body(_carrier(test_engine), registration=f"DEMO{char}1")
+    assert client.post("/load-units", json=body).status_code == 422
