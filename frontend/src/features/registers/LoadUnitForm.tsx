@@ -219,11 +219,16 @@ function fromDetail(unit: LoadUnitDetail): Values {
     unit_name: reefer?.unit_name ?? "",
     power_source: reefer?.power_source ?? "diesel",
     plug_in_capable: triState(reefer?.plug_in_capable),
-    zones: (reefer?.compartments ?? []).map((c) => ({
-      temperature_min: decimalText(c.temperature_min),
-      temperature_max: decimalText(c.temperature_max),
-      independently_controlled: c.independently_controlled,
-    })),
+    zones: reefer
+      ? reefer.compartments.map((c) => ({
+          temperature_min: decimalText(c.temperature_min),
+          temperature_max: decimalText(c.temperature_max),
+          independently_controlled: c.independently_controlled,
+        }))
+      : unit.body_type === "reefer"
+        ? // D76: an old reefer body without its machine gets empty zones to fill in.
+          Array.from({ length: zoneCount(unit.model_code ?? "") }, () => EMPTY_ZONE)
+        : [],
   };
 }
 

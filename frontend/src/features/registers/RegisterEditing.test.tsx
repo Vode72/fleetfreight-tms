@@ -555,6 +555,55 @@ describe("load unit form", () => {
   });
 });
 
+describe("old reefer body without its machine", () => {
+  it("offers empty zones to fill in (D76)", async () => {
+    const backend = backendWithRegisters();
+    backend.routes[`GET /load-units/${UNIT_ID}`] = () =>
+      json({
+        ...UNIT,
+        truck_id: null,
+        body_type: "reefer",
+        coupling_type: "semi_trailer",
+        model_code: null,
+        internal_width_m: "2.46",
+        internal_height_m: "2.60",
+        door_height_m: null,
+        external_length_m: "13.60",
+        kingpin_from_front_m: null,
+        external_height_m: null,
+        external_width_m: null,
+        kerb_weight_kg: 8000,
+        axles: 3,
+        xl_certified: false,
+        coil_well: false,
+        tir_cable: false,
+        top_loading: false,
+        rail_craneable: false,
+        partition_thickness_mm: 50,
+        partition_step_pallet_rows: 1,
+        min_pallets_front: 4,
+        min_pallets_rear: 4,
+        partition_max_rear_share: null,
+        lashing_point_count: null,
+        lashing_point_capacity_dan: null,
+        load_lock_bars: null,
+        anti_slip_mats: null,
+        lashing_strap_count: null,
+        lashing_strap_capacity_dan: null,
+        tail_lift_capacity_kg: null,
+        pallet_jack: null,
+        lease_valid_from: null,
+        lease_valid_until: null,
+        reefer: null,
+      });
+    await renderApp("/registers", { backend });
+    await userEvent.click(await screen.findByRole("tab", { name: en.registers.tabs.loadUnits }));
+    await userEvent.click(await screen.findByRole("button", { name: "Edit DEMO-TRL-1" }));
+    const dialog = await screen.findByRole("dialog", { name: en.registers.form.editLoadUnit });
+    expect(await within(dialog).findAllByRole("group", { name: /^Zone/ })).toHaveLength(1);
+  });
+});
+
 describe("load unit rules", () => {
   it("checks the rules before sending", () => {
     const base = {

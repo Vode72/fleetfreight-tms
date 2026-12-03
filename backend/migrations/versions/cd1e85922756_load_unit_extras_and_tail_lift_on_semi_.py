@@ -5,11 +5,13 @@
 - D108 (extended): lashing straps carried (count) and their lashing capacity LC (daN).
 - D111: tail lift lifting capacity (kg, only with a tail lift) and a pallet jack carried.
 - D76 / D27: a reefer unit records whether it can be plugged in (shore power at the quay, on the
-  vessel and at terminals). Existing electric and hybrid units are plugged-in capable; diesel units
-  stay unknown.
+  vessel and at terminals). Existing electric and hybrid units (a hybrid being a diesel unit with
+  electric standby) are plugged-in capable; diesel units stay unknown. This is derived from each
+  row's own power source, not demo data.
 
 All new values are optional; NULL = not known (Plan Check: OPEN). The downgrade stops while a
-semi-trailer has a tail lift, because the old CHECK would refuse it.
+semi-trailer has a tail lift, because the old CHECK would refuse it; otherwise it drops the new
+columns and the values recorded in them.
 
 Revision ID: cd1e85922756
 Revises: d5958f658952
