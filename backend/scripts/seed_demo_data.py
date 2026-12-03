@@ -236,8 +236,9 @@ class _Place:
     name: str
     type: LocationType
     country: str
-    latitude: str
-    longitude: str
+    # None only for a place whose location is deliberately missing (D101 "location missing").
+    latitude: str | None
+    longitude: str | None
     timezone: str
     customer: str | None = None
     docks: int | None = None
@@ -332,7 +333,9 @@ def _customs(name: str, country: str, lat: str, lon: str, tz: str, hours: _Hours
     return _Place(name, LocationType.CUSTOMS_OFFICE, country, lat, lon, tz, hours=hours)
 
 
-def _parking(city: str, country: str, lat: str, lon: str, tz: str, **kw: object) -> _Place:
+def _parking(
+    city: str, country: str, lat: str | None, lon: str | None, tz: str, **kw: object
+) -> _Place:
     return _Place(f"Demo Truck Parking {city}", LocationType.PARKING, country, lat, lon, tz, **kw)  # type: ignore[arg-type]
 
 
@@ -531,6 +534,28 @@ _PLACES_WITHOUT_LOCALITY: tuple[_Place, ...] = (
         hours=HOURS_24_7,
         booking_required=True,
     ),
+    # More invented parking areas on the main corridors for the parking search (D114); points are
+    # rough city or motorway junction level. Verona deliberately has no coordinates (D101).
+    _parking("Hamina", "FI", "60.570000", "27.200000", "Europe/Helsinki", hours=HOURS_24_7),
+    _parking("Södertälje", "SE", "59.200000", "17.630000", "Europe/Stockholm", hours=HOURS_24_7),
+    _parking("Malmö", "SE", "55.560000", "13.070000", "Europe/Stockholm", hours=HOURS_24_7),
+    _parking("Kaunas", "LT", "54.900000", "23.950000", "Europe/Vilnius", hours=HOURS_24_7),
+    _parking(
+        "Poznań",
+        "PL",
+        "52.360000",
+        "16.850000",
+        "Europe/Warsaw",
+        hours=HOURS_24_7,
+        booking_required=True,
+    ),
+    _parking("Stryków", "PL", "51.900000", "19.600000", "Europe/Warsaw", hours=HOURS_24_7),
+    _parking("Kamen", "DE", "51.600000", "7.660000", "Europe/Berlin", hours=HOURS_24_7),
+    _parking("Venlo", "NL", "51.370000", "6.170000", "Europe/Amsterdam", hours=HOURS_24_7),
+    _parking("Antwerpen", "BE", "51.270000", "4.330000", "Europe/Brussels", hours=HOURS_24_7),
+    _parking("Lyon", "FR", "45.850000", "4.800000", "Europe/Paris", hours=HOURS_24_7),
+    _parking("La Jonquera", "ES", "42.420000", "2.870000", "Europe/Madrid", hours=HOURS_24_7),
+    _parking("Verona", "IT", None, None, "Europe/Rome", hours=HOURS_24_7),
     # Border crossings (D92): general points at the public crossings.
     _border("Tornio\u2013Haaparanta", "FI", "65.844000", "24.150000", "Europe/Helsinki"),
     _border("Vaalimaa", "FI", "60.580000", "27.830000", "Europe/Helsinki"),
@@ -574,6 +599,18 @@ _LOCALITY: dict[str, tuple[str | None, str]] = {
     "Demo Truck Parking Rostock": (None, "Rostock"),
     "Demo Truck Parking Gdańsk": (None, "Gdańsk"),
     "Demo Truck Parking Jönköping": (None, "Jönköping"),
+    "Demo Truck Parking Hamina": (None, "Hamina"),
+    "Demo Truck Parking Södertälje": (None, "Södertälje"),
+    "Demo Truck Parking Malmö": (None, "Malmö"),
+    "Demo Truck Parking Kaunas": (None, "Kaunas"),
+    "Demo Truck Parking Poznań": (None, "Poznań"),
+    "Demo Truck Parking Stryków": (None, "Stryków"),
+    "Demo Truck Parking Kamen": (None, "Kamen"),
+    "Demo Truck Parking Venlo": (None, "Venlo"),
+    "Demo Truck Parking Antwerpen": (None, "Antwerpen"),
+    "Demo Truck Parking Lyon": (None, "Lyon"),
+    "Demo Truck Parking La Jonquera": (None, "La Jonquera"),
+    "Demo Truck Parking Verona": (None, "Verona"),
     "Demo Border Crossing Tornio\u2013Haaparanta": ("95400", "Tornio"),
     "Demo Border Crossing Vaalimaa": ("49930", "Virolahti"),
     "Demo Border Crossing Svinesund": (None, "Strömstad"),
@@ -657,6 +694,91 @@ PARKING: dict[str, _ParkingSpec] = {
         False,
         (_S.SHOWER, _S.TOILET, _S.RESTAURANT, _S.ACCOMMODATION, _S.SECURITY_STAFF),
     ),
+    # D114 search demo: every level, guarded without a certificate (Malmö), an expired-only
+    # certificate (Kaunas), unrecorded values (Stryków, Verona) and three currencies.
+    "Demo Truck Parking Hamina": _ParkingSpec(
+        60,
+        1800,
+        "EUR",
+        10,
+        True,
+        True,
+        (_S.SHOWER, _S.TOILET, _S.RESTAURANT, _S.FUEL, _S.SECURITY_STAFF),
+        trailer_drop=True,
+    ),
+    "Demo Truck Parking Södertälje": _ParkingSpec(
+        90,
+        35000,
+        "SEK",
+        16,
+        True,
+        True,
+        (_S.SHOWER, _S.TOILET, _S.RESTAURANT, _S.SECURITY_STAFF),
+        trailer_drop=True,
+    ),
+    "Demo Truck Parking Malmö": _ParkingSpec(
+        50, 20000, "SEK", 4, False, False, (_S.TOILET, _S.SECURITY_STAFF), trailer_drop=False
+    ),
+    "Demo Truck Parking Kaunas": _ParkingSpec(
+        70, 1200, "EUR", 6, True, True, (_S.SHOWER, _S.TOILET, _S.FUEL), trailer_drop=True
+    ),
+    "Demo Truck Parking Poznań": _ParkingSpec(
+        150,
+        9000,
+        "PLN",
+        24,
+        True,
+        True,
+        (_S.SHOWER, _S.TOILET, _S.RESTAURANT, _S.FUEL, _S.ACCOMMODATION, _S.SECURITY_STAFF),
+        trailer_drop=True,
+    ),
+    "Demo Truck Parking Stryków": _ParkingSpec(
+        100, 7000, "PLN", None, True, None, (_S.SHOWER, _S.TOILET, _S.SECURITY_STAFF)
+    ),
+    "Demo Truck Parking Kamen": _ParkingSpec(
+        120,
+        3000,
+        "EUR",
+        20,
+        True,
+        True,
+        (_S.SHOWER, _S.TOILET, _S.RESTAURANT, _S.FUEL, _S.SECURITY_STAFF),
+        trailer_drop=True,
+    ),
+    "Demo Truck Parking Venlo": _ParkingSpec(
+        80,
+        2800,
+        "EUR",
+        12,
+        True,
+        False,
+        (_S.SHOWER, _S.TOILET, _S.RESTAURANT, _S.SECURITY_STAFF),
+        trailer_drop=True,
+    ),
+    "Demo Truck Parking Antwerpen": _ParkingSpec(
+        200,
+        3500,
+        "EUR",
+        30,
+        True,
+        True,
+        (_S.SHOWER, _S.TOILET, _S.RESTAURANT, _S.FUEL, _S.SECURITY_STAFF),
+        trailer_drop=True,
+    ),
+    "Demo Truck Parking Lyon": _ParkingSpec(
+        60, 2500, "EUR", 8, False, False, (_S.SHOWER, _S.TOILET, _S.RESTAURANT, _S.SECURITY_STAFF)
+    ),
+    "Demo Truck Parking La Jonquera": _ParkingSpec(
+        180,
+        2200,
+        "EUR",
+        20,
+        True,
+        True,
+        (_S.SHOWER, _S.TOILET, _S.RESTAURANT, _S.FUEL, _S.ACCOMMODATION, _S.SECURITY_STAFF),
+        trailer_drop=True,
+    ),
+    "Demo Truck Parking Verona": _ParkingSpec(None, None, None, None, False, None, (_S.TOILET,)),
 }
 _CS = ParkingCertificationScheme
 _CL = ParkingCertificationLevel
@@ -670,6 +792,17 @@ PARKING_CERTIFICATIONS: tuple[
     ("Demo Truck Parking Gdańsk", _CS.TAPA_PSR, _CL.LEVEL_3, -1200, -105, "DEMO-PSR-002"),
     ("Demo Truck Parking Gdańsk", _CS.TAPA_PSR, _CL.LEVEL_3, -100, 995, "DEMO-PSR-003"),
     ("Demo Truck Parking Jönköping", _CS.EU_SSPA, _CL.BRONZE, -30, 1065, "DEMO-SSPA-002"),
+    ("Demo Truck Parking Hamina", _CS.EU_SSPA, _CL.SILVER, -300, 795, "DEMO-SSPA-003"),
+    ("Demo Truck Parking Södertälje", _CS.TAPA_PSR, _CL.LEVEL_1, -150, 945, "DEMO-PSR-004"),
+    ("Demo Truck Parking Kaunas", _CS.EU_SSPA, _CL.BRONZE, -1100, -10, "DEMO-SSPA-004"),
+    ("Demo Truck Parking Poznań", _CS.EU_SSPA, _CL.PLATINUM, -90, 1005, "DEMO-SSPA-005"),
+    ("Demo Truck Parking Stryków", _CS.TAPA_PSR, _CL.LEVEL_2, -500, 595, "DEMO-PSR-005"),
+    ("Demo Truck Parking Kamen", _CS.EU_SSPA, _CL.GOLD, -250, 845, "DEMO-SSPA-006"),
+    ("Demo Truck Parking Kamen", _CS.TAPA_PSR, _CL.LEVEL_1, -250, 845, "DEMO-PSR-006"),
+    ("Demo Truck Parking Venlo", _CS.EU_SSPA, _CL.SILVER, -60, 1035, "DEMO-SSPA-007"),
+    ("Demo Truck Parking Antwerpen", _CS.TAPA_PSR, _CL.LEVEL_3, -700, 395, "DEMO-PSR-007"),
+    ("Demo Truck Parking Lyon", _CS.EU_SSPA, _CL.BRONZE, -20, 1075, "DEMO-SSPA-008"),
+    ("Demo Truck Parking La Jonquera", _CS.EU_SSPA, _CL.GOLD, -400, 695, "DEMO-SSPA-009"),
 )
 
 
@@ -3015,8 +3148,8 @@ def seed_demo_data(
                 postal_code=place.postal_code,
                 city=place.city,
                 country=place.country,
-                latitude=Decimal(place.latitude),
-                longitude=Decimal(place.longitude),
+                latitude=None if place.latitude is None else Decimal(place.latitude),
+                longitude=None if place.longitude is None else Decimal(place.longitude),
                 timezone=place.timezone,
                 opening_hours=validate_opening_hours(place.hours) if place.hours else None,
                 booking_required=place.booking_required,

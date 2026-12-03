@@ -38,6 +38,7 @@ export const NAV_SECTIONS: readonly NavSection[] = [
       { path: "/job-workspace", labelKey: "nav.items.jobWorkspace", icon: "job" },
       { path: "/fleet-timeline", labelKey: "nav.items.fleetTimeline", icon: "timeline" },
       { path: "/route-risk", labelKey: "nav.items.routeRisk", icon: "route" },
+      { path: "/parkings", labelKey: "nav.items.parkings", icon: "parking" },
     ],
   },
   {

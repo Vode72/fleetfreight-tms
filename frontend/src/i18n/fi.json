@@ -39,7 +39,8 @@
       "fleetPartners": "Kalusto ja kumppanit",
       "pricing": "Hinnoittelu",
       "settings": "Asetukset",
-      "registers": "Rekisterit"
+      "registers": "Rekisterit",
+      "parkings": "Turvaparkit"
     }
   },
   "dashboard": {
@@ -406,6 +407,86 @@
       "diesel": "Diesel",
       "electric": "Sähkö",
       "hybrid": "Hybridi"
+    }
+  },
+  "parkings": {
+    "title": "Turvaparkit",
+    "map": "Turvaparkkien kartta",
+    "filters": "Suodattimet",
+    "any": "Kaikki",
+    "euSspaMin": "EU SSPA vähintään",
+    "tapaPsrMin": "TAPA PSR vähintään",
+    "country": "Maa",
+    "minReeferPlugs": "Thermo-pistokkeita vähintään",
+    "minSpaces": "Kuorma-autopaikkoja vähintään",
+    "on": "Pysähdys alkaen",
+    "onUntil": "Pysähdys asti",
+    "servicesAndFeatures": "Palvelut ja ominaisuudet",
+    "radius": "Säde",
+    "km": "{{value}} km",
+    "searchAroundCentre": "Hae kartan keskipisteestä",
+    "pointActive": "Pisteestä {{lat}}, {{lon}} enintään {{radius}} km (linnuntietä)",
+    "clearPoint": "Poista etäisyysrajaus",
+    "viewLabel": "Kartta tai lista",
+    "tabs": {
+      "list": "Lista",
+      "map": "Kartta"
+    },
+    "loading": "Haetaan…",
+    "error": "Haku epäonnistui.",
+    "invalid": "Tarkista pysähdyksen päivät: pysähdys päättyy aikaisintaan alkupäivänä ja kestää enintään 14 päivää.",
+    "results": "Hakutulokset",
+    "total_one": "{{count}} turvaparkki",
+    "total_other": "{{count}} turvaparkkia",
+    "shownFirst_one": "(näytetään ensimmäinen {{count}}; rajaa hakua nähdäksesi loput)",
+    "shownFirst_other": "(näytetään ensimmäiset {{count}}; rajaa hakua nähdäksesi loput)",
+    "unknownCount_one": "{{count}} paikka jäi pois, koska suodatettua tietoa tai etäisyyshaussa sijaintia ei ole kirjattu.",
+    "unknownCount_other": "{{count}} paikkaa jäi pois, koska suodatettua tietoa tai etäisyyshaussa sijaintia ei ole kirjattu.",
+    "empty": "Ei hakua vastaavia turvaparkkeja.",
+    "unknown": "Ei tiedossa",
+    "yes": "Kyllä",
+    "no": "Ei",
+    "bookingRequired": "Pakollinen",
+    "bookingPossible": "Mahdollinen",
+    "riskLevel": "{{level}} / 5",
+    "riskUnknown": "Tuntematon",
+    "distance": "{{value}} km linnuntietä",
+    "locationMissing": "Sijainti puuttuu",
+    "noCertificate": "Ei pysähdyksen ajan voimassa olevaa sertifikaattia",
+    "fields": {
+      "spaces": "Kuorma-autopaikat",
+      "reeferPlugs": "Thermo-pistokkeet",
+      "trailerDrop": "Trailerin jättö",
+      "adr": "ADR-ajoneuvot",
+      "booking": "Varaus",
+      "nightPrice": "Yö",
+      "countryRisk": "Maan riskitaso"
+    },
+    "schemes": {
+      "eu_sspa": "EU SSPA",
+      "tapa_psr": "TAPA PSR"
+    },
+    "levels": {
+      "bronze": "Pronssi",
+      "silver": "Hopea",
+      "gold": "Kulta",
+      "platinum": "Platina",
+      "level_3": "Taso 3",
+      "level_2": "Taso 2",
+      "level_1": "Taso 1"
+    },
+    "services": {
+      "shower": "Suihku",
+      "toilet": "WC",
+      "restaurant": "Ravintola",
+      "fuel": "Polttoaine",
+      "accommodation": "Majoitus",
+      "security_staff": "Vartiointi"
+    },
+    "flags": {
+      "trailerDrop": "Trailerin jättö sallittu",
+      "adr": "ADR-ajoneuvot sallittu",
+      "bookable": "Varattavissa"
     }
   }
 }

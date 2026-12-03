@@ -305,6 +305,40 @@ export interface paths {
         patch: operations["update_load_unit_load_units__unit_id__patch"];
         trace?: never;
     };
+    "/parkings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Search Parkings */
+        get: operations["search_parkings_parkings_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/parkings/{parking_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Parking */
+        get: operations["get_parking_parkings__parking_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/health": {
         parameters: {
             query?: never;
@@ -361,6 +395,25 @@ export interface components {
          * @enum {string}
          */
         BodyType: "curtainsider" | "mega" | "side_opening" | "box" | "reefer";
+        /** CertificateLevel */
+        CertificateLevel: {
+            scheme: components["schemas"]["ParkingCertificationScheme"];
+            level: components["schemas"]["ParkingCertificationLevel"];
+        };
+        /** CertificatePeriodItem */
+        CertificatePeriodItem: {
+            scheme: components["schemas"]["ParkingCertificationScheme"];
+            level: components["schemas"]["ParkingCertificationLevel"];
+            /**
+             * Valid From
+             * Format: date
+             */
+            valid_from: string;
+            /** Valid Until */
+            valid_until: string | null;
+            /** Document Ref */
+            document_ref: string | null;
+        };
         /**
          * CompartmentFields
          * @description One temperature zone: what it can hold (the load's set point lives on the order).
@@ -877,6 +930,165 @@ export interface components {
          * @enum {string}
          */
         Ownership: "own" | "leased" | "rented" | "partner" | "customer_owned";
+        /**
+         * ParkingCertificationLevel
+         * @enum {string}
+         */
+        ParkingCertificationLevel: "bronze" | "silver" | "gold" | "platinum" | "level_1" | "level_2" | "level_3";
+        /**
+         * ParkingCertificationScheme
+         * @description Certification schemes of truck parking areas (general industry standards).
+         * @enum {string}
+         */
+        ParkingCertificationScheme: "eu_sspa" | "tapa_psr";
+        /** ParkingDetail */
+        ParkingDetail: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Name */
+            name: string;
+            /** Postal Code */
+            postal_code: string | null;
+            /** City */
+            city: string | null;
+            /** Country */
+            country: string;
+            /** Timezone */
+            timezone: string;
+            /** Latitude */
+            latitude: string | null;
+            /** Longitude */
+            longitude: string | null;
+            /** Has Coordinates */
+            has_coordinates: boolean;
+            /** Distance Km */
+            distance_km: string | null;
+            /** Spaces */
+            spaces: number | null;
+            /** Reefer Plug Count */
+            reefer_plug_count: number | null;
+            /** Trailer Drop Allowed */
+            trailer_drop_allowed: boolean | null;
+            /** Adr Vehicles Allowed */
+            adr_vehicles_allowed: boolean | null;
+            /** Booking Possible */
+            booking_possible: boolean;
+            /** Booking Required */
+            booking_required: boolean;
+            /** Services */
+            services: components["schemas"]["ParkingService"][];
+            /** Night Price */
+            night_price: string | null;
+            /** Price Currency */
+            price_currency: string | null;
+            /**
+             * Checked From
+             * Format: date
+             */
+            checked_from: string;
+            /**
+             * Checked Until
+             * Format: date
+             */
+            checked_until: string;
+            /** Certificates */
+            certificates: components["schemas"]["CertificateLevel"][];
+            /** Matched Schemes */
+            matched_schemes: components["schemas"]["ParkingCertificationScheme"][];
+            /** Country Risk Level */
+            country_risk_level: number | null;
+            /** Address */
+            address: string | null;
+            /** Opening Hours */
+            opening_hours: {
+                [key: string]: unknown;
+            } | null;
+            /** Archived At */
+            archived_at: string | null;
+            /** Certificate Periods */
+            certificate_periods: components["schemas"]["CertificatePeriodItem"][];
+        };
+        /** ParkingItem */
+        ParkingItem: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Name */
+            name: string;
+            /** Postal Code */
+            postal_code: string | null;
+            /** City */
+            city: string | null;
+            /** Country */
+            country: string;
+            /** Timezone */
+            timezone: string;
+            /** Latitude */
+            latitude: string | null;
+            /** Longitude */
+            longitude: string | null;
+            /** Has Coordinates */
+            has_coordinates: boolean;
+            /** Distance Km */
+            distance_km: string | null;
+            /** Spaces */
+            spaces: number | null;
+            /** Reefer Plug Count */
+            reefer_plug_count: number | null;
+            /** Trailer Drop Allowed */
+            trailer_drop_allowed: boolean | null;
+            /** Adr Vehicles Allowed */
+            adr_vehicles_allowed: boolean | null;
+            /** Booking Possible */
+            booking_possible: boolean;
+            /** Booking Required */
+            booking_required: boolean;
+            /** Services */
+            services: components["schemas"]["ParkingService"][];
+            /** Night Price */
+            night_price: string | null;
+            /** Price Currency */
+            price_currency: string | null;
+            /**
+             * Checked From
+             * Format: date
+             */
+            checked_from: string;
+            /**
+             * Checked Until
+             * Format: date
+             */
+            checked_until: string;
+            /** Certificates */
+            certificates: components["schemas"]["CertificateLevel"][];
+            /** Matched Schemes */
+            matched_schemes: components["schemas"]["ParkingCertificationScheme"][];
+            /** Country Risk Level */
+            country_risk_level: number | null;
+        };
+        /** ParkingSearchResult */
+        ParkingSearchResult: {
+            /** Total */
+            total: number;
+            /** Limit */
+            limit: number;
+            /** Offset */
+            offset: number;
+            /** Unknown Count */
+            unknown_count: number;
+            /** Items */
+            items: components["schemas"]["ParkingItem"][];
+        };
+        /**
+         * ParkingService
+         * @enum {string}
+         */
+        ParkingService: "shower" | "toilet" | "restaurant" | "fuel" | "accommodation" | "security_staff";
         /**
          * PowerSource
          * @enum {string}
@@ -2021,6 +2233,88 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["LoadUnitDetail"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    search_parkings_parkings_get: {
+        parameters: {
+            query?: {
+                lat?: number | string | null;
+                lon?: number | string | null;
+                radius_km?: number | string | null;
+                /** @description First day of the stop; default today */
+                on?: string | null;
+                /** @description Last day of the stop */
+                on_until?: string | null;
+                eu_sspa_min?: components["schemas"]["ParkingCertificationLevel"] | null;
+                tapa_psr_min?: components["schemas"]["ParkingCertificationLevel"] | null;
+                services?: components["schemas"]["ParkingService"][] | null;
+                min_reefer_plugs?: number | null;
+                min_spaces?: number | null;
+                trailer_drop?: boolean;
+                adr?: boolean;
+                bookable?: boolean;
+                country?: string | null;
+                limit?: number;
+                offset?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ParkingSearchResult"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_parking_parkings__parking_id__get: {
+        parameters: {
+            query?: {
+                on?: string | null;
+                on_until?: string | null;
+            };
+            header?: never;
+            path: {
+                parking_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ParkingDetail"];
                 };
             };
             /** @description Validation Error */

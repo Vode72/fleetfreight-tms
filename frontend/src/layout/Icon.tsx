@@ -7,6 +7,7 @@ const PATHS = {
   job: "M3 8h18v12H3zM9 8V5h6v3M3 13h18",
   timeline: "M3 6h10M7 12h14M3 18h8M15 18h6",
   route: "M5 19v.01M19 5v.01M7 18h6a3 3 0 0 0 0-6h-2a3 3 0 0 1 0-6h6",
+  parking: "M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6zM10 16V8h3a2 2 0 0 1 0 4h-3",
   fleet: "M2 17h20M4 17V9h9v8M13 12h5l3 3v2",
   pricing: "M4 4h9l7 7-9 9-7-7zM8.5 8.5v.01",
   settings: "M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12M20 18h0M14 4v4M8 10v4M16 16v4",

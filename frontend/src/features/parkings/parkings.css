@@ -1,0 +1,187 @@
+/* Secure truck parking search (D114). Colours only from theme tokens (D9, D10). */
+
+.parking-filters {
+  margin-bottom: var(--space-4);
+  padding: var(--space-3) var(--space-4);
+  background: var(--panel-bg);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+}
+
+.parking-filters summary {
+  padding: var(--space-2) 0;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.parking-selected {
+  margin-top: var(--space-3);
+}
+
+.parking-filter-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(12rem, 1fr));
+  gap: var(--space-3) var(--space-4);
+  margin: var(--space-3) 0;
+}
+
+.parking-field {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  font-size: var(--font-size-sm);
+}
+
+.parking-field input,
+.parking-field select {
+  font: inherit;
+  font-size: var(--font-size-md);
+  color: var(--text-main);
+  background: var(--panel-bg);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-md);
+  padding: var(--space-2) var(--space-3);
+  min-height: var(--touch-target);
+}
+
+.parking-checks {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2) var(--space-4);
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.parking-checks legend {
+  margin-bottom: var(--space-2);
+  font-size: var(--font-size-sm);
+}
+
+.parking-distance {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: var(--space-3);
+  margin-bottom: var(--space-4);
+}
+
+.parking-distance button,
+.parking-results button {
+  min-height: var(--touch-target);
+}
+
+.parking-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 3fr) minmax(20rem, 2fr);
+  gap: var(--space-4);
+  align-items: start;
+}
+
+.parking-map {
+  height: 70vh;
+  min-height: 24rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+}
+
+.parking-layout .parking-results {
+  max-height: 70vh;
+  overflow-y: auto;
+}
+
+.parking-unknown {
+  padding: var(--space-2) var(--space-3);
+  color: var(--text-main);
+  background: var(--severity-yellow-bg);
+  border: 1px solid var(--severity-yellow);
+  border-radius: var(--radius-md);
+  font-size: var(--font-size-sm);
+}
+
+.parking-cards {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.parking-card {
+  padding: var(--space-3) var(--space-4);
+  background: var(--panel-bg);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+}
+
+.parking-card[data-selected] {
+  border-color: var(--accent);
+  background: var(--surface-selected);
+}
+
+.parking-card h3 {
+  margin: 0;
+  font-size: var(--font-size-md);
+}
+
+.parking-name {
+  padding: 0;
+  font: inherit;
+  font-weight: 600;
+  color: var(--accent-text);
+  text-align: left;
+  background: none;
+  border: 0;
+  cursor: pointer;
+}
+
+.parking-card > p {
+  margin: var(--space-1) 0;
+  font-size: var(--font-size-sm);
+}
+
+.parking-certs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+.parking-cert {
+  padding: 0 var(--space-2);
+  font-size: var(--font-size-xs);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+}
+
+.parking-cert[data-matched] {
+  color: var(--status-confirmed);
+  background: var(--status-confirmed-bg);
+  border-color: var(--status-confirmed);
+}
+
+.parking-card dl {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(9rem, 1fr));
+  gap: var(--space-1) var(--space-3);
+  margin: var(--space-2) 0;
+  font-size: var(--font-size-sm);
+}
+
+.parking-card dt {
+  color: var(--text-muted);
+}
+
+.parking-card dd {
+  margin: 0;
+}
+
+.parking-services {
+  color: var(--text-muted);
+}
+
+@media (max-width: 1024px) {
+  .parking-map {
+    height: 60vh;
+  }
+}

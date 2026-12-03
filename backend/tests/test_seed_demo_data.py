@@ -1217,14 +1217,66 @@ def test_seed_fleet_data_is_valid_by_the_domain_rules() -> None:
     assert all(u.registration.startswith("DEMO-") for u in seed.LOAD_UNITS)
 
 
+_ORIGINAL_PARKINGS = ", ".join(
+    f"'Demo Truck Parking {c}'" for c in ("Gdańsk", "Jönköping", "Lübeck", "Rostock")
+)
+
+
+def test_parking_search_demo_covers_the_cases(test_engine: Engine) -> None:
+    """D114: every certificate level, an expired-only area, unknown values, one unlocated."""
+    _run(test_engine)
+    levels = {
+        r[0]
+        for r in _rows(
+            test_engine,
+            "SELECT level FROM parking_certifications"
+            f" WHERE valid_from <= DATE '{TODAY}'"
+            f" AND (valid_until IS NULL OR valid_until >= DATE '{TODAY}')",
+        )
+    }
+    assert levels == {"bronze", "silver", "gold", "platinum", "level_1", "level_2", "level_3"}
+    assert _rows(
+        test_engine,
+        "SELECT name FROM locations WHERE type = 'parking' AND latitude IS NULL",
+    ) == [("Demo Truck Parking Verona",)]
+    # Kaunas: only an expired certificate; Malmö: guarded but not certified
+    for name in ("Kaunas", "Malmö"):
+        assert (
+            _count(
+                test_engine,
+                "SELECT count(*) FROM parking_certifications c JOIN locations l"
+                f" ON l.id = c.location_id WHERE l.name = 'Demo Truck Parking {name}'"
+                f" AND (c.valid_until IS NULL OR c.valid_until >= DATE '{TODAY}')",
+            )
+            == 0
+        )
+    assert (
+        _count(
+            test_engine,
+            "SELECT count(*) FROM parking_details"
+            " WHERE reefer_plug_count IS NULL OR adr_vehicles_allowed IS NULL",
+        )
+        >= 2
+    )
+
+
 def test_parking_areas_and_certificates(test_engine: Engine) -> None:
     _run(test_engine)
-    assert _count(test_engine, "SELECT count(*) FROM locations WHERE type = 'parking'") == 4
-    # every parking location has its details; prices abroad in the local currency
+    assert _count(test_engine, "SELECT count(*) FROM locations WHERE type = 'parking'") == 16
+    assert (
+        _count(
+            test_engine,
+            "SELECT count(*) FROM locations l LEFT JOIN parking_details d"
+            " ON d.location_id = l.id WHERE l.type = 'parking' AND d.location_id IS NULL",
+        )
+        == 0
+    )
+    # prices abroad in the local currency
     assert _rows(
         test_engine,
         "SELECT l.name, d.price_currency FROM locations l"
-        " JOIN parking_details d ON d.location_id = l.id ORDER BY l.name",
+        " JOIN parking_details d ON d.location_id = l.id"
+        f" WHERE l.name IN ({_ORIGINAL_PARKINGS}) ORDER BY l.name",
     ) == [
         ("Demo Truck Parking Gdańsk", "PLN"),
         ("Demo Truck Parking Jönköping", "SEK"),
@@ -1245,7 +1297,8 @@ def test_parking_areas_and_certificates(test_engine: Engine) -> None:
         test_engine,
         "SELECT l.name, c.scheme FROM parking_certifications c"
         " JOIN locations l ON l.id = c.location_id"
-        f" WHERE c.valid_from <= DATE '{TODAY}' AND (c.valid_until IS NULL"
+        f" WHERE l.name IN ({_ORIGINAL_PARKINGS}) AND c.valid_from <= DATE '{TODAY}'"
+        " AND (c.valid_until IS NULL"
         f" OR c.valid_until >= DATE '{TODAY}') ORDER BY 1, 2",
     )
     assert valid_now == [
@@ -1370,7 +1423,7 @@ def test_site_features_storage_rules_and_washes(test_engine: Engine) -> None:
             test_engine,
             "SELECT count(*) FROM parking_details WHERE trailer_drop_allowed",
         )
-        == 2
+        == 10  # Lübeck and Rostock, plus eight of the D114 search demo areas
     )
 
 

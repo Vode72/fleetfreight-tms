@@ -21,6 +21,7 @@ describe("navigation", () => {
         en.nav.items.jobWorkspace,
         en.nav.items.fleetTimeline,
         en.nav.items.routeRisk,
+        en.nav.items.parkings,
       ],
       [en.nav.sections.registers]: [en.nav.items.registers],
       [en.nav.sections.administration]: [en.nav.items.fleetPartners, en.nav.items.pricing, en.nav.items.settings],
