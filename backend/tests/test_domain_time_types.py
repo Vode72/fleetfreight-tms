@@ -29,7 +29,22 @@ def bound(hour: int, minute: int = 0, day: int = 20, month: int = 11) -> TimeBou
     return TimeBound(date(2026, month, day), time(hour, minute))
 
 
-BY_16 = DeliveryTime.termin(NOV20, time(16))
+def day_bound(day: int = 20, month: int = 11) -> TimeBound:
+    return TimeBound(date(2026, month, day))
+
+
+def termin_by(hour: int, minute: int = 0, day: int = 20, month: int = 11) -> DeliveryTime:
+    """Termin with the recommended Earliest at the start of the same day."""
+    return DeliveryTime.termin(day_bound(day, month), bound(hour, minute, day, month))
+
+
+def eta(latest: TimeBound) -> DeliveryTime:
+    return DeliveryTime.eta(TimeBound(latest.day), latest)
+
+
+# The example of 4.12.2026: Termin 12.12., Earliest 08:00 (recommendation), Latest 14:00.
+BY_16 = DeliveryTime.termin(bound(8), bound(16))
+WINDOW = TimeWindow(bound(8), bound(16))
 
 
 # --- priority -----------------------------------------------------------------------------
@@ -49,14 +64,14 @@ def test_default_margin_is_30_minutes() -> None:
     assert timedelta(minutes=30) == DEFAULT_MARGIN
 
 
-# --- recommended window (pickup and delivery) ---------------------------------------------
+# --- window (pickup and delivery) ---------------------------------------------------------
 
 
 def test_window_needs_both_bounds_in_order() -> None:
-    window = TimeWindow(TimeBound(NOV20), bound(16, day=21))
-    assert (window.earliest, window.latest) == (TimeBound(NOV20), bound(16, day=21))
+    window = TimeWindow(day_bound(), bound(16, day=21))
+    assert (window.earliest, window.latest) == (day_bound(), bound(16, day=21))
     assert TimeWindow(bound(14), bound(14)).latest == bound(14)
-    assert TimeWindow(TimeBound(NOV20), TimeBound(NOV20)).earliest == TimeBound(NOV20)
+    assert TimeWindow(day_bound(), day_bound()).earliest == day_bound()
 
 
 @pytest.mark.parametrize(
@@ -64,7 +79,7 @@ def test_window_needs_both_bounds_in_order() -> None:
     [
         (bound(16), bound(14)),
         (bound(14, day=21), bound(16, day=20)),
-        (TimeBound(date(2026, 11, 21)), TimeBound(NOV20)),
+        (day_bound(21), day_bound(20)),
     ],
 )
 def test_window_latest_before_earliest_is_rejected(earliest: TimeBound, latest: TimeBound) -> None:
@@ -72,36 +87,47 @@ def test_window_latest_before_earliest_is_rejected(earliest: TimeBound, latest: 
         TimeWindow(earliest, latest)
 
 
-# --- structure of the delivery time -------------------------------------------------------
-
-
-def test_constructors_match_the_time_type_table() -> None:
-    assert DeliveryTime.fix(NOV20).at == TimeBound(NOV20)
-    assert DeliveryTime.fix(NOV20, time(8)).at == bound(8)
-    assert BY_16.at == bound(16)
-    assert DeliveryTime.eta(NOV20).at == TimeBound(NOV20)
-    assert DeliveryTime.eta(NOV20, time(10)).at == bound(10)
-    assert DeliveryTime.to_be_agreed().at is None
-
-
-@pytest.mark.parametrize(
-    ("time_type", "bound_"),
-    [
-        (TimeType.FIX, None),
-        (TimeType.TERMIN, None),
-        (TimeType.TERMIN, TimeBound(NOV20)),  # a deadline always has a clock time
-        (TimeType.ETA, None),
-        (TimeType.TO_BE_AGREED, TimeBound(NOV20)),
-    ],
-)
-def test_invalid_structures_are_rejected(time_type: TimeType, bound_: TimeBound | None) -> None:
-    with pytest.raises(ValueError):
-        DeliveryTime(time_type, bound_)
-
-
 def test_bound_clock_time_must_be_local() -> None:
     with pytest.raises(ValueError, match="local"):
         TimeBound(NOV20, time(14, tzinfo=HEL))
+
+
+# --- structure of the delivery time -------------------------------------------------------
+
+
+def test_fix_constructors_give_day_exact_time_and_range() -> None:
+    assert DeliveryTime.fix(NOV20).window == TimeWindow(day_bound(), day_bound())
+    assert DeliveryTime.fix(NOV20, time(10)).window == TimeWindow(bound(10), bound(10))
+    assert DeliveryTime.fix(NOV20, time(10), time(12)).window == TimeWindow(bound(10), bound(12))
+    with pytest.raises(ValueError, match="needs a start"):
+        DeliveryTime.fix(NOV20, end=time(12))
+
+
+@pytest.mark.parametrize(
+    ("time_type", "earliest", "latest"),
+    [
+        (TimeType.FIX, day_bound(20), day_bound(21)),  # FIX is one day
+        (TimeType.FIX, bound(10), bound(10, day=21)),
+        (TimeType.FIX, day_bound(), bound(12)),  # whole day or clock times, not mixed
+        (TimeType.FIX, bound(10), day_bound()),
+        (TimeType.TERMIN, bound(8), day_bound()),  # the deadline has a clock time
+    ],
+)
+def test_invalid_structures_are_rejected(
+    time_type: TimeType, earliest: TimeBound, latest: TimeBound
+) -> None:
+    with pytest.raises(ValueError):
+        DeliveryTime(time_type, TimeWindow(earliest, latest))
+
+
+@pytest.mark.parametrize("time_type", [TimeType.ETA, TimeType.TO_BE_AGREED])
+def test_eta_and_to_be_agreed_take_any_window(time_type: TimeType) -> None:
+    assert DeliveryTime(time_type, WINDOW).window == WINDOW
+    assert DeliveryTime(time_type, TimeWindow(day_bound(), day_bound(22))).time_type is time_type
+
+
+def test_termin_needs_no_clock_time_on_the_recommended_earliest() -> None:
+    assert termin_by(16).window == TimeWindow(day_bound(), bound(16))
 
 
 def test_naive_and_invalid_inputs_are_rejected() -> None:
@@ -117,7 +143,7 @@ def test_naive_and_invalid_inputs_are_rejected() -> None:
         evaluate(BY_16, at(14), HEL, planned_handling=at(13))
 
 
-# --- FIX: exact, strict both ways ---------------------------------------------------------
+# --- FIX day: strict both ways ------------------------------------------------------------
 
 
 @pytest.mark.parametrize("hour", [0, 7, 15, 23])
@@ -161,7 +187,18 @@ def test_fix_uses_the_location_local_date() -> None:
     assert evaluate(DeliveryTime.fix(NOV20), planned, HEL).level is CheckLevel.BLOCKED
 
 
-def test_fix_with_clock_time_waits_for_it_and_blocks_after_it() -> None:
+@pytest.mark.parametrize(("day", "month"), [(25, 10), (29, 3)])  # 25-hour and 23-hour days
+def test_fix_day_boundaries_on_dst_change_days(day: int, month: int) -> None:
+    fix = DeliveryTime.fix(date(2026, month, day))
+    assert evaluate(fix, at(0, day=day, month=month), HEL).level is CheckLevel.OK
+    assert evaluate(fix, at(23, 59, day=day, month=month), HEL).level is CheckLevel.OK
+    assert evaluate(fix, at(0, day=day + 1, month=month), HEL).level is CheckLevel.BLOCKED
+
+
+# --- FIX exact time and range: the start of handling counts -------------------------------
+
+
+def test_fix_exact_time_waits_for_it_and_blocks_after_it() -> None:
     fix_10 = DeliveryTime.fix(NOV20, time(10))
     early = evaluate(fix_10, at(9), HEL)
     assert (early.level, early.reason, early.wait) == (
@@ -181,25 +218,94 @@ def test_fix_with_clock_time_waits_for_it_and_blocks_after_it() -> None:
     assert (before.level, before.reason) == (CheckLevel.BLOCKED, TimeCheckReason.EARLY)
 
 
-@pytest.mark.parametrize(("day", "month"), [(25, 10), (29, 3)])  # 25-hour and 23-hour days
-def test_fix_day_boundaries_on_dst_change_days(day: int, month: int) -> None:
-    fix = DeliveryTime.fix(date(2026, month, day))
-    assert evaluate(fix, at(0, day=day, month=month), HEL).level is CheckLevel.OK
-    assert evaluate(fix, at(23, 59, day=day, month=month), HEL).level is CheckLevel.OK
-    assert evaluate(fix, at(0, day=day + 1, month=month), HEL).level is CheckLevel.BLOCKED
+def test_fix_planned_handling_exactly_at_the_fixed_time_is_ok() -> None:
+    result = evaluate(DeliveryTime.fix(NOV20, time(10)), at(9), HEL, planned_handling=at(10))
+    assert (result.level, result.reason, result.wait) == (
+        CheckLevel.OK,
+        TimeCheckReason.WAITS,
+        timedelta(hours=1),
+    )
 
 
-# --- TERMIN: unloading by 16:00, earlier is fine (D82 refinement) -------------------------
+def test_fix_range_waits_for_its_start() -> None:
+    fix_10_12 = DeliveryTime.fix(NOV20, time(10), time(12))
+    result = evaluate(fix_10_12, at(9, 15), HEL)
+    assert (result.level, result.reason, result.wait) == (
+        CheckLevel.OK,
+        TimeCheckReason.WAITS,
+        timedelta(minutes=45),
+    )
+    assert result.handling_start == at(10)
+    assert result.slack == timedelta(hours=2)
 
 
-def test_termin_before_the_deadline_is_ok_and_nobody_waits() -> None:
-    result = evaluate(BY_16, at(9), HEL)
+def test_fix_range_inside_is_ok_without_margin() -> None:
+    fix_10_12 = DeliveryTime.fix(NOV20, time(10), time(12))
+    result = evaluate(fix_10_12, at(11, 50), HEL, margin=timedelta(hours=1))
+    assert (result.level, result.reason) == (CheckLevel.OK, TimeCheckReason.ON_TIME)
+    assert evaluate(fix_10_12, at(12), HEL).level is CheckLevel.OK
+
+
+def test_fix_range_counts_the_start_of_handling_not_its_end() -> None:
+    fix_10_12 = DeliveryTime.fix(NOV20, time(10), time(12))
+    result = evaluate(fix_10_12, at(11, 30), HEL, handling_duration=timedelta(hours=2))
+    assert result.level is CheckLevel.OK
+
+
+def test_fix_range_start_after_it_blocks() -> None:
+    fix_10_12 = DeliveryTime.fix(NOV20, time(10), time(12))
+    late = evaluate(fix_10_12, at(12, 1), HEL)
+    assert (late.level, late.reason) == (CheckLevel.BLOCKED, TimeCheckReason.LATE)
+    planned = evaluate(fix_10_12, at(11), HEL, planned_handling=at(12, 30))
+    assert (planned.level, planned.reason) == (CheckLevel.BLOCKED, TimeCheckReason.LATE)
+
+
+def test_fix_range_handling_planned_before_it_blocks() -> None:
+    fix_10_12 = DeliveryTime.fix(NOV20, time(10), time(12))
+    result = evaluate(fix_10_12, at(9), HEL, planned_handling=at(9, 45))
+    assert (result.level, result.reason) == (CheckLevel.BLOCKED, TimeCheckReason.EARLY)
+
+
+def test_fix_wait_is_real_elapsed_time_across_spring_dst_change() -> None:
+    fix_10 = DeliveryTime.fix(date(2026, 3, 29), time(10))
+    assert evaluate(fix_10, at(2, day=29, month=3), HEL).wait == timedelta(hours=7)
+
+
+def test_fix_clock_time_skipped_by_spring_dst_change_is_rejected() -> None:
+    gap = DeliveryTime.fix(date(2026, 3, 29), time(3, 30))
+    with pytest.raises(ValueError, match="does not exist"):
+        evaluate(gap, at(1, day=29, month=3), HEL)
+
+
+# --- TERMIN: unloading by Latest, Earliest only a recommendation (D82 refinement) ---------
+
+
+def test_termin_example_earliest_8_latest_14() -> None:
+    # Termin 12.12., Earliest 08:00 (recommendation), Latest 14:00: unloading by 14:00.
+    by_14 = DeliveryTime.termin(bound(8, day=12, month=12), bound(14, day=12, month=12))
+
+    def on_12th(hour: int, minute: int = 0) -> datetime:
+        return at(hour, minute, day=12, month=12)
+
+    assert evaluate(by_14, on_12th(7), HEL).level is CheckLevel.OK
+    assert evaluate(by_14, on_12th(12), HEL).level is CheckLevel.OK
+    done_at_14 = evaluate(by_14, on_12th(13), HEL, handling_duration=timedelta(hours=1))
+    assert (done_at_14.level, done_at_14.reason) == (
+        CheckLevel.RISK,
+        TimeCheckReason.WITHIN_MARGIN,
+    )
+    late = evaluate(by_14, on_12th(14, 10), HEL)
+    assert (late.level, late.reason) == (CheckLevel.RISK, TimeCheckReason.LATE)
+
+
+def test_termin_before_the_recommended_earliest_is_ok_and_nobody_waits() -> None:
+    result = evaluate(BY_16, at(6), HEL)
     assert result.level is CheckLevel.OK
     assert result.reason is TimeCheckReason.ON_TIME
     assert result.mandatory
     assert result.wait is None
-    assert result.handling_start == at(9)
-    assert result.slack == timedelta(hours=7)
+    assert result.handling_start == at(6)
+    assert result.slack == timedelta(hours=10)
 
 
 def test_termin_days_early_is_still_ok() -> None:
@@ -244,8 +350,15 @@ def test_termin_end_of_unloading_is_compared_when_duration_is_given() -> None:
     assert result.reason is TimeCheckReason.LATE
     assert result.slack == timedelta(minutes=-30)
     assert result.handling_start == at(15)
-    # Without the duration the arrival is compared, which is in time.
     assert evaluate(BY_16, at(15), HEL).level is CheckLevel.OK
+
+
+def test_termin_margin_boundary_with_handling_duration() -> None:
+    duration = timedelta(minutes=90)
+    assert evaluate(BY_16, at(14), HEL, handling_duration=duration).level is CheckLevel.OK
+    almost = at(14) + timedelta(seconds=1)
+    result = evaluate(BY_16, almost, HEL, handling_duration=duration)
+    assert (result.level, result.reason) == (CheckLevel.RISK, TimeCheckReason.WITHIN_MARGIN)
 
 
 def test_termin_end_of_planned_handling_is_compared() -> None:
@@ -258,13 +371,22 @@ def test_termin_end_of_planned_handling_is_compared() -> None:
     assert result.slack == timedelta(hours=1)
 
 
+def test_termin_planned_handling_without_duration_compares_its_start() -> None:
+    result = evaluate(BY_16, at(12), HEL, planned_handling=at(15, 40))
+    assert (result.level, result.reason, result.slack) == (
+        CheckLevel.RISK,
+        TimeCheckReason.WITHIN_MARGIN,
+        timedelta(minutes=20),
+    )
+
+
 def test_late_planned_handling_is_a_risk_even_when_arrival_is_in_time() -> None:
     result = evaluate(BY_16, at(15), HEL, planned_handling=at(16, 10))
     assert (result.level, result.reason) == (CheckLevel.RISK, TimeCheckReason.LATE)
 
 
 def test_margin_is_a_parameter() -> None:
-    by_14 = DeliveryTime.termin(NOV20, time(14))
+    by_14 = termin_by(14)
     assert evaluate(by_14, at(13), HEL, margin=timedelta(hours=2)).level is CheckLevel.RISK
     assert evaluate(by_14, at(13, 59), HEL, margin=timedelta(0)).level is CheckLevel.OK
 
@@ -278,31 +400,26 @@ def test_termin_is_local_to_the_location() -> None:
 
 def test_slack_is_real_elapsed_time_across_autumn_dst_change() -> None:
     # Helsinki clocks go back 04:00 -> 03:00 on 25.10.2026: 02:00 to 10:00 is 9 real hours.
-    by_10 = DeliveryTime.termin(date(2026, 10, 25), time(10))
+    by_10 = termin_by(10, day=25, month=10)
     assert evaluate(by_10, at(2, day=25, month=10), HEL).slack == timedelta(hours=9)
 
 
 def test_slack_is_real_elapsed_time_across_spring_dst_change() -> None:
     # Helsinki clocks go forward 03:00 -> 04:00 on 29.3.2026: 02:00 to 10:00 is 7 real hours.
-    by_10 = DeliveryTime.termin(date(2026, 3, 29), time(10))
+    by_10 = termin_by(10, day=29, month=3)
     assert evaluate(by_10, at(2, day=29, month=3), HEL).slack == timedelta(hours=7)
-
-
-def test_fix_wait_is_real_elapsed_time_across_spring_dst_change() -> None:
-    fix_10 = DeliveryTime.fix(date(2026, 3, 29), time(10))
-    assert evaluate(fix_10, at(2, day=29, month=3), HEL).wait == timedelta(hours=7)
 
 
 def test_clock_time_skipped_by_spring_dst_change_is_rejected() -> None:
     # Helsinki 29.3.2026: clocks go 03:00 -> 04:00, so 03:30 does not exist.
-    gap = DeliveryTime.termin(date(2026, 3, 29), time(3, 30))
+    gap = termin_by(3, 30, day=29, month=3)
     with pytest.raises(ValueError, match="does not exist"):
         evaluate(gap, at(1, day=29, month=3), HEL)
 
 
 def test_repeated_clock_time_means_its_first_occurrence() -> None:
     # Helsinki 25.10.2026: 03:30 happens twice; the deadline 03:30 is the first (EEST) one.
-    by_0330 = DeliveryTime.termin(date(2026, 10, 25), time(3, 30))
+    by_0330 = termin_by(3, 30, day=25, month=10)
     second = at(3, 30, day=25, month=10).replace(fold=1)
     result = evaluate(by_0330, second, HEL)
     assert (result.level, result.reason) == (CheckLevel.RISK, TimeCheckReason.LATE)
@@ -312,23 +429,23 @@ def test_repeated_clock_time_means_its_first_occurrence() -> None:
 
 
 def test_eta_same_or_earlier_day_is_ok() -> None:
-    eta = DeliveryTime.eta(NOV20)
-    assert evaluate(eta, at(23, 59), HEL).level is CheckLevel.OK
-    earlier = evaluate(eta, at(10, day=19), HEL)
+    eta_20 = eta(day_bound())
+    assert evaluate(eta_20, at(23, 59), HEL).level is CheckLevel.OK
+    earlier = evaluate(eta_20, at(10, day=19), HEL)
     assert earlier.level is CheckLevel.OK
     assert earlier.wait is None
     assert not earlier.mandatory
 
 
 def test_eta_later_day_is_only_a_risk() -> None:
-    result = evaluate(DeliveryTime.eta(NOV20), at(0, 30, day=21), HEL)
+    result = evaluate(eta(day_bound()), at(0, 30, day=21), HEL)
     assert result.level is CheckLevel.RISK
     assert result.reason is TimeCheckReason.AFTER_ETA
     assert not result.mandatory
 
 
 def test_eta_with_clock_time_has_no_margin() -> None:
-    eta_10 = DeliveryTime.eta(NOV20, time(10))
+    eta_10 = eta(bound(10))
     assert evaluate(eta_10, at(9, 59), HEL, margin=timedelta(hours=2)).level is CheckLevel.OK
     after = evaluate(eta_10, at(10, 1), HEL)
     assert (after.level, after.reason, after.slack) == (
@@ -338,15 +455,19 @@ def test_eta_with_clock_time_has_no_margin() -> None:
     )
 
 
+def test_eta_does_not_wait_for_the_recommended_earliest() -> None:
+    result = evaluate(DeliveryTime.eta(bound(10), bound(16)), at(7), HEL)
+    assert (result.level, result.wait) == (CheckLevel.OK, None)
+
+
 def test_eta_uses_the_location_local_date() -> None:
     planned = at(23, 30, day=20, tz=BER)  # 00:30 on the 21st in Helsinki
-    eta = DeliveryTime.eta(NOV20)
-    assert evaluate(eta, planned, BER).level is CheckLevel.OK
-    assert evaluate(eta, planned, HEL).level is CheckLevel.RISK
+    assert evaluate(eta(day_bound()), planned, BER).level is CheckLevel.OK
+    assert evaluate(eta(day_bound()), planned, HEL).level is CheckLevel.RISK
 
 
 def test_eta_is_judged_on_the_planned_handling_day() -> None:
-    result = evaluate(DeliveryTime.eta(NOV20), at(22), HEL, planned_handling=at(7, day=21))
+    result = evaluate(eta(day_bound()), at(22), HEL, planned_handling=at(7, day=21))
     assert result.level is CheckLevel.RISK
     assert result.reason is TimeCheckReason.AFTER_ETA
     assert result.wait == timedelta(hours=9)
@@ -356,55 +477,27 @@ def test_eta_is_judged_on_the_planned_handling_day() -> None:
 
 
 def test_to_be_agreed_is_a_non_mandatory_open() -> None:
-    result = evaluate(DeliveryTime.to_be_agreed(), at(10), HEL)
+    result = evaluate(DeliveryTime.to_be_agreed(bound(8), bound(16)), at(10), HEL)
     assert result.level is CheckLevel.OPEN
     assert result.reason is TimeCheckReason.TIME_TO_BE_AGREED
     assert not result.mandatory
     assert (result.handling_start, result.wait, result.slack) == (None, None, None)
 
 
-# --- review additions ---------------------------------------------------------------------
+# --- handling duration only matters for TERMIN --------------------------------------------
 
 
 @pytest.mark.parametrize(
     "delivery",
-    [DeliveryTime.fix(NOV20), DeliveryTime.fix(NOV20, time(10)), DeliveryTime.eta(NOV20, time(10))],
+    [
+        DeliveryTime.fix(NOV20),
+        DeliveryTime.fix(NOV20, time(10)),
+        DeliveryTime.fix(NOV20, time(10), time(12)),
+        eta(bound(10)),
+    ],
 )
 def test_handling_duration_only_affects_termin(delivery: DeliveryTime) -> None:
     arrival = at(9, 50)
     without = evaluate(delivery, arrival, HEL)
     with_duration = evaluate(delivery, arrival, HEL, handling_duration=timedelta(hours=3))
     assert with_duration == without
-
-
-def test_termin_margin_boundary_with_handling_duration() -> None:
-    # Unloading 14:00-15:30 leaves exactly the 30-minute margin: OK; a second more is a RISK.
-    duration = timedelta(minutes=90)
-    assert evaluate(BY_16, at(14), HEL, handling_duration=duration).level is CheckLevel.OK
-    almost = at(14) + timedelta(seconds=1)
-    result = evaluate(BY_16, almost, HEL, handling_duration=duration)
-    assert (result.level, result.reason) == (CheckLevel.RISK, TimeCheckReason.WITHIN_MARGIN)
-
-
-def test_fix_clock_time_skipped_by_spring_dst_change_is_rejected() -> None:
-    gap = DeliveryTime.fix(date(2026, 3, 29), time(3, 30))
-    with pytest.raises(ValueError, match="does not exist"):
-        evaluate(gap, at(1, day=29, month=3), HEL)
-
-
-def test_fix_planned_handling_exactly_at_the_fixed_time_is_ok() -> None:
-    result = evaluate(DeliveryTime.fix(NOV20, time(10)), at(9), HEL, planned_handling=at(10))
-    assert (result.level, result.reason, result.wait) == (
-        CheckLevel.OK,
-        TimeCheckReason.WAITS,
-        timedelta(hours=1),
-    )
-
-
-def test_termin_planned_handling_without_duration_compares_its_start() -> None:
-    result = evaluate(BY_16, at(12), HEL, planned_handling=at(15, 40))
-    assert (result.level, result.reason, result.slack) == (
-        CheckLevel.RISK,
-        TimeCheckReason.WITHIN_MARGIN,
-        timedelta(minutes=20),
-    )

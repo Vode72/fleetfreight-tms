@@ -1,36 +1,40 @@
-"""Order times: recommended windows and the delivery time type (D80, D82). Pure domain module.
+"""Order times: Earliest/Latest windows and the delivery time type (D80, D82). Pure domain module.
 
-An order has two kinds of time (D80 as refined on 4.12.2026):
+An order has an Earliest and a Latest separately for pickup and for delivery (`TimeWindow`).
+Both bounds are required when the order is opened. A bound is a date with an optional clock time,
+in the location's local time (as the customer states it).
 
-1. A recommended window, Earliest and Latest, separately for pickup and for delivery. Both bounds
-   are required when the order is opened. They are recommendations for planning, suggestions and
-   optimisation, and never produce a Plan Check result on their own (`TimeWindow`).
-2. For delivery only, a time type chosen from a list, followed by the time itself
-   (`DeliveryTime`). Pickup has no time type. The customer may have a default time type that the
-   order starts with.
+Pickup has no time type: its window is a recommendation for planning, suggestions and
+optimisation and gives no Plan Check result. Delivery has a time type, chosen from a list (the
+customer may have a default), that says which bounds of the delivery window bind
+(`DeliveryTime`, D80 as refined on 4.12.2026). There is no separate time field: the window holds
+the time.
 
-A time is a date with an optional clock time, in the location's local time (as the customer
-states it).
+| Time type    | Earliest       | Latest                       | Example                     |
+|--------------|----------------|------------------------------|-----------------------------|
+| FIX          | binding        | binding                      | 12.12., 12.12. 10:00 or     |
+|              |                |                              | 12.12. 10:00-12:00          |
+| TERMIN       | recommendation | binding deadline, clock time | 12.12. 08:00-14:00, by 14   |
+| ETA          | recommendation | estimate, not binding        | 12.12.                      |
+| TO_BE_AGREED | recommendation | recommendation               | agreed with the receiver    |
 
-| Time type    | Time given                 | Binding                                         |
-|--------------|----------------------------|-------------------------------------------------|
-| FIX          | date, optional clock time  | exact: not before, not after                    |
-| TERMIN       | date and clock time        | deadline: unloading done by then, earlier is OK |
-| ETA          | date, optional clock time  | estimate, not binding                           |
-| TO_BE_AGREED | none                       | agreed with the receiver later                  |
+FIX is one day: Earliest and Latest are on the same date, either both dates only (the whole day)
+or both with a clock time (an exact time when equal, else a time range).
 
 Plan Check (D77), through `evaluate`:
-- FIX: arriving early is OK (the vehicle waits and handling starts at the fixed time or at the
-  start of the fixed day). Handling planned before it is BLOCKED (e.g. no early unloading: the
-  warehouse is full or the goods go straight onto another trailer); handling after it is
-  BLOCKED. No margin; the clock time is checked against the location's opening hours separately.
-- TERMIN: the time is a deadline ("by"), not a booking (D82 refinement). Arriving earlier is
-  always OK and nobody waits for it. When a handling duration is given, the end of unloading is
-  compared with the deadline, otherwise the start of handling (by default the arrival). After
-  the deadline is a RISK; within the margin before it is a RISK.
-- ETA: not binding. Handling after the estimate is a RISK.
+- FIX: arriving early is OK (the vehicle waits and handling starts at Earliest). Handling planned
+  before Earliest is BLOCKED (e.g. no early unloading: the warehouse is full or the goods go
+  straight onto another trailer); handling starting after Latest is BLOCKED. The start of
+  handling is what counts, also for a time range. No margin; the clock time is checked against
+  the location's opening hours separately.
+- TERMIN: Latest is a deadline ("by"), not a booking (D82 refinement), and Earliest only a
+  recommendation. Arriving earlier is always OK and nobody waits for Earliest. When a handling
+  duration is given, the end of unloading is compared with the deadline, otherwise the start of
+  handling (by default the arrival). After the deadline is a RISK; within the margin before it is
+  a RISK.
+- ETA: not binding. Handling after Latest is a RISK; no margin.
 - TO_BE_AGREED: a non-mandatory OPEN; the trip can be planned and confirmed, and the time is
-  agreed later.
+  agreed with the receiver later.
 
 FIX and TERMIN are mandatory checks, ETA and TO_BE_AGREED are not (D77).
 
@@ -152,10 +156,10 @@ class TimeBound:
 
 @dataclass(frozen=True)
 class TimeWindow:
-    """Recommended Earliest and Latest for pickup or delivery (D80). Both are required.
+    """Earliest and Latest for pickup or delivery (D80). Both are required.
 
-    A recommendation for planning, suggestions and optimisation; it does not bind and gives no
-    Plan Check result.
+    On its own (pickup, or the recommended bounds of a delivery) a recommendation for planning,
+    suggestions and optimisation; the delivery time type says which bounds bind.
     """
 
     earliest: TimeBound
@@ -168,36 +172,40 @@ class TimeWindow:
 
 @dataclass(frozen=True)
 class DeliveryTime:
-    """Delivery time type and the time chosen for it (D80, D82). Build it with the class methods."""
+    """Delivery time type and the delivery window it reads (D80, D82)."""
 
     time_type: TimeType
-    at: TimeBound | None = None
+    window: TimeWindow
 
     def __post_init__(self) -> None:
-        if self.time_type is TimeType.TO_BE_AGREED:
-            if self.at is not None:
-                raise ValueError("TO_BE_AGREED has no time")
-            return
-        if self.at is None:
-            raise ValueError(f"{self.time_type} needs a time")
-        if self.time_type is TimeType.TERMIN and self.at.at is None:
-            raise ValueError("TERMIN needs a clock time")
+        first, last = self.window.earliest, self.window.latest
+        if self.time_type is TimeType.FIX:
+            if first.day != last.day:
+                raise ValueError("FIX is one day: Earliest and Latest on the same date")
+            if (first.at is None) != (last.at is None):
+                raise ValueError("FIX is a whole day or a clock time or range: both or neither")
+        elif self.time_type is TimeType.TERMIN and last.at is None:
+            raise ValueError("TERMIN needs a clock time on Latest")
 
     @classmethod
-    def fix(cls, day: date, at: time | None = None) -> DeliveryTime:
-        return cls(TimeType.FIX, TimeBound(day, at))
+    def fix(cls, day: date, start: time | None = None, end: time | None = None) -> DeliveryTime:
+        """A whole day, an exact time (start only) or a time range (start and end)."""
+        if start is None and end is not None:
+            raise ValueError("a FIX range needs a start")
+        window = TimeWindow(TimeBound(day, start), TimeBound(day, end or start))
+        return cls(TimeType.FIX, window)
 
     @classmethod
-    def termin(cls, day: date, at: time) -> DeliveryTime:
-        return cls(TimeType.TERMIN, TimeBound(day, at))
+    def termin(cls, earliest: TimeBound, latest: TimeBound) -> DeliveryTime:
+        return cls(TimeType.TERMIN, TimeWindow(earliest, latest))
 
     @classmethod
-    def eta(cls, day: date, at: time | None = None) -> DeliveryTime:
-        return cls(TimeType.ETA, TimeBound(day, at))
+    def eta(cls, earliest: TimeBound, latest: TimeBound) -> DeliveryTime:
+        return cls(TimeType.ETA, TimeWindow(earliest, latest))
 
     @classmethod
-    def to_be_agreed(cls) -> DeliveryTime:
-        return cls(TimeType.TO_BE_AGREED)
+    def to_be_agreed(cls, earliest: TimeBound, latest: TimeBound) -> DeliveryTime:
+        return cls(TimeType.TO_BE_AGREED, TimeWindow(earliest, latest))
 
 
 @dataclass(frozen=True)
@@ -208,7 +216,7 @@ class TimeCheckResult:
     # overall status; a non-mandatory OPEN or RISK is shown as a note.
     mandatory: bool
     # When handling starts, in UTC (convert to the location's time zone for display): the given
-    # planned handling; otherwise the arrival, or for FIX the fixed time if that is later.
+    # planned handling; otherwise the arrival, or for FIX its Earliest if that is later.
     handling_start: datetime | None = None
     # How long the vehicle waits from arrival until handling starts.
     wait: timedelta | None = None
@@ -228,7 +236,7 @@ def evaluate(
     """Compare a Node's planned arrival (and planned handling, if set) with the delivery time.
 
     Without `planned_handling` handling starts at arrival, except that a FIX delivery waits for
-    its fixed time. `handling_duration` only matters for TERMIN, whose deadline applies to the
+    its Earliest. `handling_duration` only matters for TERMIN, whose deadline applies to the
     end of unloading.
 
     A planned handling before the arrival is an input error and raises ValueError; Plan Check must
@@ -244,12 +252,12 @@ def evaluate(
     t = delivery.time_type
     mandatory = t in (TimeType.FIX, TimeType.TERMIN)
 
-    if t is TimeType.TO_BE_AGREED or delivery.at is None:
+    if t is TimeType.TO_BE_AGREED:
         return TimeCheckResult(CheckLevel.OPEN, TimeCheckReason.TIME_TO_BE_AGREED, mandatory=False)
 
-    bound = delivery.at
+    bound = delivery.window.latest
     arrival_utc = _utc(arrival)
-    start = _utc(bound.start_instant(location_tz))
+    start = _utc(delivery.window.earliest.start_instant(location_tz))
     end = _utc(bound.end_instant(location_tz))
 
     if planned_handling is not None:
