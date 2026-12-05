@@ -158,7 +158,18 @@ def test_fix_arriving_the_day_before_blocks() -> None:
     # The vehicle goes to a FIX unloading on the FIX day; arriving the day before is a wrong plan.
     result = evaluate(DeliveryTime.fix(NOV20), at(21, day=19), HEL)
     assert (result.level, result.reason) == (CheckLevel.BLOCKED, TimeCheckReason.WRONG_DAY)
-    assert result.handling_start == at(21, day=19)
+    assert result.handling_start == at(0)
+    assert result.wait == timedelta(hours=3)
+
+
+def test_fix_example_arriving_a_day_early_blocks_and_shows_the_wait() -> None:
+    # FIX 12.12. 10:00-14:00, vehicle on site 11.12. at 10:00: a wrong plan, 24 h of waiting
+    # that is not charged to the customer (D82).
+    fix_10_14 = DeliveryTime.fix(date(2026, 12, 12), time(10), time(14))
+    result = evaluate(fix_10_14, at(10, day=11, month=12), HEL)
+    assert (result.level, result.reason) == (CheckLevel.BLOCKED, TimeCheckReason.WRONG_DAY)
+    assert result.wait == timedelta(hours=24)
+    assert result.handling_start == at(10, day=12, month=12)
 
 
 def test_fix_arriving_the_day_before_blocks_even_if_handling_is_on_the_day() -> None:

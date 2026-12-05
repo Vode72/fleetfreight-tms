@@ -223,7 +223,8 @@ class TimeCheckResult:
     # When handling starts, in UTC (convert to the location's time zone for display): the given
     # planned handling or the arrival; for FIX its Earliest if that is later (the vehicle waits).
     handling_start: datetime | None = None
-    # How long the vehicle waits from arrival until handling starts.
+    # How long the vehicle waits from arrival until handling starts. For FIX the wait before
+    # Earliest is not charged to the customer (D82).
     wait: timedelta | None = None
     # Time left before the clock time (negative when late); only when the time has a clock time.
     # For TERMIN with a handling duration it is measured from the end of unloading.
@@ -277,8 +278,10 @@ def evaluate(
     if t is TimeType.FIX:
         # The vehicle comes on the FIX day and waits there for Earliest; arriving or handling on
         # another day is a wrong plan, not a wait.
+        # An early arrival without a planned handling still shows its wait until Earliest: the
+        # wait before the FIX time is not charged to the customer (D82).
         arrival_day = arrival_utc.astimezone(location_tz).date()
-        if arrival_day == bound.day and handling.astimezone(location_tz).date() == bound.day:
+        if planned_handling is None or handling.astimezone(location_tz).date() == bound.day:
             handling = max(handling, start)
         wrong_day = arrival_day != bound.day or handling.astimezone(location_tz).date() != bound.day
     wait = handling - arrival_utc if handling > arrival_utc else None
