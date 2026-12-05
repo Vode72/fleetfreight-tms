@@ -22,11 +22,14 @@ FIX is one day: Earliest and Latest are on the same date, either both dates only
 or both with a clock time (an exact time when equal, else a time range).
 
 Plan Check (D77), through `evaluate`:
-- FIX: arriving early is OK (the vehicle waits and handling starts at Earliest). Handling planned
-  before Earliest is BLOCKED (e.g. no early unloading: the warehouse is full or the goods go
-  straight onto another trailer); handling starting after Latest is BLOCKED. The start of
-  handling is what counts, also for a time range. No margin; the clock time is checked against
-  the location's opening hours separately.
+- FIX (D82 refinement, 5.12.2026): the day is what binds. Arriving early is OK: the vehicle
+  waits and handling starts at Earliest at the soonest, so there is no separate check for a
+  start before Earliest. Handling starting after Latest on the FIX day is late, a RISK, and the
+  dispatcher decides what to do (rule 8). Handling planned on another day than the FIX day is
+  BLOCKED: the trip or the order is wrong and must be corrected before Fix (e.g. the customer
+  moved the unloading of a running trip: correct the order's delivery window and replan). The
+  start of handling is what counts, also for a time range. No margin; the clock time is checked
+  against the location's opening hours separately.
 - TERMIN: Latest is a deadline ("by"), not a booking (D82 refinement), and Earliest only a
   recommendation. Arriving earlier is always OK and nobody waits for Earliest. When a handling
   duration is given, the end of unloading is compared with the deadline, otherwise the start of
@@ -99,9 +102,9 @@ class CheckLevel(StrEnum):
 class TimeCheckReason(StrEnum):
     ON_TIME = "on_time"
     WAITS = "waits"  # handling starts after arrival: FIX waits for its time, or a later plan
-    EARLY = "early"  # FIX: handling planned before the fixed time; not allowed
+    WRONG_DAY = "wrong_day"  # FIX: handling planned on another day; the data must be corrected
     WITHIN_MARGIN = "within_margin"  # TERMIN: less than the margin left before the deadline
-    LATE = "late"  # FIX or TERMIN: after the fixed time or the deadline
+    LATE = "late"  # FIX on its day or TERMIN: after the fixed time or the deadline
     AFTER_ETA = "after_eta"
     TIME_TO_BE_AGREED = "time_to_be_agreed"
 
@@ -216,7 +219,7 @@ class TimeCheckResult:
     # overall status; a non-mandatory OPEN or RISK is shown as a note.
     mandatory: bool
     # When handling starts, in UTC (convert to the location's time zone for display): the given
-    # planned handling; otherwise the arrival, or for FIX its Earliest if that is later.
+    # planned handling or the arrival; for FIX its Earliest if that is later (the vehicle waits).
     handling_start: datetime | None = None
     # How long the vehicle waits from arrival until handling starts.
     wait: timedelta | None = None
@@ -235,9 +238,10 @@ def evaluate(
 ) -> TimeCheckResult:
     """Compare a Node's planned arrival (and planned handling, if set) with the delivery time.
 
-    Without `planned_handling` handling starts at arrival, except that a FIX delivery waits for
-    its Earliest. `handling_duration` only matters for TERMIN, whose deadline applies to the
-    end of unloading.
+    Without `planned_handling` handling starts at arrival. A FIX delivery waits for its Earliest:
+    handling starts at Earliest at the soonest. FIX handling on another local day than the FIX
+    day is BLOCKED (wrong data), after Latest on the FIX day a RISK. `handling_duration` only
+    matters for TERMIN, whose deadline applies to the end of unloading.
 
     A planned handling before the arrival is an input error and raises ValueError; Plan Check must
     not pass one.
@@ -264,10 +268,15 @@ def evaluate(
         handling = _utc(planned_handling)
         if handling < arrival_utc:
             raise ValueError("planned_handling must not be before arrival")
-    elif t is TimeType.FIX:
-        handling = max(arrival_utc, start)
     else:
         handling = arrival_utc
+    wrong_day = False
+    if t is TimeType.FIX:
+        # A vehicle arriving early waits for Earliest; a handling planned on another day than
+        # the FIX day is wrong data, not a wait.
+        if planned_handling is None or handling.astimezone(location_tz).date() == bound.day:
+            handling = max(handling, start)
+        wrong_day = handling.astimezone(location_tz).date() != bound.day
     wait = handling - arrival_utc if handling > arrival_utc else None
 
     checked = handling
@@ -281,10 +290,10 @@ def evaluate(
         return TimeCheckResult(level, reason, mandatory, handling, wait, slack)
 
     if t is TimeType.FIX:
-        if handling < start:
-            return result(CheckLevel.BLOCKED, TimeCheckReason.EARLY)
+        if wrong_day:
+            return result(CheckLevel.BLOCKED, TimeCheckReason.WRONG_DAY)
         if late:
-            return result(CheckLevel.BLOCKED, TimeCheckReason.LATE)
+            return result(CheckLevel.RISK, TimeCheckReason.LATE)
     elif t is TimeType.TERMIN:
         if late:
             return result(CheckLevel.RISK, TimeCheckReason.LATE)

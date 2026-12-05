@@ -143,7 +143,7 @@ def test_naive_and_invalid_inputs_are_rejected() -> None:
         evaluate(BY_16, at(14), HEL, planned_handling=at(13))
 
 
-# --- FIX day: strict both ways ------------------------------------------------------------
+# --- FIX day: another day is wrong data (BLOCKED) -----------------------------------------
 
 
 @pytest.mark.parametrize("hour", [0, 7, 15, 23])
@@ -162,16 +162,17 @@ def test_fix_arriving_the_day_before_waits_for_the_day() -> None:
     assert result.handling_start == at(0)
 
 
-def test_fix_unloading_before_the_day_blocks() -> None:
+def test_fix_unloading_planned_the_day_before_blocks() -> None:
     result = evaluate(DeliveryTime.fix(NOV20), at(21, day=19), HEL, planned_handling=at(22, day=19))
     assert result.level is CheckLevel.BLOCKED
-    assert result.reason is TimeCheckReason.EARLY
+    assert result.reason is TimeCheckReason.WRONG_DAY
+    assert result.handling_start == at(22, day=19)
 
 
 def test_fix_after_the_day_blocks() -> None:
     result = evaluate(DeliveryTime.fix(NOV20), at(0, 1, day=21), HEL)
     assert result.level is CheckLevel.BLOCKED
-    assert result.reason is TimeCheckReason.LATE
+    assert result.reason is TimeCheckReason.WRONG_DAY
     assert result.slack is None
 
 
@@ -195,10 +196,10 @@ def test_fix_day_boundaries_on_dst_change_days(day: int, month: int) -> None:
     assert evaluate(fix, at(0, day=day + 1, month=month), HEL).level is CheckLevel.BLOCKED
 
 
-# --- FIX exact time and range: the start of handling counts -------------------------------
+# --- FIX exact time and range: late on the day is a RISK, another day BLOCKED -------------
 
 
-def test_fix_exact_time_waits_for_it_and_blocks_after_it() -> None:
+def test_fix_exact_time_waits_for_it_and_is_a_risk_after_it() -> None:
     fix_10 = DeliveryTime.fix(NOV20, time(10))
     early = evaluate(fix_10, at(9), HEL)
     assert (early.level, early.reason, early.wait) == (
@@ -210,12 +211,22 @@ def test_fix_exact_time_waits_for_it_and_blocks_after_it() -> None:
     assert evaluate(fix_10, at(10), HEL).level is CheckLevel.OK
     late = evaluate(fix_10, at(10, 5), HEL)
     assert (late.level, late.reason, late.slack) == (
-        CheckLevel.BLOCKED,
+        CheckLevel.RISK,
         TimeCheckReason.LATE,
         timedelta(minutes=-5),
     )
-    before = evaluate(fix_10, at(9), HEL, planned_handling=at(9, 30))
-    assert (before.level, before.reason) == (CheckLevel.BLOCKED, TimeCheckReason.EARLY)
+    assert late.mandatory
+
+
+def test_fix_handling_planned_before_the_fixed_time_waits_for_it() -> None:
+    # No separate check for a start before Earliest: the vehicle waits.
+    result = evaluate(DeliveryTime.fix(NOV20, time(10)), at(9), HEL, planned_handling=at(9, 30))
+    assert (result.level, result.reason, result.wait) == (
+        CheckLevel.OK,
+        TimeCheckReason.WAITS,
+        timedelta(hours=1),
+    )
+    assert result.handling_start == at(10)
 
 
 def test_fix_planned_handling_exactly_at_the_fixed_time_is_ok() -> None:
@@ -252,18 +263,78 @@ def test_fix_range_counts_the_start_of_handling_not_its_end() -> None:
     assert result.level is CheckLevel.OK
 
 
-def test_fix_range_start_after_it_blocks() -> None:
+def test_fix_range_start_after_it_on_the_day_is_a_risk() -> None:
     fix_10_12 = DeliveryTime.fix(NOV20, time(10), time(12))
     late = evaluate(fix_10_12, at(12, 1), HEL)
-    assert (late.level, late.reason) == (CheckLevel.BLOCKED, TimeCheckReason.LATE)
+    assert (late.level, late.reason) == (CheckLevel.RISK, TimeCheckReason.LATE)
     planned = evaluate(fix_10_12, at(11), HEL, planned_handling=at(12, 30))
-    assert (planned.level, planned.reason) == (CheckLevel.BLOCKED, TimeCheckReason.LATE)
+    assert (planned.level, planned.reason) == (CheckLevel.RISK, TimeCheckReason.LATE)
+    evening = evaluate(fix_10_12, at(23, 59), HEL)
+    assert (evening.level, evening.reason) == (CheckLevel.RISK, TimeCheckReason.LATE)
 
 
-def test_fix_range_handling_planned_before_it_blocks() -> None:
+def test_fix_range_handling_planned_before_it_waits() -> None:
     fix_10_12 = DeliveryTime.fix(NOV20, time(10), time(12))
     result = evaluate(fix_10_12, at(9), HEL, planned_handling=at(9, 45))
-    assert (result.level, result.reason) == (CheckLevel.BLOCKED, TimeCheckReason.EARLY)
+    assert (result.level, result.reason) == (CheckLevel.OK, TimeCheckReason.WAITS)
+    assert result.handling_start == at(10)
+
+
+@pytest.mark.parametrize("delivery", [DeliveryTime.fix(NOV20, time(10)), DeliveryTime.fix(NOV20)])
+def test_fix_handling_on_another_day_blocks(delivery: DeliveryTime) -> None:
+    next_day = evaluate(delivery, at(8, day=21), HEL)
+    assert (next_day.level, next_day.reason) == (CheckLevel.BLOCKED, TimeCheckReason.WRONG_DAY)
+    day_before = evaluate(delivery, at(8, day=19), HEL, planned_handling=at(11, day=19))
+    assert (day_before.level, day_before.reason) == (
+        CheckLevel.BLOCKED,
+        TimeCheckReason.WRONG_DAY,
+    )
+
+
+def test_fix_example_10_to_12_on_12_december() -> None:
+    # D82 refinement 5.12.2026: FIX 12.12. 10:00-12:00.
+    fix_10_12 = DeliveryTime.fix(date(2026, 12, 12), time(10), time(12))
+
+    def on(day: int, hour: int, minute: int = 0) -> datetime:
+        return at(hour, minute, day=day, month=12)
+
+    waits = evaluate(fix_10_12, on(12, 9, 30), HEL)
+    assert (waits.level, waits.reason, waits.wait) == (
+        CheckLevel.OK,
+        TimeCheckReason.WAITS,
+        timedelta(minutes=30),
+    )
+    assert waits.handling_start == on(12, 10)
+    inside = evaluate(fix_10_12, on(12, 11), HEL)
+    assert (inside.level, inside.reason) == (CheckLevel.OK, TimeCheckReason.ON_TIME)
+    late = evaluate(fix_10_12, on(12, 12, 4), HEL)
+    assert (late.level, late.reason, late.slack) == (
+        CheckLevel.RISK,
+        TimeCheckReason.LATE,
+        timedelta(minutes=-4),
+    )
+    next_day = evaluate(fix_10_12, on(12, 18), HEL, planned_handling=on(13, 10))
+    assert (next_day.level, next_day.reason) == (CheckLevel.BLOCKED, TimeCheckReason.WRONG_DAY)
+
+
+def test_fix_unloading_day_moved_on_a_running_trip() -> None:
+    # The customer moves the unloading of a running trip from 12.12. to 13.12. The trip's
+    # unloading Node plans the handling (arrival 10:00, unloading 10:30).
+    old = DeliveryTime.fix(date(2026, 12, 12), time(10), time(12))
+    new = DeliveryTime.fix(date(2026, 12, 13), time(10), time(12))
+
+    def check(delivery: DeliveryTime, day: int) -> tuple[CheckLevel, TimeCheckReason]:
+        arrival, handling = at(10, day=day, month=12), at(10, 30, day=day, month=12)
+        result = evaluate(delivery, arrival, HEL, planned_handling=handling)
+        return (result.level, result.reason)
+
+    assert check(old, 12) == (CheckLevel.OK, TimeCheckReason.WAITS)
+    # The order's window is corrected to 13.12. but the trip still unloads on 12.12.
+    assert check(new, 12) == (CheckLevel.BLOCKED, TimeCheckReason.WRONG_DAY)
+    # The trip is moved to 13.12. but the order still says 12.12.
+    assert check(old, 13) == (CheckLevel.BLOCKED, TimeCheckReason.WRONG_DAY)
+    # The order's window and the trip both on 13.12.
+    assert check(new, 13) == (CheckLevel.OK, TimeCheckReason.WAITS)
 
 
 def test_fix_wait_is_real_elapsed_time_across_spring_dst_change() -> None:
