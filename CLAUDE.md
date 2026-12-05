@@ -100,6 +100,7 @@ Uusi migraatio: `cd backend && uv run alembic revision -m "describe the change"`
 - **Ajotyypit:** SOLO, EMPTY_TRAILER, LOADED_TRAILER ja kuorma-auton kuormattu ajo (D17, D39), omilla hinnoillaan.
   Kulkumuoto ROAD, FERRY tai RAIL (D63; juna kuten saattamaton lautta, ilman Jobia).
 - **Kolme tilaketjua (R3, D50, D53):** Order, Trip (Luonnos → Suunniteltu → …) ja Job, kaikissa päätetila Peruttu.
+  Orderilla lisäksi päätetila Hylätty (tarjous tai vastaanotettu tilaus hylätty, D124).
   Laskutus kohdistuu orderiin toimituksen (IOD) jälkeen (D16).
 - **Voimassaolot jaksoina (D67):** jokaisesta voimassaolojaksosta oma rivi; uusiminen luo uuden rivin, historia säilyy. Kuljettajien pätevyydet ja kaluston kelpoisuudet ovat omissa tauluissaan (D70).
 - **Rekisteririvit arkistoidaan, ei poisteta (D72):** `archived_at`; poisto estetään (RESTRICT), jos riviin viitataan. Oma kuljetusliike viittaa oman yrityksen asiakasriviin (D73).

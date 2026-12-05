@@ -77,8 +77,8 @@ Neljä PR:ää järjestyksessä a → b → c → d, kukin oma revisionsa, demod
 - **Valmis kun:** maan taso voidaan laskea kannan raporteista, riskialueet ja jonohavainnot ovat kannassa lähteineen tai merkittyinä demoarvoiksi ✓
 
 #### 2B-3d Kustannusasetukset (rakenne; laskenta vaiheessa 6)
-- **Ennen 2B-3d:tä (D128):** `trucks.fuel_type` ja `trucks.emission_class` (domain-enumit) sekä valinnaiset `make`, `model`, `model_year` ja `vin` uudella revisiolla; tyhjä arvo → tietullilaskenta OPEN
-- Tiemaksut maittain akselimäärän, päästöluokan ja CO2-luokan mukaan (päästöluokka ja käyttövoima kalustossa D128:n mukaan; kaluston CO2-luokka avoin, D128 ei kata sitä)
+- **Ennen 2B-3d:tä (D128):** `trucks.fuel_type` ja `trucks.emission_class` (domain-enumit), `trucks.co2_emission_class` (1–5, tyhjä sallittu) ja `trucks.co2_class_valid_until` sekä valinnaiset `make`, `model`, `model_year` ja `vin` uudella revisiolla; tyhjä päästö- tai CO₂-luokka → tietullilaskenta OPEN
+- Tiemaksut maittain akselimäärän, päästöluokan ja CO2-luokan mukaan (käyttövoima, Euro-päästöluokka ja CO2-luokka kalustossa D128:n mukaan)
 - Polttoainelisän indeksi, valuutat ja kurssit (SEK, PLN, DKK, NOK), `pallet_types`
 - **Valmis kun:** tiemaksun, polttoainelisän ja valuuttamuunnoksen lähtötiedot ovat kannassa
 
@@ -172,10 +172,11 @@ Tehdään ennen 2C-1:tä, koska orderit viittaavat yhteyshenkilöihin ja asiakka
 - **Asiakasprofiili (D122):** uudet sarakkeet ovat tyhjiä sallivia (olemassa olevat rivit); `customers`: käyntiosoite `street`, `postal_code`, `city` (katu keksitty, D68); laskutusosoite `billing_*` (tyhjä = käyntiosoite); `payment_terms_days`, `credit_limit_cents`, `vat_id` (ALV-tunnus; `business_id` on kansallinen yritystunnus), `eori`, `note_internal`, `note_documents` (D121); uusi taulu `customer_references`
 - **Yhteyshenkilöt (D123):** uusi taulu `contacts` (kohde tasan yksi: asiakas, kuljetusliike tai paikka; rooli, kieli, enintään yksi ensisijainen per kohde ja rooli, arkistointi); `carriers` ja `locations`: `note_internal`, `note_documents` (D121)
 - **Kuljettajan yhteystiedot (D123):** `drivers`: `phone`, `email`, `instruction_language`
+- **Kuljetusliikkeen tunnukset (D125):** `carriers.vat_id`; oman kuljetusliikkeen rivi lukee `business_id`:n ja `vat_id`:n asiakasriviltä (D73), ei kahteen kertaan
 - **Vakuutukset (D125):** uusi jaksotaulu `carrier_insurances` (`document_id` lisätään 2C-3:ssa, kun `documents` on olemassa); olemassa olevan sarakkeen `carriers.liability_insurance_valid_until` arvot siirretään liability-riveiksi ja sarake poistetaan samassa migraatiossa (malli ja `seed_demo_data` päivitetään)
 - **Domain:** `domain/credit.py` puhtaana laskentafunktiona (käytettävissä oleva luotto johdetaan); luottorajaesto (D117) ja kytkentä ordereihin ja laskuihin tehdään 2C-2:ssa, kun `orders` ja `holds` ovat olemassa; `domain/insurance.py` (Plan Check -säännöt)
 - Demodata: yhteyshenkilöt, asiakasprofiilit ja vakuutukset keksittyinä (sääntö 5, `*.example.com`)
-- **Testit:** yksi ensisijainen yhteyshenkilö per kohde ja rooli, kohde tasan yksi (CHECK), käytettävissä olevan luoton laskenta, vakuutus vanhentunut ajon aikana → BLOCKED, puuttuu → OPEN, vanhenee 30 päivän sisällä → huomio, vakuutusjaksot eivät mene päällekkäin, migraatio siirtää vastuuvakuutuksen voimassaolon
+- **Testit:** yksi ensisijainen yhteyshenkilö per kohde ja rooli, kohde tasan yksi (CHECK), käytettävissä olevan luoton laskenta, rahtivakuutus vanhentunut ajon aikana → BLOCKED, puuttuu → OPEN, vanhenee 30 päivän sisällä → huomio, vastuuvakuutus vanhentunut → RISK ja puuttuva ei tuota tulosta, vakuutusjaksot eivät mene päällekkäin, migraatio siirtää vastuuvakuutuksen voimassaolon
 - **Valmis kun:** taulut ja sarakkeet ovat kannassa, vastuuvakuutus on yhdessä paikassa ja demodata siemennetään idempotentisti
 
 ### 2C Kuorma ja keikka · tulossa
@@ -203,13 +204,13 @@ Tehdään ennen 2C-1:tä, koska orderit viittaavat yhteyshenkilöihin ja asiakka
   - **Domain:** `domain/document_flow.py`, `domain/holds.py` (estojen vaikutus ja periytyminen, vapautusoikeudet), `domain/responsibility.py` (ota, palauta, ota toiselta), `domain/trip_edit.py` (tason 1 sallitut muutokset), `domain/appointments.py` (varaus, siirto, Plan Check -säännöt), johdettujen tapahtumien sääntö `domain/handling.py`:ssä; `domain/time_types.py` päivitetty (Termin = vain takaraja, Earliest ja Latest suosituksia, aikatyyppi vain toimituksella; FIX-myöhästyminen samana päivänä RISK, eri päivä BLOCKED, 5.12.2026)
   - **Testit:** estot jokaiselle tilasiirtymälle (sallittu / 409 `hold_planning`, `hold_execution`, `hold_invoicing`), asiakkaan eston periytyminen, vapautusoikeudet rooleittain (planner / admin / viewer 403), johdetun tapahtuman synty ja peruutus, vastuujaksot (yksi avoin, ota toiselta, palautus, sulkeminen ja peruminen), kevyt muokkaus vs. resurssimuutos (409 `correction_required`), korjaus ei muuta toteutunutta, aikavarauksen siirto säilyttää historian, `booking_required` ilman varausta → OPEN / RISK, aikatyypit D82-taulukon mukaan (FIX: myöhästyminen samana päivänä RISK, eri päivä BLOCKED, purkuajan siirto käynnissä olevalla keikalla; Termin: aikainen saapuminen OK, myöhästyminen ja 30 min marginaali RISK; ETA; Sovittava OPEN), dokumenttipuu D65-skenaarion datalla
 - **Tietomallin tarkennukset ennen 2C-1:tä (D121–D129; hyväksytty 5.12.2026):**
-  - **2C-1 orderit:** `orders`: lämpötilan asetus, vaihteluväli ja toleranssi, ilmoitettu arvo ja valuutta, muistiinpanot `note_internal`, `note_carrier`, `note_freight_exchange` (D121); `payer_customer_id` ja `contact_id` (D123); `source`, `quote_valid_until` ja tilat Tarjous, Tarjottu, Vastaanotettu ja Hylätty (D124)
+  - **2C-1 orderit:** `temperature_requirements`: asetuslämpötila, min, max ja aikatoleranssi (orderin ainoa lämpötilavaatimus, ei `orders`-sarakkeita, D121); `orders`: ilmoitettu arvo ja valuutta, muistiinpanot `note_internal`, `note_carrier`, `note_freight_exchange` (D121); `payer_customer_id` ja `contact_id` (D123); `source`, `quote_valid_until` ja tilat Tarjous, Tarjottu, Vastaanotettu ja Hylätty (D124)
   - **2C-2 tripit:** `holds`-kohteeksi `carrier_id` ja kategoriaksi `insurance` (D125); luottorajan ylitys → järjestelmän asettama luottorajaesto (D122, D117); uusi taulu `audit_log` (D129)
   - **2C-3:** `carrier_insurances.document_id` (D125); `documents.type`-luettelo (aiempi ja uusi yhdistettynä) ja käsittelytila `processing_status`, `processed_by`, `processed_at` (D127)
   - **Ei toimipisteitä v1:ssä (D126):** ei `branches`-taulua eikä `branch_id`-sarakkeita
   - **Domain:** `domain/order_states.py` (tarjous- ja vastaanottopolku), `domain/audit.py` (muutosloki), korkean riskin kuorman luettelo ja arvoraja (D121)
-  - **Testit:** lämpötilan CHECK (min ≤ asetus ≤ max, kaikki tyhjiä ilman vaatimusta), korkean riskin kuorma + yöpyminen muualla kuin sertifioidulla turvaparkilla → RISK, tarjous ei näy suunnittelussa eikä vie kapasiteettia, hylkäys vaatii syyn, hyväksyntä siirtää tilaan Avoin, luottorajan ylitys → ehdotettu esto, kuljetusliikkeen esto → 409 `hold_planning`, muutosloki samassa transaktiossa, lokia ei voi muokata eikä poistaa, dokumenttityypin CHECK
-  - **Avoimet ennen 2C-1:tä:** (1) lämpötilan kentät `orders`-sarakkeiksi vai olemassa olevaan `temperature_requirements`-tauluun (D121; ehdotus: `temperature_requirements`, yksi paikka lämpötilavaatimukselle); (2) saako `carriers` myös `vat_id`:n, ja kumpi tunnus oman kuljetusliikkeen rivillä luetaan asiakasriviltä (D73, D122); (3) tarkistetaanko Plan Checkissä rahtivakuutuksen lisäksi vastuuvakuutus (D125); (4) uusien Order-tilojen (Tarjous, Tarjottu, Vastaanotettu, Hylätty) väriryhmät (D51, D124)
+  - **Testit:** `temperature_requirements`-rivin CHECK (min ≤ asetus ≤ max), korkean riskin kuorma + yöpyminen muualla kuin sertifioidulla turvaparkilla → RISK, tarjous ei näy suunnittelussa eikä vie kapasiteettia, hylkäys vaatii syyn, hyväksyntä siirtää tilaan Avoin, luottorajan ylitys → ehdotettu esto, kuljetusliikkeen esto → 409 `hold_planning`, muutosloki samassa transaktiossa, lokia ei voi muokata eikä poistaa, dokumenttityypin CHECK
+  - **Ratkaistu 5.12.2026 (Toni):** lämpötilavaatimus vain `temperature_requirements`-taulussa (D121); `carriers.vat_id`, ja oma kuljetusliike lukee tunnukset asiakasriviltä (D122, D125); vastuuvakuutus vanhentunut → RISK, puuttuu → ei tarkistusta (D125); väriryhmät Tarjous, Tarjottu ja Vastaanotettu → Avoin, Hylätty → Peruttu (D51); kaluston CO₂-luokka (D128)
 - **Avoimet ennen 2C:tä (ff-logistiikka 5.12.2026, D80-, D82- ja D120-tarkennukset; Tonin päätettäväksi):**
   - Kesäajan siirrossa puuttuva kellonaika pitää hylätä jo orderia tallennettaessa (paikan aikavyöhyke), ei vasta Plan Checkissä: validointifunktio 2C-1:ssä
   - Aikavaraus (D120) ja orderin aika: varattu ikkuna määrää käsittelyn alun (`planned_handling` = myöhäisin saapuminen ja varauksen alku), jolloin Termin vertaa varauksen alkua + käsittelyaikaa; onko saapuminen ennen varattua ikkunaa RISK vai OK ja odotus; varoitus, jos varaus päättyy Termin-ajan jälkeen tai osuu FIX-ajan ulkopuolelle; varaustarkistuksen pakollisuus (D77)
@@ -229,7 +230,7 @@ Tehdään ennen 2C-1:tä, koska orderit viittaavat yhteyshenkilöihin ja asiakka
 - **Valmis kun:** jokainen sallittu ja kielletty siirtymä on testattu
 
 ### Tilatokenit (D51) · tulossa
-- Tilat väriryhmiksi CSS-muuttujina molempiin teemoihin, Trip Luonnos ryhmään Avoin (D53)
+- Tilat väriryhmiksi CSS-muuttujina molempiin teemoihin, Trip Luonnos ryhmään Avoin (D53); Order Tarjous, Tarjottu ja Vastaanotettu ryhmään Avoin ja Hylätty ryhmään Peruttu (D51-tarkennus, D124)
 - Teeman esikatselu väriryhmien mukaan
 
 ### Demodata · jatkuu alavaiheittain
