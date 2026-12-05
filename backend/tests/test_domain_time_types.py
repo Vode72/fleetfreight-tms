@@ -154,12 +154,26 @@ def test_fix_day_is_ok_at_any_hour(hour: int) -> None:
     assert result.mandatory
 
 
-def test_fix_arriving_the_day_before_waits_for_the_day() -> None:
+def test_fix_arriving_the_day_before_blocks() -> None:
+    # The vehicle goes to a FIX unloading on the FIX day; arriving the day before is a wrong plan.
     result = evaluate(DeliveryTime.fix(NOV20), at(21, day=19), HEL)
-    assert result.level is CheckLevel.OK
-    assert result.reason is TimeCheckReason.WAITS
-    assert result.wait == timedelta(hours=3)
-    assert result.handling_start == at(0)
+    assert (result.level, result.reason) == (CheckLevel.BLOCKED, TimeCheckReason.WRONG_DAY)
+    assert result.handling_start == at(21, day=19)
+
+
+def test_fix_arriving_the_day_before_blocks_even_if_handling_is_on_the_day() -> None:
+    fix_10 = DeliveryTime.fix(NOV20, time(10))
+    result = evaluate(fix_10, at(18, day=19), HEL, planned_handling=at(10))
+    assert (result.level, result.reason) == (CheckLevel.BLOCKED, TimeCheckReason.WRONG_DAY)
+
+
+def test_fix_arriving_at_midnight_of_the_day_is_ok() -> None:
+    result = evaluate(DeliveryTime.fix(NOV20, time(10)), at(0), HEL)
+    assert (result.level, result.reason, result.wait) == (
+        CheckLevel.OK,
+        TimeCheckReason.WAITS,
+        timedelta(hours=10),
+    )
 
 
 def test_fix_unloading_planned_the_day_before_blocks() -> None:

@@ -22,12 +22,14 @@ FIX is one day: Earliest and Latest are on the same date, either both dates only
 or both with a clock time (an exact time when equal, else a time range).
 
 Plan Check (D77), through `evaluate`:
-- FIX (D82 refinement, 5.12.2026): the day is what binds. Arriving early is OK: the vehicle
-  waits and handling starts at Earliest at the soonest, so there is no separate check for a
-  start before Earliest. Handling starting after Latest on the FIX day is late, a RISK, and the
-  dispatcher decides what to do (rule 8). Handling planned on another day than the FIX day is
-  BLOCKED: the trip or the order is wrong and must be corrected before Fix (e.g. the customer
-  moved the unloading of a running trip: correct the order's delivery window and replan). The
+- FIX (D82 refinement, 5.12.2026): the day is what binds; the customer pays extra for a fixed
+  unloading and the vehicle goes there for the FIX time. Arriving before Earliest on the FIX day
+  is OK: the vehicle waits and handling starts at Earliest at the soonest, so there is no
+  separate check for a start before Earliest. Handling starting after Latest on the FIX day is
+  late, a RISK, and the dispatcher decides what to do (rule 8). An arrival or a handling planned
+  on another day than the FIX day, before or after it, is BLOCKED: the trip or the order is
+  wrong and must be corrected before Fix (e.g. the customer moved the unloading of a running
+  trip: correct the order's delivery window and replan). The
   start of handling is what counts, also for a time range. No margin; the clock time is checked
   against the location's opening hours separately.
 - TERMIN: Latest is a deadline ("by"), not a booking (D82 refinement), and Earliest only a
@@ -238,9 +240,10 @@ def evaluate(
 ) -> TimeCheckResult:
     """Compare a Node's planned arrival (and planned handling, if set) with the delivery time.
 
-    Without `planned_handling` handling starts at arrival. A FIX delivery waits for its Earliest:
-    handling starts at Earliest at the soonest. FIX handling on another local day than the FIX
-    day is BLOCKED (wrong data), after Latest on the FIX day a RISK. `handling_duration` only
+    Without `planned_handling` handling starts at arrival. A FIX delivery waits for its Earliest
+    on the FIX day: handling starts at Earliest at the soonest. A FIX arrival or handling on
+    another local day than the FIX day is BLOCKED (wrong plan), handling after Latest on the FIX
+    day a RISK. `handling_duration` only
     matters for TERMIN, whose deadline applies to the end of unloading.
 
     A planned handling before the arrival is an input error and raises ValueError; Plan Check must
@@ -272,11 +275,12 @@ def evaluate(
         handling = arrival_utc
     wrong_day = False
     if t is TimeType.FIX:
-        # A vehicle arriving early waits for Earliest; a handling planned on another day than
-        # the FIX day is wrong data, not a wait.
-        if planned_handling is None or handling.astimezone(location_tz).date() == bound.day:
+        # The vehicle comes on the FIX day and waits there for Earliest; arriving or handling on
+        # another day is a wrong plan, not a wait.
+        arrival_day = arrival_utc.astimezone(location_tz).date()
+        if arrival_day == bound.day and handling.astimezone(location_tz).date() == bound.day:
             handling = max(handling, start)
-        wrong_day = handling.astimezone(location_tz).date() != bound.day
+        wrong_day = arrival_day != bound.day or handling.astimezone(location_tz).date() != bound.day
     wait = handling - arrival_utc if handling > arrival_utc else None
 
     checked = handling
