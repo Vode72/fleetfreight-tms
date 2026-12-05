@@ -1,6 +1,6 @@
 # Vaihe 2: tietomalli
 
-Tila: **käynnissä** (2A, tietomalli v1, 2B-1, 2B-2, 2B-3a, 2B-3b ja 2B-3e valmiit; 2B-3c osat 1 ja 2 tehty, osa 3 kun 2C tarvitsee; D98 tehty, D97–D100 Ehdotus; rekisterinäkymät ja muokkaus (osat 1 ja 2a) yhdistetty, PR #46 ja #49–#54; turvaparkkien karttahaku (D114 osa 1) työn alla; D102, D112 ja D114 Ehdotus; tietomallin tarkennukset ennen 2C:tä D116–D120 sekä D80-, D82- ja D97-tarkennus hyväksytty 4.12.2026; D82:n FIX-tarkennus (myöhästyminen RISK, eri päivä BLOCKED) 5.12.2026) · Päivitetty 5.12.2026
+Tila: **käynnissä** (2A, tietomalli v1, 2B-1, 2B-2, 2B-3a, 2B-3b ja 2B-3e valmiit; 2B-3c osat 1 ja 2 tehty, osa 3 kun 2C tarvitsee; D98 tehty, D97–D100 Ehdotus; rekisterinäkymät ja muokkaus (osat 1 ja 2a) yhdistetty, PR #46 ja #49–#54; turvaparkkien karttahaku (D114 osa 1) työn alla; D102, D112 ja D114 Ehdotus; tietomallin tarkennukset ennen 2C:tä D116–D120 sekä D80-, D82- ja D97-tarkennus hyväksytty 4.12.2026; tarkennukset ennen 2C-1:tä D121–D129 hyväksytty 5.12.2026, 2B-täydennys tulossa; D82:n FIX-tarkennus (myöhästyminen RISK, eri päivä BLOCKED) 5.12.2026) · Päivitetty 5.12.2026
 
 Tavoite: koko tietomalli v1 (`suunnitelma.md` luku 3) Alembic-revisioina, tilakoneet testeineen ja
 yhdistetty demodata, jonka päälle vaiheen 4 läpimenevä polku rakennetaan. Taulut luodaan luvun 3
@@ -67,7 +67,7 @@ Neljä PR:ää järjestyksessä a → b → c → d, kukin oma revisionsa, demod
 
 #### 2B-3c Linjat ja reititys · osa 1 tehty (D94), osa 2 tehty (D96)
 - **Osa 1, PR (2B-3c-1, D94):** `line_operators`, `vessels` ja `vessel_adr_classes` (sallittu, kielletty, ennakkohyväksyntä), `line_routes` (yksi suunta, check-in-, cut-off- ja DG-ilmoitusoletukset) ja `line_route_stops`, viikkorytmi `line_schedules` + `line_schedule_calls` (paikallisajat päiväsiirtymin) sekä **lähdöt** `line_departures` + `line_departure_calls` (pysähdyskohtaiset ajat, cut-off, arvio lähteineen, tila). Lähtöjen luonti lisää vain puuttuvat (`domain/lines.py`), revisio 8df1bdeac8a3. Demo: 5 operaattoria, 8 alusta, 22 reittiä (D62 molempiin suuntiin ja D63:n junat), lähdöt 8 viikoksi
-- **Osa 2, PR (2B-3c-2, D96):** `routing_preferences` (D64; lähtö- ja kohdemaa, porttisatama ulkomaan puolella, lauttareitti, jatko maantie tai juna, rajanylitys, prioriteetti; tarkempi korvaa) ja `ltl_linehauls` (runkolinjat terminaalien välillä, lähtöpäivät ja -aika, cut-off, saapuminen, toimitusaikalupaus arkipäivinä, thermo vain kylmäterminaalien välillä). `domain/routing.py` (ehdotusten haku, arkipäivälaskenta), revisio 6b0acbaf3f8c. Demo: 48 ehdotusta (13 maata vientiin ja tuontiin), 10 runkolinjaa ma–pe D+1, joista 6 thermo
+- **Osa 2, PR (2B-3c-2, D96):** `routing_preferences` (D64; lähtö- ja kohdemaa, kauttakulkupiste ulkomaan puolella, lauttareitti, jatko maantie tai juna, rajanylityspaikka, prioriteetti; tarkempi korvaa) ja `ltl_linehauls` (runkolinjat terminaalien välillä, lähtöpäivät ja -aika, cut-off, saapuminen, toimitusaikalupaus arkipäivinä, thermo vain kylmäterminaalien välillä). `domain/routing.py` (ehdotusten haku, arkipäivälaskenta), revisio 6b0acbaf3f8c. Demo: 48 ehdotusta (13 maata vientiin ja tuontiin), 10 runkolinjaa ma–pe D+1, joista 6 thermo
 - **Osa 3, PR (2B-3c-3):** `customs_areas` (D48) jaksoina virallisista lähteistä ja `adr_rules`-rakenne (sisältö ennen vaihetta 5, luku 3C)
 - **Myöhemmin:** junan kuormaprofiili (vaihe 5), RID junan vaarallisille aineille (D46)
 - **Valmis kun:** demon linjavuorot ja reititysehdotukset ovat kannassa, ja versioidut taulut tukevat voimassaoloa
@@ -77,7 +77,8 @@ Neljä PR:ää järjestyksessä a → b → c → d, kukin oma revisionsa, demod
 - **Valmis kun:** maan taso voidaan laskea kannan raporteista, riskialueet ja jonohavainnot ovat kannassa lähteineen tai merkittyinä demoarvoiksi ✓
 
 #### 2B-3d Kustannusasetukset (rakenne; laskenta vaiheessa 6)
-- Tiemaksut maittain akselimäärän, päästöluokan ja CO2-luokan mukaan; kalustoon päästö- ja CO2-luokka uudella revisiolla
+- **Ennen 2B-3d:tä (D128):** CO₂-luokan `valid_until` pakollinen: luokat 1, 4 ja 5 domain-vakiolla `OPEN_ENDED_DATE` = 9999-12-31 (käyttöliittymässä "toistaiseksi", käännösavain en/fi), luokat 2 ja 3 todellisella päättymispäivällä (uudelleenluokittelu kuuden vuoden kuluttua ensirekisteröinnistä); uusi jakso alkaa vasta, kun vanha on päätetty (D67); `trucks.fuel_type` ja `trucks.emission_class` (domain-enumit), CO₂-luokka jaksoina `equipment_qualifications`-tauluun (tyyppi `co2_class`, arvo 1–5 `class_code`-sarakkeessa, vain vetäjälle tai kuorma-autolle: `EquipmentQualificationType`-enumiin `co2_class`, tyyppiluettelon CHECK `ck_equipment_qualifications_type` luodaan uudelleen, uusi CHECK `type <> 'co2_class' OR (truck_id IS NOT NULL AND class_code IN ('1'..'5'))` ja oma sääntö domainin kohdetarkistukseen) sekä valinnaiset `make`, `model`, `model_year` ja `vin` uudella revisiolla; tyhjä päästöluokka tai ajopäivänä voimassa olevan CO₂-luokan puuttuminen → tietullilaskenta OPEN; testit: luokan vaihtuessa ajopäivän luokka haetaan oikeasta jaksosta, jaksot eivät mene päällekkäin, arvo 1–5
+- Tiemaksut maittain akselimäärän, päästöluokan ja CO2-luokan mukaan (käyttövoima, Euro-päästöluokka ja CO2-luokka kalustossa D128:n mukaan)
 - Polttoainelisän indeksi, valuutat ja kurssit (SEK, PLN, DKK, NOK), `pallet_types`
 - **Valmis kun:** tiemaksun, polttoainelisän ja valuuttamuunnoksen lähtötiedot ovat kannassa
 
@@ -166,6 +167,26 @@ Tonin hyväksymä rajaus 3.12.2026: ensin haku (vain luku), omat arviot (`parkin
 - **Demodata:** 12 uutta keksittyä turvaparkkia käytäville (Hamina, Södertälje, Malmö, Kaunas, Poznań, Stryków, Kamen, Venlo, Antwerpen, Lyon, La Jonquera, Verona): kaikki sertifikaattitasot, vain vanhentunut sertifikaatti (Kaunas), vartiointi ilman sertifikaattia (Malmö), puuttuvia tietoja (Stryków, Verona) ja Verona ilman koordinaatteja.
 - **Myöhemmin:** osa 2 omat arviot; palvelut ja varattavuus voivat olla "ei tiedossa" (nyt tyhjä lista ja `false` tarkoittavat "ei"; vaatii revision, ff-logistiikka 3.12.2026); paikan suurin yhdistelmän pituus (täysperä ja HCT eivät mahdu 16,5 m:n paikalle; D61, D112), Tonin päätettäväksi; haku tripiltä legin päivillä ja reitin käytävältä (2C); aukiolo pysähdyksen aikana; yöhinnan valuuttamuunnos (2B-3d); alueen ISO 3166-2 -koodi riskitasoa varten.
 
+### 2B-täydennys: osapuolten lisätiedot (D122, D123, D125) · tulossa
+Tehdään ennen 2C-1:tä, koska orderit viittaavat yhteyshenkilöihin ja asiakkaan luottorajaan.
+- **Asiakasprofiili (D122):** uudet sarakkeet ovat tyhjiä sallivia (olemassa olevat rivit); `customers`: käyntiosoite `street`, `postal_code`, `city` (katu keksitty, D68); laskutusosoite `billing_*` (tyhjä = käyntiosoite); `payment_terms_days`, `credit_limit_cents`, `vat_id` (ALV-tunnus; `business_id` on kansallinen yritystunnus), `eori`, `note_internal`, `note_documents` (D121); uusi taulu `customer_references`
+- **Yhteyshenkilöt (D123):** uusi taulu `contacts` (kohde tasan yksi: asiakas, kuljetusliike tai paikka; rooli, kieli, enintään yksi ensisijainen per kohde ja rooli, arkistointi); `carriers` ja `locations`: `note_internal`, `note_documents` (D121)
+- **Kuljettajan yhteystiedot (D123):** `drivers`: `phone`, `email`, `instruction_language`
+- **Kuljetusliikkeen tunnukset (D125):** `carriers.vat_id`; oman kuljetusliikkeen rivi lukee `business_id`:n ja `vat_id`:n asiakasriviltä (D73), ei kahteen kertaan: nykyinen CHECK `ck_carriers_own_link` pitää jo `business_id`:n tyhjänä omalla rivillä, ja sama ehto laajennetaan `vat_id`:hen (uusi revisio; `domain.parties` lukee tunnukset asiakasriviltä)
+- **Vakuutukset (D125):** uusi jaksotaulu `carrier_insurances` (`document_id` lisätään 2C-3:ssa, kun `documents` on olemassa); olemassa olevan sarakkeen `carriers.liability_insurance_valid_until` arvot siirretään liability-riveiksi ja sarake poistetaan samassa migraatiossa (malli ja `seed_demo_data` päivitetään)
+- **Kauttakulkupiste ja rajanylityspaikka (D64, D96, tarkennus 5.12.2026):** termi "gateway" poistuu ja rajanylityksen sarakkeet nimetään samassa migraatiossa:
+  - `routing_preferences`: sarakkeet `gateway_location_id` → `via_point_id` ja `gateway_location_type` → `via_point_type`; rajoitteiden ja indeksien nimet `fk_routing_preferences_gateway` → `fk_routing_preferences_via_point`, `ix_routing_preferences_gateway_location_id` → `ix_routing_preferences_via_point_id`; CHECK `ck_routing_preferences_legs` pitää nimensä, ja vain sen sarakeviittaukset muuttuvat
+  - koodi: `db/models.py`, `domain/routing.py` (`has_gateway` → `has_via_point`, `validate_gateway_on_route` → `validate_via_point_on_route`, virheviestit ja docstringit), `scripts/seed_demo_data.py` (`gateway`-kentät, -muuttujat, kommentit ja docstringit → `via_point`), testit `test_domain_routing.py`, `test_routing_db.py` ja `test_seed_demo_data.py`; API-tyypit generoidaan uudelleen, jos kenttä näkyy API:ssa
+  - valmis revisio `6b0acbaf3f8c` jää ennalleen (sääntö 2); nimenmuutos tehdään uudessa revisiossa
+  - HTTP-virhe "Bad gateway" (502) frontendin testissä on tekninen termi eikä muutu
+  - **Rajanylityspaikka (hyväksytty 5.12.2026, Toni):** rajanylityksen sarakkeet nimetään samassa migraatiossa, jotta `via_point_*` (satama tai rautatieterminaali) ja rajanylitys eivät sekoitu:
+    - `routing_preferences`: `via_location_id` → `crossing_location_id`, `via_location_type` → `crossing_location_type`; `fk_routing_preferences_via` → `fk_routing_preferences_crossing`, `ix_routing_preferences_via_location_id` → `ix_routing_preferences_crossing_location_id`; CHECK `ck_routing_preferences_legs` pitää nimensä, ja vain sen sarakeviittaukset muuttuvat
+    - koodi: `db/models.py`, `domain/routing.py` (`has_via` → `has_crossing` ja docstringit; virheviesti "a border crossing" on jo kunnossa eikä muutu), `scripts/seed_demo_data.py` (`_RoutingSpec.via` ja `via`-parametri → `crossing`), testit `test_domain_routing.py`, `test_routing_db.py` ja `test_seed_demo_data.py`; API-tyypit generoidaan uudelleen, jos kenttä näkyy API:ssa
+- **Domain:** `domain/credit.py` puhtaana laskentafunktiona (käytettävissä oleva luotto johdetaan); luottorajaesto (D117) ja kytkentä ordereihin ja laskuihin tehdään 2C-2:ssa, kun `orders` ja `holds` ovat olemassa; `domain/insurance.py` (Plan Check -säännöt)
+- Demodata: yhteyshenkilöt, asiakasprofiilit ja vakuutukset keksittyinä (sääntö 5, `*.example.com`)
+- **Testit:** oman kuljetusliikkeen tunnukset tulevat asiakasriviltä ja omalla rivillä `vat_id` on tyhjä (CHECK), yksi ensisijainen yhteyshenkilö per kohde ja rooli, kohde tasan yksi (CHECK), käytettävissä olevan luoton laskenta, rahtivakuutus vanhentunut ajon aikana → BLOCKED, puuttuu → OPEN, vanhenee 30 päivän sisällä → huomio, vastuuvakuutus vanhentunut → RISK ja puuttuva ei tuota tulosta, vakuutusjaksot eivät mene päällekkäin, migraatio siirtää vastuuvakuutuksen voimassaolon
+- **Valmis kun:** taulut ja sarakkeet ovat kannassa, vastuuvakuutus on yhdessä paikassa ja demodata siemennetään idempotentisti
+
 ### 2C Kuorma ja keikka · tulossa
 - Kuorma: `orders` (tyypit D54, kuormatyyppi D37, tavaralaji D56; noudolle ja toimitukselle pakolliset Earliest ja Latest suosituksena, toimitukselle aikatyyppi, joka kertoo ikkunan sitovat rajat, D80- ja D82-tarkennus 4.12.2026: `domain/time_types.py` päivitetty), `order_lines`, `dangerous_goods`, `temperature_requirements`
 - Keikka: `jobs`, `round_trips` (D86), `trips`, `nodes`, `legs` ja `leg_trips` (D55), `order_nodes`, `line_bookings`, `handling_events`, `deviations`, `seals`
@@ -177,7 +198,7 @@ Tonin hyväksymä rajaus 3.12.2026: ensin haku (vain luku), omat arviot (`parkin
 - Poikkeusluvat (D85): `exemption_permits` (maa, rajoitus tai rajoitustyyppi, ajoneuvo tai trippi, lupanumero, voimassaolojakso D67, liitedokumentti)
 - Noden aikaikkuna = orderin vaatimus; varattu aika ja varausnumero `node_appointments`-taulussa (D82-tarkennus, D120)
 - **Rajanylitys legillä (D92):** valinnainen "kautta"-rajanylityspaikka legille tai Node, kun rajalla on tullipysähdys (D48), jotta Plan Check voi käyttää rajan tilaa
-- **Avoimet ennen 2C:tä (ff-logistiikka 19.11.2026, D80):** orderin ajan muutoshistoria täsmällisyys-KPI:tä varten; aukioloajat viikonpäivittäin ja poikkeuspäivät `locations`-tauluun; jaetussa orderissa (D22) ajat molempiin osiin
+- **Avoimet ennen 2C:tä (ff-logistiikka 19.11.2026, D80):** ~~orderin ajan muutoshistoria täsmällisyys-KPI:tä varten~~ (ratkaistu: `audit_log`, D129); aukioloajat viikonpäivittäin ja poikkeuspäivät `locations`-tauluun; jaetussa orderissa (D22) ajat molempiin osiin
 - **2C-2: kuljettajaohje ja kuljetustilaus (D97–D99):**
   - **Lauttaosuus (D97):** lähtö (lautta/juna) päättyy satamaan, kärry jää irtoperänä, satama → purku → terminaali on oma Jobinsa, jossa vetäjä vaihtuu (alihankinta). Satamasolmun aikakentän nimi on "Noudettavissa alkaen" (lähdön saapumisaika), ei "Depart latest"
   - **Korjaustila (D97):** tripin versio ja korjaustilan sarakkeet; vahvistettu tai lähetetty trippi lukittu, "Aloita korjaus" → "Päätä korjaus" nostaa versiota ja kysyy muutosilmoituksesta
@@ -190,6 +211,14 @@ Tonin hyväksymä rajaus 3.12.2026: ensin haku (vain luku), omat arviot (`parkin
   - **2C-3 kulut:** `costs`, `invoices` ja `documents`: audit-sarakkeet (D116); `holds.invoice_id` (D117)
   - **Domain:** `domain/document_flow.py`, `domain/holds.py` (estojen vaikutus ja periytyminen, vapautusoikeudet), `domain/responsibility.py` (ota, palauta, ota toiselta), `domain/trip_edit.py` (tason 1 sallitut muutokset), `domain/appointments.py` (varaus, siirto, Plan Check -säännöt), johdettujen tapahtumien sääntö `domain/handling.py`:ssä; `domain/time_types.py` päivitetty (Termin = vain takaraja, Earliest ja Latest suosituksia, aikatyyppi vain toimituksella; FIX-myöhästyminen samana päivänä RISK, eri päivä BLOCKED, 5.12.2026)
   - **Testit:** estot jokaiselle tilasiirtymälle (sallittu / 409 `hold_planning`, `hold_execution`, `hold_invoicing`), asiakkaan eston periytyminen, vapautusoikeudet rooleittain (planner / admin / viewer 403), johdetun tapahtuman synty ja peruutus, vastuujaksot (yksi avoin, ota toiselta, palautus, sulkeminen ja peruminen), kevyt muokkaus vs. resurssimuutos (409 `correction_required`), korjaus ei muuta toteutunutta, aikavarauksen siirto säilyttää historian, `booking_required` ilman varausta → OPEN / RISK, aikatyypit D82-taulukon mukaan (FIX: myöhästyminen samana päivänä RISK, eri päivä BLOCKED, purkuajan siirto käynnissä olevalla keikalla; Termin: aikainen saapuminen OK, myöhästyminen ja 30 min marginaali RISK; ETA; Sovittava OPEN), dokumenttipuu D65-skenaarion datalla
+- **Tietomallin tarkennukset ennen 2C-1:tä (D121–D129; hyväksytty 5.12.2026):**
+  - **2C-1 orderit:** `temperature_requirements`: asetuslämpötila (valinnainen), min, max (alue tai yksipuolinen raja) ja aikatoleranssi (orderin ainoa lämpötilavaatimus, ei `orders`-sarakkeita, D121); `orders`: ilmoitettu arvo ja valuutta, muistiinpanot `note_internal`, `note_carrier`, `note_freight_exchange` (D121); `payer_customer_id` ja `contact_id` (D123); `source`, `quote_valid_until` ja tilat Tarjous, Tarjottu, Vastaanotettu ja Hylätty (D124)
+  - **2C-2 tripit:** `holds`-kohteeksi `carrier_id` ja kategoriaksi `insurance` (D125); luottorajan ylitys → järjestelmän asettama luottorajaesto (D122, D117); uusi taulu `audit_log` (D129)
+  - **2C-3:** `carrier_insurances.document_id` (D125); `documents.type`-luettelo (aiempi ja uusi yhdistettynä) ja käsittelytila `processing_status`, `processed_by`, `processed_at` (D127)
+  - **Ei toimipisteitä v1:ssä (D126):** ei `branches`-taulua eikä `branch_id`-sarakkeita
+  - **Domain:** `domain/order_states.py` (tarjous- ja vastaanottopolku), `domain/audit.py` (muutosloki), korkean riskin kuorman luettelo ja arvoraja (D121)
+  - **Testit:** `temperature_requirements`-rivin CHECK (min ≤ max, kun molemmat annettu; annettu asetus rajojen sisällä; pelkkä alue ja yksipuolinen raja sallittu; kaikki kolme tyhjänä hylätään), korkean riskin kuorma + yöpyminen muualla kuin sertifioidulla turvaparkilla → RISK, tarjous ei näy suunnittelussa eikä vie kapasiteettia, hylkäys vaatii syyn, hyväksyntä siirtää tilaan Avoin, luottorajan ylitys → ehdotettu esto, kuljetusliikkeen esto → 409 `hold_planning`, muutosloki samassa transaktiossa, lokia ei voi muokata eikä poistaa, dokumenttityypin CHECK
+  - **Ratkaistu 5.12.2026 (Toni):** lämpötilavaatimus vain `temperature_requirements`-taulussa (D121); `carriers.vat_id`, ja oma kuljetusliike lukee tunnukset asiakasriviltä (D122, D125); vastuuvakuutus vanhentunut → RISK, puuttuu → ei tarkistusta (D125); väriryhmät Tarjous, Tarjottu ja Vastaanotettu → Avoin, Hylätty → Peruttu (D51); kaluston CO₂-luokka jaksoina `equipment_qualifications`-taulussa (D128)
 - **Avoimet ennen 2C:tä (ff-logistiikka 5.12.2026, D80-, D82- ja D120-tarkennukset; Tonin päätettäväksi):**
   - Kesäajan siirrossa puuttuva kellonaika pitää hylätä jo orderia tallennettaessa (paikan aikavyöhyke), ei vasta Plan Checkissä: validointifunktio 2C-1:ssä
   - Aikavaraus (D120) ja orderin aika: varattu ikkuna määrää käsittelyn alun (`planned_handling` = myöhäisin saapuminen ja varauksen alku), jolloin Termin vertaa varauksen alkua + käsittelyaikaa; onko saapuminen ennen varattua ikkunaa RISK vai OK ja odotus; varoitus, jos varaus päättyy Termin-ajan jälkeen tai osuu FIX-ajan ulkopuolelle; varaustarkistuksen pakollisuus (D77)
@@ -205,10 +234,11 @@ Tonin hyväksymä rajaus 3.12.2026: ensin haku (vain luku), omat arviot (`parkin
 ### Tilakoneet (R3, D50, D53) · tulossa
 - Order-, Trip- ja Job-ketjut puhtaina domain-moduuleina; Trip alkaa tilasta Luonnos (D53)
 - Peruttu kaikissa ketjuissa D50:n ehdoin; kielletty siirtymä palauttaa 409:n
+- Order-ketjun alkuun tarjous- ja vastaanottopolku (D124): Tarjous → Tarjottu → hyväksyntä (siirtymä tilaan Avoin) tai Hylätty; Vastaanotettu → hyväksyntä tai Hylätty; Hylätty on oma päätetila erillään Perutusta, ja hylkäys vaatii syyn
 - **Valmis kun:** jokainen sallittu ja kielletty siirtymä on testattu
 
 ### Tilatokenit (D51) · tulossa
-- Tilat väriryhmiksi CSS-muuttujina molempiin teemoihin, Trip Luonnos ryhmään Avoin (D53)
+- Tilat väriryhmiksi CSS-muuttujina molempiin teemoihin, Trip Luonnos ryhmään Avoin (D53); Order Tarjous, Tarjottu ja Vastaanotettu ryhmään Avoin ja Hylätty ryhmään Peruttu (D51-tarkennus, D124)
 - Teeman esikatselu väriryhmien mukaan
 
 ### Demodata · jatkuu alavaiheittain
@@ -216,7 +246,7 @@ Tonin hyväksymä rajaus 3.12.2026: ensin haku (vain luku), omat arviot (`parkin
 
 ## Järjestys
 
-2A → tietomalli v1 → 2B-1 → 2B-2 → 2B-3a → 2B-3b → 2B-3c-1 → **2B-3e** → **rekisterinäkymät** (API ja listanäkymät vetoautoille, kuormatiloille ja terminaaleille, mobiili D81) → **turvaparkkien karttahaku ja omat arviot** (D114) → **2C-1** orderit → **2C-2** tripit, Nodet, legit, Jobit ja lauttavaraus → **2C-3** kulut → vaiheen 4 D65-demo (Tonin hyväksymä järjestys 24.11.2026). 2B-3c-2, 2B-3c-3 ja 2B-3d tehdään silloin, kun 2C tarvitsee niitä. Tilakoneet voidaan tehdä 2C:n rinnalla, tilatokenit milloin tahansa.
+2A → tietomalli v1 → 2B-1 → 2B-2 → 2B-3a → 2B-3b → 2B-3c-1 → **2B-3e** → **rekisterinäkymät** (API ja listanäkymät vetoautoille, kuormatiloille ja terminaaleille, mobiili D81) → **turvaparkkien karttahaku ja omat arviot** (D114) → **2B-täydennys** (D122, D123, D125) → **2C-1** orderit → **2C-2** tripit, Nodet, legit, Jobit ja lauttavaraus → **2C-3** kulut → vaiheen 4 D65-demo (Tonin hyväksymä järjestys 24.11.2026). 2B-3c-2, 2B-3c-3 ja 2B-3d tehdään silloin, kun 2C tarvitsee niitä; D128 (käyttövoima ja päästöluokka) tehdään ennen 2B-3d:tä. Tilakoneet voidaan tehdä 2C:n rinnalla, tilatokenit milloin tahansa.
 
 ## Vaiheen 2 valmis-kriteerit
 - `alembic upgrade head` tyhjään kantaan luo kaikki luvun 3 taulut, ja CI on vihreä
