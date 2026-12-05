@@ -190,6 +190,16 @@ Tonin hyväksymä rajaus 3.12.2026: ensin haku (vain luku), omat arviot (`parkin
   - **2C-3 kulut:** `costs`, `invoices` ja `documents`: audit-sarakkeet (D116); `holds.invoice_id` (D117)
   - **Domain:** `domain/document_flow.py`, `domain/holds.py` (estojen vaikutus ja periytyminen, vapautusoikeudet), `domain/responsibility.py` (ota, palauta, ota toiselta), `domain/trip_edit.py` (tason 1 sallitut muutokset), `domain/appointments.py` (varaus, siirto, Plan Check -säännöt), johdettujen tapahtumien sääntö `domain/handling.py`:ssä; `domain/time_types.py` päivitetty (Termin = vain takaraja, Earliest ja Latest suosituksia, aikatyyppi vain toimituksella)
   - **Testit:** estot jokaiselle tilasiirtymälle (sallittu / 409 `hold_planning`, `hold_execution`, `hold_invoicing`), asiakkaan eston periytyminen, vapautusoikeudet rooleittain (planner / admin / viewer 403), johdetun tapahtuman synty ja peruutus, vastuujaksot (yksi avoin, ota toiselta, palautus, sulkeminen ja peruminen), kevyt muokkaus vs. resurssimuutos (409 `correction_required`), korjaus ei muuta toteutunutta, aikavarauksen siirto säilyttää historian, `booking_required` ilman varausta → OPEN / RISK, Termin: aikainen saapuminen OK ja myöhästyminen → RISK, dokumenttipuu D65-skenaarion datalla
+- **Avoimet ennen 2C:tä (ff-logistiikka 5.12.2026, D80-, D82- ja D120-tarkennukset; Tonin päätettäväksi):**
+  - Kesäajan siirrossa puuttuva kellonaika pitää hylätä jo orderia tallennettaessa (paikan aikavyöhyke), ei vasta Plan Checkissä: validointifunktio 2C-1:ssä
+  - Aikavaraus (D120) ja orderin aika: varattu ikkuna määrää käsittelyn alun (`planned_handling` = myöhäisin saapuminen ja varauksen alku), jolloin Termin vertaa varauksen alkua + käsittelyaikaa; onko saapuminen ennen varattua ikkunaa RISK vai OK ja odotus; varoitus, jos varaus päättyy Termin-ajan jälkeen tai osuu FIX-ajan ulkopuolelle; varaustarkistuksen pakollisuus (D77)
+  - Jaettu Node (D71): orderikohtainen käsittelyaika `order_nodes`-tauluun, jotta jokaisen orderin purun alku ja valmistuminen lasketaan järjestyksen mukaan
+  - Toimitus terminaalin kautta: tarkistus kohdistuu orderin purkupaikan UNLOAD-Nodeen; suunnittelematon FIX- tai Termin-toimitus on pakollinen OPEN
+  - Toimitusikkunan ja aikatyypin ajan johdonmukaisuus (esim. FIX ikkunan ulkopuolella, toimituksen Latest ennen noudon Earliestiä) varoituksena; ikkuna voi esitäyttyä aikatyypin ajasta
+  - Termin-myöhästymisen RISK: kuittaus perustelulla ja tieto vastaanottajalle ilmoittamisesta (täsmällisyys-KPI)
+  - FIX kellonajalla: saapumiselle marginaali-RISK? FIX-päivän odotusaika on alaraja, kunnes aukioloajat yhdistetään
+  - Termin päivällä ilman kellonaikaa ("viimeistään perjantaina"): käyttöliittymä esitäyttää vastaanottajan sulkemisajan, kun aukioloajat ovat olemassa
+  - Toimipaikkakohtainen oletusaikatyyppi asiakkaan oletuksen ohittajana; noudon poikkeama suositusikkunasta tietona ehdotuksissa
 - **Valmis kun:** D65:n skenaario (Jyväskylä–Vantaa–Lübeck) voidaan kirjata kantaan riveinä, ja liput täsmäävät alirivien kanssa
 
 ### Tilakoneet (R3, D50, D53) · tulossa

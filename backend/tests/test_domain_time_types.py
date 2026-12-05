@@ -390,3 +390,21 @@ def test_fix_clock_time_skipped_by_spring_dst_change_is_rejected() -> None:
     gap = DeliveryTime.fix(date(2026, 3, 29), time(3, 30))
     with pytest.raises(ValueError, match="does not exist"):
         evaluate(gap, at(1, day=29, month=3), HEL)
+
+
+def test_fix_planned_handling_exactly_at_the_fixed_time_is_ok() -> None:
+    result = evaluate(DeliveryTime.fix(NOV20, time(10)), at(9), HEL, planned_handling=at(10))
+    assert (result.level, result.reason, result.wait) == (
+        CheckLevel.OK,
+        TimeCheckReason.WAITS,
+        timedelta(hours=1),
+    )
+
+
+def test_termin_planned_handling_without_duration_compares_its_start() -> None:
+    result = evaluate(BY_16, at(12), HEL, planned_handling=at(15, 40))
+    assert (result.level, result.reason, result.slack) == (
+        CheckLevel.RISK,
+        TimeCheckReason.WITHIN_MARGIN,
+        timedelta(minutes=20),
+    )

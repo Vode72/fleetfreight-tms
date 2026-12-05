@@ -94,7 +94,7 @@ class CheckLevel(StrEnum):
 
 class TimeCheckReason(StrEnum):
     ON_TIME = "on_time"
-    WAITS = "waits"  # FIX: arrives early; handling starts at the fixed time
+    WAITS = "waits"  # handling starts after arrival: FIX waits for its time, or a later plan
     EARLY = "early"  # FIX: handling planned before the fixed time; not allowed
     WITHIN_MARGIN = "within_margin"  # TERMIN: less than the margin left before the deadline
     LATE = "late"  # FIX or TERMIN: after the fixed time or the deadline
