@@ -27,7 +27,7 @@ Tiivistetyt suositukset (perustelut luvussa 2):
 
 | # | Suositus lyhyesti |
 |---|---|
-| R1 | `order_legs` kuten ehdotettu. Legin raja on **jokainen gateway, jossa orderille annetaan ohje** (UNLOAD/LOAD/REMAIN). Yksi leg kuuluu yhteen Tripiin. Trip = yhden lastitilan (trailerin) kuormattu kierros |
+| R1 | `order_legs` kuten ehdotettu. Legin raja on **jokainen terminaali, jossa orderille annetaan ohje** (UNLOAD/LOAD/REMAIN). Yksi leg kuuluu yhteen Tripiin. Trip = yhden lastitilan (trailerin) kuormattu kierros |
 | R2 | Kulu kirjataan tasolle, jolla se syntyy. Jakoavain määritellään palvelukoodikohtaisesti: oletus LDM, aiheuttajakohtaiset kulut suoraan orderille ja kiinteät per lähetys tasan. Jako lasketaan funktiolla ja jäädytetään orderin laskutuksessa |
 | R3 | Order, Trip ja Job saavat kukin oman tilaketjun. Myynti laskutetaan orderilta. Ostot kohdistuvat Tripiin tai Jobiin. "Laskutettu" lukitsee orderin myyntirivit, ei Tripiä |
 | R4 | Job = yksi ajoneuvo + yksi kuljettaja, ja vaihto luo uuden Jobin (hyväksy). Lisäksi: Job ↔ Trip on N:M siirtymien kautta, kuljettaja voi olla tyhjä alihankkijalla ja kaksimiehitys rajataan v1:n ulkopuolelle |
@@ -88,7 +88,7 @@ Kaksi varianttia:
 
 **Huomiot**
 
-- **A. Legin raja ja lautta.** A2 kattaa sekä shunttauksen, lautan että mantereen toimituksen. Se on oikein, jos legin raja on gateway (Vantaa) eikä satama. Jos legiksi tehtäisiin jokainen satama, yhdelle vientiorderille syntyisi 4 legiä ilman kaupallista hyötyä, eikä terminaaliohje kattaisi satamaa. Suositus R1:ssä: satama ei ole legin raja, ellei kuormaa siellä käsitellä.
+- **A. Legin raja ja lautta.** A2 kattaa sekä shunttauksen, lautan että mantereen toimituksen. Se on oikein, jos legin raja on terminaali (Vantaa) eikä satama. Jos legiksi tehtäisiin jokainen satama, yhdelle vientiorderille syntyisi 4 legiä ilman kaupallista hyötyä, eikä terminaaliohje kattaisi satamaa. Suositus R1:ssä: satama ei ole legin raja, ellei kuormaa siellä käsitellä.
 - **B. Trailerin ja kuorman tapahtumat ovat eri asioita.** Satamaan jättö (gate-in) ja satamasta nouto (gate-out) koskevat traileria, eivät orderia. Jos ne kirjataan `handling_events`-tauluun orderikohtaisesti, 33 lavapaikan LTL-trailerissa syntyy 12 kopiota samasta gate-in-ajasta. Ratkaisu: `stops` (suunniteltu ja toteutunut aika) trailer- ja Trip-tasolla. `handling_events` jää kuormatasolle.
 - **C. Lastauspaikalle tuotu tyhjä traileri.** Kuuluuko M1 Tripiin TRP-1? Suositus: kyllä. Tyhjän trailerin vienti lastaukseen on Tripin alku, ja kulu 211 (kotimaan tyhjä ajo) kohdistuu Tripille. Muuten tyhjät kilometrit jäävät kaikkien Tripien ulkopuolelle eikä KPI näe niitä.
 - **D. Tripin loppu.** TRP-2 päättyy vasta, kun TR-EU1 on joko tyhjänä paluukuorman lastauspaikalla tai jätetty satamaan. Malli tukee tätä (Trip jatkuu palautukseen), mutta tilaketju on ratkaisematta (R3).
@@ -168,7 +168,7 @@ Vantaalla vapautuneeseen tilaan lastataan lisäksi `DEMO-ORDER-F` (Vantaa → Ou
 - **F. Tripin "tyyppi".** TRP-20 on samanaikaisesti tuontia ja kotimaata. `transport_type` kannattaa siirtää orderille tai johtaa ordereista. Tripin tyyppi on silloin vain näyttöä varten (esim. "tuonti + kotimaa").
 - **G. Toimitus ≠ Tripin loppu.** B ja D toimitetaan Oulussa, ja ne on voitava laskuttaa heti. FP:n nykyinen malli ("Toimitettu" ja "Laskutettu" lukitsee tripin) estäisi palautuksen kulun 211 lisäämisen laskutuksen jälkeen. Tämä vahvistaa R3:n tarpeen.
 
-**Skenaario 2: yhteenveto.** Gateway-logiikka toimii hyvin. Ongelmat ovat osittainen käsittely, orderin alku ulkomailla, tyhjän palautuksen kulujen jako ja Tripin lukitus.
+**Skenaario 2: yhteenveto.** Terminaalilogiikka toimii hyvin. Ongelmat ovat osittainen käsittely, orderin alku ulkomailla, tyhjän palautuksen kulujen jako ja Tripin lukitus.
 
 ---
 
@@ -325,10 +325,10 @@ Kolme käytännön vaihtoehtoa:
 
 **Suositus.** Hyväksytään `order_legs` ehdotetussa muodossa ja täsmennetään neljä sääntöä:
 
-1. **Legin raja = gateway, jossa orderille annetaan ohje** (UNLOAD / LOAD / REMAIN) tai jossa order vaihtaa Tripiä. Satama tai lautta ei ole legin raja, ellei kuormaa siellä käsitellä. Kuljettajan tai vetäjän vaihto ei ole legin raja.
+1. **Legin raja = terminaali, jossa orderille annetaan ohje** (UNLOAD / LOAD / REMAIN) tai jossa order vaihtaa Tripiä. Satama tai lautta ei ole legin raja, ellei kuormaa siellä käsitellä. Kuljettajan tai vetäjän vaihto ei ole legin raja.
 2. **Yksi leg kuuluu yhteen Tripiin** (`trip_id`, voi olla NULL, kun leg on suunnittelematta tai ulkoinen). Jos leg pitäisi jakaa kahdelle Tripille, se on kaksi legiä.
 3. **Trip = yhden lastitilan (trailerin tai kuorma-auton kopin) kuormattu kierros**: ensimmäisestä lastauksesta siihen, kun lastitila on tyhjä ja joko lastataan uudelleen (→ uusi Trip) tai palautettu (→ Trip päättyy). Remain LU = sama traileri = sama Trip. Cross Dock = eri traileri = eri Trip.
-4. **Terminaaliohje johdetaan legeistä**: ohjelistan rivit ovat legit, joiden `to_location` on kyseinen gateway. Suunniteltu ohje tallennetaan legille, ja järjestelmä tarkistaa sen johdonmukaisuuden (sama Trip seuraavalla legillä ⇒ REMAIN on looginen; eri Trip ⇒ UNLOAD + LOAD).
+4. **Terminaaliohje johdetaan legeistä**: ohjelistan rivit ovat legit, joiden `to_location` on kyseinen terminaali. Suunniteltu ohje tallennetaan legille, ja järjestelmä tarkistaa sen johdonmukaisuuden (sama Trip seuraavalla legillä ⇒ REMAIN on looginen; eri Trip ⇒ UNLOAD + LOAD).
 
 Lisäksi: legien on muodostettava ketju (legin n `to_location` = legin n+1 `from_location`). Toteutuneita tapahtumia sisältävää legiä ei poisteta reitityksen muuttuessa (FF-periaate). Routingin versiointi jätetään v1:ssä yhteen aktiiviseen reititykseen ja muutoshistoriaan (audit trail).
 
@@ -336,7 +336,7 @@ Lisäksi: legien on muodostettava ketju (legin n `to_location` = legin n+1 `from
 
 **Mitä se maksaa.**
 - Migraatio: `orders.trip_id` → yksi leg (lastauspaikka → purkupaikka). Kunnes frontend on siirretty, `orders.trip_id` voidaan tarjota näkymänä tai API-kenttänä ("ensimmäisen legin trip").
-- Jokainen Tripiin liittyvä kysely (kapasiteetti, AddToTripModal, dashboard) kulkee legien kautta. Kapasiteetti lasketaan **legin aikavälillä**: Tripin LDM-käyttöaste voi vaihdella gatewayn jälkeen (S2: C ja E pois, F sisään).
+- Jokainen Tripiin liittyvä kysely (kapasiteetti, AddToTripModal, dashboard) kulkee legien kautta. Kapasiteetti lasketaan **legin aikavälillä**: Tripin LDM-käyttöaste voi vaihdella terminaalin jälkeen (S2: C ja E pois, F sisään).
 - Trailerin vaihto poikkeustilanteessa (rikkoutuminen) = Tripin päättäminen ja uusi Trip, jossa UNLOAD/LOAD. Hieman raskas, mutta poikkeamat jäävät näkyviin, mikä on hyvä asia.
 - Kuorma-autojakelu (ei traileria) vaatii, että "lastitila" voi olla myös auto. Pieni lisäys.
 
@@ -407,7 +407,7 @@ Lisäksi: legien on muodostettava ketju (legin n `to_location` = legin n+1 `from
 **Suositus.** Hyväksytään jako (Order Leg = kaupallinen reititys, siirtymä = fyysinen ajo) seuraavin täsmennyksin:
 
 1. **Siirtymä on oma taulu `movements`**: `job_id` (NULL lautalla tai ulkoisella siirrolla), `trip_id` (pakollinen kuormatulla ja Tripin tyhjällä siirtymällä, NULL SOLO-ajolla), `trailer_id`, `from_stop`, `to_stop`, ajotyyppi (SOLO / EMPTY_TRAILER / LOADED_TRAILER), kulkumuoto (ROAD / FERRY), tarkoitus (esim. RETURN_TO_BASE, REPOSITION), suunniteltu ja toteutunut km sekä aika.
-2. **Pysähdykset (`stops`) ovat oma taulu** (FleetFlow'n Node/Stop): sijainti, tyyppi (lastaus, purku, gateway, gate-in, gate-out, trailerin irti tai kiinni, kuljettajanvaihto, korjaamo, pysäköinti, sähköön kytkentä), live vai drop, aikaikkuna, suunniteltu, ennustettu ja toteutunut saapumis- ja lähtöaika.
+2. **Pysähdykset (`stops`) ovat oma taulu** (FleetFlow'n Node/Stop): sijainti, tyyppi (lastaus, purku, terminaali, gate-in, gate-out, trailerin irti tai kiinni, kuljettajanvaihto, korjaamo, pysäköinti, sähköön kytkentä), live vai drop, aikaikkuna, suunniteltu, ennustettu ja toteutunut saapumis- ja lähtöaika.
 3. **Legin ja siirtymän yhteys johdetaan** Tripin ja pysähdysten kautta (leg on Tripillä, Tripin siirtymät kulkevat legin `from`–`to`-välin). Erillistä liitostaulua ei tehdä. Näin ajotiedolla on yksi lähde (FF-periaate: ei kahta päällekkäistä ajotietolähdettä).
 4. **Kilometrit ja ajoaika lasketaan vain siirtymistä** (ehdotuksen mukaisesti). Legin "km" on johdettu tieto, ja kaksoislaskenta estyy (FF-periaate RETURN_TO_BASE).
 5. **Lautta on siirtymä, ja `ferry_bookings` viittaa siihen.** Saattaen ajettavassa lauttamatkassa siirtymällä on Job ja kuljettajalle syntyy duty-tapahtuma (lepo tietyin ehdoin, ks. avoimet kysymykset). Saattamattomassa siirtymässä ei ole Jobia.
@@ -471,7 +471,7 @@ Suositus D8:n hengessä: lisätään kaikki yllä olevat lukuun 2B (mitään ei 
 Nämä vaativat liikenteenohjaajan päätöksen tai kokemuksen, eikä niitä voi ratkaista dokumenteista:
 
 1. **Tripin raja (R1):** Hyväksytkö säännön "Trip = yhden trailerin kuormattu kierros; tyhjenee ja lastataan uudelleen → uusi Trip"? Vai haluatko, että esim. tuonti + heti perään vienti samalla trailerilla on yksi Trip (S4a)?
-2. **Legin raja (R1):** Riittääkö gateway (terminaali) legin rajaksi, vai haluatko sataman omaksi legikseen esim. siksi, että satamaosuus laskutetaan joskus erikseen?
+2. **Legin raja (R1):** Riittääkö terminaali legin rajaksi, vai haluatko sataman omaksi legikseen esim. siksi, että satamaosuus laskutetaan joskus erikseen?
 3. **Tyhjän palautuksen kulu (R2):** Kuuluuko se Tripin ordereille (LDM:n mukaan) vai trailer poolin yleiskuluihin? Mikä on yleinen alan käytäntö?
 4. **Jakoperuste (R2):** Onko LDM oikea oletus myös lautalle, vai käytetäänkö käytännössä rahdituspainoa (LDM/paino-muunnosta)? Jos käytetään, mikä muuntokerroin demoon? (Sopimuskohtainen arvo, en arvaa sitä.)
 5. **Laskutuksen ehto (R3):** Laskutetaanko order IOD:n jälkeen vai vasta POD:n saavuttua? Onko se asiakaskohtaista?
