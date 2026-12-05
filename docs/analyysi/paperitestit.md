@@ -88,7 +88,7 @@ Kaksi varianttia:
 
 **Huomiot**
 
-- **A. Legin raja ja lautta.** A2 kattaa sekä shunttauksen, lautan että mantereen toimituksen. Se on oikein, jos legin raja on gateway (Vantaa) eikä satama. Jos legiksi tehtäisiin jokainen satama, yhdelle vientiorderille syntyisi 4 legiä ilman kaupallista hyötyä, eikä Gateway Instructions kattaisi satamaa. Suositus R1:ssä: satama ei ole legin raja, ellei kuormaa siellä käsitellä.
+- **A. Legin raja ja lautta.** A2 kattaa sekä shunttauksen, lautan että mantereen toimituksen. Se on oikein, jos legin raja on gateway (Vantaa) eikä satama. Jos legiksi tehtäisiin jokainen satama, yhdelle vientiorderille syntyisi 4 legiä ilman kaupallista hyötyä, eikä terminaaliohje kattaisi satamaa. Suositus R1:ssä: satama ei ole legin raja, ellei kuormaa siellä käsitellä.
 - **B. Trailerin ja kuorman tapahtumat ovat eri asioita.** Satamaan jättö (gate-in) ja satamasta nouto (gate-out) koskevat traileria, eivät orderia. Jos ne kirjataan `handling_events`-tauluun orderikohtaisesti, 33 lavapaikan LTL-trailerissa syntyy 12 kopiota samasta gate-in-ajasta. Ratkaisu: `stops` (suunniteltu ja toteutunut aika) trailer- ja Trip-tasolla. `handling_events` jää kuormatasolle.
 - **C. Lastauspaikalle tuotu tyhjä traileri.** Kuuluuko M1 Tripiin TRP-1? Suositus: kyllä. Tyhjän trailerin vienti lastaukseen on Tripin alku, ja kulu 211 (kotimaan tyhjä ajo) kohdistuu Tripille. Muuten tyhjät kilometrit jäävät kaikkien Tripien ulkopuolelle eikä KPI näe niitä.
 - **D. Tripin loppu.** TRP-2 päättyy vasta, kun TR-EU1 on joko tyhjänä paluukuorman lastauspaikalla tai jätetty satamaan. Malli tukee tätä (Trip jatkuu palautukseen), mutta tilaketju on ratkaisematta (R3).
@@ -111,7 +111,7 @@ Kaksi varianttia:
 
 **Huomiot**
 
-- **REMAIN-tapahtuma.** Periaatteen mukaan REMAIN ei ole toteutunut UNLOAD/LOAD-käsittely. Se on silti **ohje** (Gateway Instructions) ja sen toteutuminen on tarkistettava: lastasiko terminaali vahingossa A:n ulos? Suositus: REMAIN on suunniteltu käsittelytieto `order_legs`-rivillä, ja toteutuneeksi kirjataan vain poikkeama. Ei omaa handling_event-riviä jokaisesta REMAINista.
+- **REMAIN-tapahtuma.** Periaatteen mukaan REMAIN ei ole toteutunut UNLOAD/LOAD-käsittely. Se on silti **ohje** (terminaaliohje) ja sen toteutuminen on tarkistettava: lastasiko terminaali vahingossa A:n ulos? Suositus: REMAIN on suunniteltu käsittelytieto `order_legs`-rivillä, ja toteutuneeksi kirjataan vain poikkeama. Ei omaa handling_event-riviä jokaisesta REMAINista.
 - **Lastausjärjestys.** Remain LU toimii vain, jos order A on lastattu niin, että Vantaalla lisättävä X mahtuu ja A:n ei tarvitse liikkua. Tämä on käytännössä tärkeä ja malli ei tiedä sitä. V1:ssä riittää varoitus ("REMAIN + LOAD samaan traileriin: tarkista lastausjärjestys").
 - **Trailerin kelpoisuus.** Remain LU edellyttää, että JKL:ssä lastataan traileri, joka kelpaa saattamattomana lautalle (kiinnityspisteet, mantereen kelpoisuus, rekisteröinti). Kaluston soveltuvuustarkistukseen tarvitaan ominaisuus "kelpaa saattamattomana ro-ro-lautalle". Puuttuu `qualifications`-listasta.
 
@@ -328,7 +328,7 @@ Kolme käytännön vaihtoehtoa:
 1. **Legin raja = gateway, jossa orderille annetaan ohje** (UNLOAD / LOAD / REMAIN) tai jossa order vaihtaa Tripiä. Satama tai lautta ei ole legin raja, ellei kuormaa siellä käsitellä. Kuljettajan tai vetäjän vaihto ei ole legin raja.
 2. **Yksi leg kuuluu yhteen Tripiin** (`trip_id`, voi olla NULL, kun leg on suunnittelematta tai ulkoinen). Jos leg pitäisi jakaa kahdelle Tripille, se on kaksi legiä.
 3. **Trip = yhden lastitilan (trailerin tai kuorma-auton kopin) kuormattu kierros**: ensimmäisestä lastauksesta siihen, kun lastitila on tyhjä ja joko lastataan uudelleen (→ uusi Trip) tai palautettu (→ Trip päättyy). Remain LU = sama traileri = sama Trip. Cross Dock = eri traileri = eri Trip.
-4. **Gateway Instructions johdetaan legeistä**: ohjelistan rivit ovat legit, joiden `to_location` on kyseinen gateway. Suunniteltu ohje tallennetaan legille, ja järjestelmä tarkistaa sen johdonmukaisuuden (sama Trip seuraavalla legillä ⇒ REMAIN on looginen; eri Trip ⇒ UNLOAD + LOAD).
+4. **Terminaaliohje johdetaan legeistä**: ohjelistan rivit ovat legit, joiden `to_location` on kyseinen gateway. Suunniteltu ohje tallennetaan legille, ja järjestelmä tarkistaa sen johdonmukaisuuden (sama Trip seuraavalla legillä ⇒ REMAIN on looginen; eri Trip ⇒ UNLOAD + LOAD).
 
 Lisäksi: legien on muodostettava ketju (legin n `to_location` = legin n+1 `from_location`). Toteutuneita tapahtumia sisältävää legiä ei poisteta reitityksen muuttuessa (FF-periaate). Routingin versiointi jätetään v1:ssä yhteen aktiiviseen reititykseen ja muutoshistoriaan (audit trail).
 
@@ -422,7 +422,7 @@ Lisäksi: legien on muodostettava ketju (legin n `to_location` = legin n+1 `from
 ### Sivuhuomiot R6 ja R7
 
 - **R6 (`drivers`):** ehdotus on hyvä. Lisää `drivers.home_location_id` (kotiinpaluu ja viikkolepo) ja `drivers.employment_type` (oma / alihankkijan nimetty). Kortit ja pätevyydet voimassaoloineen `qualifications`-tauluun, kuten ehdotettu.
-- **R7 (Gateway Instructions):** sama dokumentti, ja R1:n sääntö 4 tekee siitä legeistä johdetun. Versiointi, jakelu ja kuittaus ovat FF:ssä avoimia. V1:ssä riittää versionumero ja "muuttunut lähetyksen jälkeen" -varoitus.
+- **R7 (terminaaliohje):** sama dokumentti, ja R1:n sääntö 4 tekee siitä legeistä johdetun. Versiointi, jakelu ja kuittaus ovat FF:ssä avoimia. V1:ssä riittää versionumero ja "muuttunut lähetyksen jälkeen" -varoitus.
 
 ---
 
