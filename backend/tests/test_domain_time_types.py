@@ -361,3 +361,32 @@ def test_to_be_agreed_is_a_non_mandatory_open() -> None:
     assert result.reason is TimeCheckReason.TIME_TO_BE_AGREED
     assert not result.mandatory
     assert (result.handling_start, result.wait, result.slack) == (None, None, None)
+
+
+# --- review additions ---------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "delivery",
+    [DeliveryTime.fix(NOV20), DeliveryTime.fix(NOV20, time(10)), DeliveryTime.eta(NOV20, time(10))],
+)
+def test_handling_duration_only_affects_termin(delivery: DeliveryTime) -> None:
+    arrival = at(9, 50)
+    without = evaluate(delivery, arrival, HEL)
+    with_duration = evaluate(delivery, arrival, HEL, handling_duration=timedelta(hours=3))
+    assert with_duration == without
+
+
+def test_termin_margin_boundary_with_handling_duration() -> None:
+    # Unloading 14:00-15:30 leaves exactly the 30-minute margin: OK; a second more is a RISK.
+    duration = timedelta(minutes=90)
+    assert evaluate(BY_16, at(14), HEL, handling_duration=duration).level is CheckLevel.OK
+    almost = at(14) + timedelta(seconds=1)
+    result = evaluate(BY_16, almost, HEL, handling_duration=duration)
+    assert (result.level, result.reason) == (CheckLevel.RISK, TimeCheckReason.WITHIN_MARGIN)
+
+
+def test_fix_clock_time_skipped_by_spring_dst_change_is_rejected() -> None:
+    gap = DeliveryTime.fix(date(2026, 3, 29), time(3, 30))
+    with pytest.raises(ValueError, match="does not exist"):
+        evaluate(gap, at(1, day=29, month=3), HEL)

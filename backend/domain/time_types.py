@@ -45,6 +45,9 @@ The margin is a setting (default 30 minutes, D80); the caller passes it in.
 A booked time slot at the Node (D120) is checked separately; this module only judges the
 order's delivery time.
 
+Limitation: a date-only time assumes that local midnight exists. European zones change the
+clocks at night but not at midnight; a zone whose change falls at 00:00 would be rejected.
+
 Instants are compared in UTC: Python compares two datetimes that share one tzinfo by wall
 clock, which is off by an hour across a daylight saving change.
 """
@@ -227,6 +230,9 @@ def evaluate(
     Without `planned_handling` handling starts at arrival, except that a FIX delivery waits for
     its fixed time. `handling_duration` only matters for TERMIN, whose deadline applies to the
     end of unloading.
+
+    A planned handling before the arrival is an input error and raises ValueError; Plan Check must
+    not pass one.
     """
     _require_aware(arrival, "arrival")
     if planned_handling is not None:
