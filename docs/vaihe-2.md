@@ -1,6 +1,6 @@
 # Vaihe 2: tietomalli
 
-Tila: **käynnissä** (2A, tietomalli v1, 2B-1, 2B-2, 2B-3a, 2B-3b ja 2B-3e valmiit; 2B-3c osat 1 ja 2 tehty, osa 3 kun 2C tarvitsee; D98 tehty, D97–D100 Ehdotus; rekisterinäkymät ja muokkaus (osat 1 ja 2a) yhdistetty, PR #46 ja #49–#54; turvaparkkien karttahaku (D114 osa 1) työn alla; D102, D112 ja D114 Ehdotus) · Päivitetty 3.12.2026
+Tila: **käynnissä** (2A, tietomalli v1, 2B-1, 2B-2, 2B-3a, 2B-3b ja 2B-3e valmiit; 2B-3c osat 1 ja 2 tehty, osa 3 kun 2C tarvitsee; D98 tehty, D97–D100 Ehdotus; rekisterinäkymät ja muokkaus (osat 1 ja 2a) yhdistetty, PR #46 ja #49–#54; turvaparkkien karttahaku (D114 osa 1) työn alla; D102, D112 ja D114 Ehdotus; tietomallin tarkennukset ennen 2C:tä D116–D120 sekä D80-, D82- ja D97-tarkennus hyväksytty 4.12.2026) · Päivitetty 5.12.2026
 
 Tavoite: koko tietomalli v1 (`suunnitelma.md` luku 3) Alembic-revisioina, tilakoneet testeineen ja
 yhdistetty demodata, jonka päälle vaiheen 4 läpimenevä polku rakennetaan. Taulut luodaan luvun 3
@@ -167,7 +167,7 @@ Tonin hyväksymä rajaus 3.12.2026: ensin haku (vain luku), omat arviot (`parkin
 - **Myöhemmin:** osa 2 omat arviot; palvelut ja varattavuus voivat olla "ei tiedossa" (nyt tyhjä lista ja `false` tarkoittavat "ei"; vaatii revision, ff-logistiikka 3.12.2026); paikan suurin yhdistelmän pituus (täysperä ja HCT eivät mahdu 16,5 m:n paikalle; D61, D112), Tonin päätettäväksi; haku tripiltä legin päivillä ja reitin käytävältä (2C); aukiolo pysähdyksen aikana; yöhinnan valuuttamuunnos (2B-3d); alueen ISO 3166-2 -koodi riskitasoa varten.
 
 ### 2C Kuorma ja keikka · tulossa
-- Kuorma: `orders` (tyypit D54, kuormatyyppi D37, tavaralaji D56, Earliest/Latest ja aikatyyppi noudolle ja toimitukselle D80: `domain/time_types.py` valmis), `order_lines`, `dangerous_goods`, `temperature_requirements`
+- Kuorma: `orders` (tyypit D54, kuormatyyppi D37, tavaralaji D56; noudolle ja toimitukselle pakolliset Earliest ja Latest suosituksena, toimitukselle aikatyyppi ja sen aika, D80- ja D82-tarkennus 4.12.2026: `domain/time_types.py` päivitetty), `order_lines`, `dangerous_goods`, `temperature_requirements`
 - Keikka: `jobs`, `round_trips` (D86), `trips`, `nodes`, `legs` ja `leg_trips` (D55), `order_nodes`, `line_bookings`, `handling_events`, `deviations`, `seals`
 - Resurssit ja ajoaika: `duty_events`, `resource_reservations`, `trailer_positions`
 - Kylmä, tulli ja dokumentit: `sensors`, `trip_compartment_settings`, `temperature_readings`, `temperature_alarms`,
@@ -175,7 +175,7 @@ Tonin hyväksymä rajaus 3.12.2026: ensin haku (vain luku), omat arviot (`parkin
 - Kulut ja lavasaldot: `service_codes`, `costs`, `cost_allocations`, `invoices`, `invoice_lines`, `pallet_ledger` (D59)
 - Toteumatauluissa vain lisäys, `source` ja `reversal_of_id` (sääntö 9)
 - Poikkeusluvat (D85): `exemption_permits` (maa, rajoitus tai rajoitustyyppi, ajoneuvo tai trippi, lupanumero, voimassaolojakso D67, liitedokumentti)
-- Noden aikaikkuna = varattu aika ja ajanvarausnumero (D82)
+- Noden aikaikkuna = orderin vaatimus; varattu aika ja varausnumero `node_appointments`-taulussa (D82-tarkennus, D120)
 - **Rajanylitys legillä (D92):** valinnainen "kautta"-rajanylityspaikka legille tai Node, kun rajalla on tullipysähdys (D48), jotta Plan Check voi käyttää rajan tilaa
 - **Avoimet ennen 2C:tä (ff-logistiikka 19.11.2026, D80):** orderin ajan muutoshistoria täsmällisyys-KPI:tä varten; aukioloajat viikonpäivittäin ja poikkeuspäivät `locations`-tauluun; jaetussa orderissa (D22) ajat molempiin osiin
 - **2C-2: kuljettajaohje ja kuljetustilaus (D97–D99):**
@@ -184,6 +184,12 @@ Tonin hyväksymä rajaus 3.12.2026: ensin haku (vain luku), omat arviot (`parkin
   - **Solmukentät (D99):** pysäköintipaikka, noudettavissa alkaen, lämpökone päälle, asetuslämpö ja lastauksen maksimilämpö `Numeric(4,1)`, purun aikaikkuna ja aikatyyppi (D80), ennakkoilmoitus, paluupaikka
   - **Lähetysloki (D99):** `instruction_dispatches`
   - **Kotimaan veloitus (D98):** Jobin kotimaan km legeistä → `domain.carrier_rates.price_jobs`; `jobs`-tauluun spotin sovittu hinta `*_cents` ja sopimuksen lukittu km-hinta ja minimi (avauspäivän jakso); avaaminen estetään `opening_blockers`-tuloksella; puuttuva hinnasto varoituksena
+- **Tietomallin tarkennukset ennen 2C:tä (D116–D120, D80-, D82- ja D97-tarkennus; hyväksytty 4.12.2026):**
+  - **2C-1 orderit:** `orders`: `created_by`, `updated_by`, `updated_at` (D116); noudolle ja toimitukselle Earliest ja Latest pakollisina suosituksina, toimitukselle aikatyyppi ja aika (FIX ja ETA päivä + valinnainen kellonaika, Termin päivä + kellonaika, Sovittava ilman aikaa) CHECK-ehtoina `domain/time_types.py`:n mukaan; `customers`: toimituksen oletusaikatyyppi (D80-tarkennus)
+  - **2C-2 tripit:** `trips` ja `jobs`: audit-sarakkeet (D116); `handling_events`: lähde `derived` ja `derived_from_ids` (D118); uudet taulut `holds` (kohteena myös `customers`; `invoice_id` 2C-3:ssa, D117), `trip_responsibilities` (D119) ja `node_appointments` (D120); `locations.booking_required` on jo olemassa, ei uutta saraketta (D120); `opening_blockers` tarkistaa toteutusestot (D117); trippiversioon `edit_level` ja korjaustila D97-tarkennuksen mukaan
+  - **2C-3 kulut:** `costs`, `invoices` ja `documents`: audit-sarakkeet (D116); `holds.invoice_id` (D117)
+  - **Domain:** `domain/document_flow.py`, `domain/holds.py` (estojen vaikutus ja periytyminen, vapautusoikeudet), `domain/responsibility.py` (ota, palauta, ota toiselta), `domain/trip_edit.py` (tason 1 sallitut muutokset), `domain/appointments.py` (varaus, siirto, Plan Check -säännöt), johdettujen tapahtumien sääntö `domain/handling.py`:ssä; `domain/time_types.py` päivitetty (Termin = vain takaraja, Earliest ja Latest suosituksia, aikatyyppi vain toimituksella)
+  - **Testit:** estot jokaiselle tilasiirtymälle (sallittu / 409 `hold_planning`, `hold_execution`, `hold_invoicing`), asiakkaan eston periytyminen, vapautusoikeudet rooleittain (planner / admin / viewer 403), johdetun tapahtuman synty ja peruutus, vastuujaksot (yksi avoin, ota toiselta, palautus, sulkeminen ja peruminen), kevyt muokkaus vs. resurssimuutos (409 `correction_required`), korjaus ei muuta toteutunutta, aikavarauksen siirto säilyttää historian, `booking_required` ilman varausta → OPEN / RISK, Termin: aikainen saapuminen OK ja myöhästyminen → RISK, dokumenttipuu D65-skenaarion datalla
 - **Valmis kun:** D65:n skenaario (Jyväskylä–Vantaa–Lübeck) voidaan kirjata kantaan riveinä, ja liput täsmäävät alirivien kanssa
 
 ### Tilakoneet (R3, D50, D53) · tulossa
