@@ -1,3 +1,4 @@
+from datetime import date
 from pathlib import Path
 
 import pytest
@@ -834,3 +835,125 @@ def test_plug_in_backfill_follows_the_power_source(test_engine: Engine) -> None:
         command.upgrade(cfg, "head")
         with test_engine.begin() as conn:
             conn.execute(text("TRUNCATE carriers CASCADE"))
+
+
+# --- 2208fb77958d: customer profile, contacts, carrier insurances, routing names (D122-D125)
+
+
+def test_supplement_migration_moves_liability_insurance(test_engine: Engine) -> None:
+    from tests.test_registers_db import _carrier, _insert
+
+    cfg = _config(test_engine)
+    command.upgrade(cfg, "head")
+    with test_engine.begin() as conn:
+        conn.execute(text("TRUNCATE routing_preferences, customers, carriers, locations CASCADE"))
+    command.downgrade(cfg, "a8a8f66f0125")
+    try:
+        insured = _carrier(
+            test_engine, "Demo Insured Oy", liability_insurance_valid_until="2027-03-31"
+        )
+        # Created after its insurance ended: the moved period starts on its end day.
+        late = _carrier(test_engine, "Demo Late Oy", liability_insurance_valid_until="2020-01-31")
+        _carrier(test_engine, "Demo Uninsured Oy")
+        own_company = _insert(
+            test_engine, "customers", name="Demo Own Oy", country="FI", type="own_company"
+        )
+        _insert(test_engine, "carriers", type="own", customer_id=own_company)
+        with test_engine.begin() as conn:
+            conn.execute(
+                text("UPDATE carriers SET created_at = '2026-06-15 21:30:00+00' WHERE id = :c"),
+                {"c": insured},
+            )
+        port = _insert(
+            test_engine,
+            "locations",
+            type="port",
+            name="Demo Port",
+            country="DE",
+            timezone="Europe/Berlin",
+        )
+        crossing = _insert(
+            test_engine,
+            "locations",
+            type="border_crossing",
+            name="Demo Crossing",
+            country="NO",
+            timezone="Europe/Oslo",
+        )
+        common = {"origin_country": "FI", "priority": 1, "valid_from": "2026-01-01"}
+        _insert(
+            test_engine,
+            "routing_preferences",
+            destination_country="DE",
+            gateway_location_id=port,
+            gateway_location_type="port",
+            **common,
+        )
+        _insert(
+            test_engine,
+            "routing_preferences",
+            destination_country="NO",
+            via_location_id=crossing,
+            via_location_type="border_crossing",
+            **common,
+        )
+        command.upgrade(cfg, "head")
+        with test_engine.connect() as conn:
+            rows = conn.execute(
+                text(
+                    "SELECT carrier_id, type, valid_from, valid_until FROM carrier_insurances"
+                    " ORDER BY valid_until"
+                )
+            ).all()
+            routes = conn.execute(
+                text(
+                    "SELECT destination_country, via_point_id, crossing_location_id"
+                    " FROM routing_preferences ORDER BY destination_country"
+                )
+            ).all()
+        # The creation day is taken in UTC (21:30 UTC is already the next day in Helsinki).
+        assert [tuple(r) for r in rows] == [
+            (late, "liability", date(2020, 1, 31), date(2020, 1, 31)),
+            (insured, "liability", date(2026, 6, 15), date(2027, 3, 31)),
+        ]
+        assert [tuple(r) for r in routes] == [("DE", port, None), ("NO", None, crossing)]
+        new_tables = {"contacts", "customer_references", "carrier_insurances"}
+        assert new_tables <= set(inspect(test_engine).get_table_names())
+        routing = {c["name"] for c in inspect(test_engine).get_columns("routing_preferences")}
+        assert {"via_point_id", "crossing_location_id"} <= routing
+        assert not {"gateway_location_id", "via_location_id"} & routing
+
+        # The downgrade puts the latest liability period back into the column.
+        with test_engine.begin() as conn:
+            conn.execute(
+                text(
+                    "INSERT INTO carrier_insurances (id, carrier_id, type, valid_from, valid_until)"
+                    " VALUES (gen_random_uuid(), :c, 'liability', '2027-04-01', '2028-03-31'),"
+                    " (gen_random_uuid(), :c, 'cargo', '2027-01-01', '2029-12-31')"
+                ),
+                {"c": insured},
+            )
+        command.downgrade(cfg, "a8a8f66f0125")
+        assert not new_tables & set(inspect(test_engine).get_table_names())
+        with test_engine.connect() as conn:
+            value = conn.execute(
+                text("SELECT liability_insurance_valid_until FROM carriers WHERE id = :c"),
+                {"c": insured},
+            ).scalar()
+        assert value == date(2028, 3, 31)
+        routing = {c["name"] for c in inspect(test_engine).get_columns("routing_preferences")}
+        assert {"gateway_location_id", "via_location_id"} <= routing
+        with test_engine.connect() as conn:
+            routes = conn.execute(
+                text(
+                    "SELECT destination_country, gateway_location_id, via_location_id"
+                    " FROM routing_preferences ORDER BY destination_country"
+                )
+            ).all()
+        assert [tuple(r) for r in routes] == [("DE", port, None), ("NO", None, crossing)]
+    finally:
+        with test_engine.begin() as conn:
+            conn.execute(
+                text("TRUNCATE routing_preferences, customers, carriers, locations CASCADE")
+            )
+        command.upgrade(cfg, "head")

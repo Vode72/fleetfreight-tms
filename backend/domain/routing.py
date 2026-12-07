@@ -1,6 +1,6 @@
 """Routing suggestions and LTL linehauls (2B-3c part 2, D64, D96).
 
-Pure domain module. A routing preference suggests the gateway (the port or rail terminal on the
+Pure domain module. A routing preference suggests the via point (the port or rail terminal on the
 foreign side of the sea leg), optionally the line route, the onward mode and a border crossing for
 a country pair. The system suggests; the dispatcher decides (rule 8).
 
@@ -21,7 +21,7 @@ _POSTAL_PREFIX_RE = re.compile(r"[0-9A-Z]{1,10}")
 
 
 class OnwardMode(StrEnum):
-    """How the unit continues from the gateway."""
+    """How the unit continues from the via point."""
 
     ROAD = "road"
     # Onward by an unaccompanied rail route (D63), e.g. Rostock - Verona.
@@ -37,11 +37,11 @@ def validate_preference(
     destination_country: str,
     postal_prefix: str | None,
     priority: int,
-    has_gateway: bool,
+    has_via_point: bool,
     has_line_route: bool,
     onward_mode: OnwardMode,
     has_onward_route: bool,
-    has_via: bool,
+    has_crossing: bool,
     valid_from: date,
     valid_until: date | None,
 ) -> None:
@@ -56,22 +56,22 @@ def validate_preference(
         raise ValueError("postal prefix is 1-10 digits or upper-case letters")
     if priority < 1:
         raise ValueError("priority starts at 1")
-    if not (has_gateway or has_via):
-        raise ValueError("a preference names a gateway or a border crossing (road only)")
-    if has_line_route and not has_gateway:
-        raise ValueError("a line route needs the gateway it serves")
+    if not (has_via_point or has_crossing):
+        raise ValueError("a preference names a via point or a border crossing (road only)")
+    if has_line_route and not has_via_point:
+        raise ValueError("a line route needs the via point it serves")
     if (onward_mode is OnwardMode.RAIL) != has_onward_route:
         raise ValueError("onward rail needs a rail route, and only rail has one")
-    if has_onward_route and not has_gateway:
-        raise ValueError("onward rail starts from a gateway")
+    if has_onward_route and not has_via_point:
+        raise ValueError("onward rail starts from a via point")
     if valid_until is not None and valid_until < valid_from:
         raise ValueError("validity ends before it starts")
 
 
-def validate_gateway_on_route(gateway_id: object, route_stop_ids: Sequence[object]) -> None:
-    """The suggested line route must call at the gateway."""
-    if gateway_id not in route_stop_ids:
-        raise ValueError("the line route does not call at the gateway")
+def validate_via_point_on_route(via_point_id: object, route_stop_ids: Sequence[object]) -> None:
+    """The suggested line route must call at the via point."""
+    if via_point_id not in route_stop_ids:
+        raise ValueError("the line route does not call at the via point")
 
 
 @dataclass(frozen=True)

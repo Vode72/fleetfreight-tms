@@ -77,7 +77,9 @@ signed-in user's own preferences (any role) and returns the updated `/auth/me` b
   their status history and invented wait observations (D92, D95), trailer storage terms and wash places (D93),
   ferry and rail lines with vessels, weekly schedules and eight weeks of departures (D94), routing
   suggestions and LTL linehauls (D96), cargo crime reports and risk areas (D95), customers with sites,
-  carriers (own / contract / spot) with a domestic rate for the contract carrier (D98), drivers and
+  profiles, references and contacts (D122, D123), carriers (own / contract / spot) with a domestic rate
+  for the contract carrier (D98), contacts and insurance periods (cargo cover expiring soon on one
+  carrier, missing on another, D125), drivers with contact details and
   qualifications (validity days are counted from the
   first seed run, so one qualification is already expired and one is soon expiring), and the fleet:
   own carrier with 5 tractors (one with a low fifth wheel for mega trailers), 3 rigid trucks (box with

@@ -7,6 +7,7 @@ from enum import StrEnum
 from typing import Any
 
 from sqlalchemy import (
+    BigInteger,
     Boolean,
     CheckConstraint,
     Date,
@@ -41,6 +42,7 @@ from domain.equipment import (
     PowerSource,
     TruckType,
 )
+from domain.insurance import InsuranceType
 from domain.lines import (
     ADR_CLASSES,
     AdrAcceptance,
@@ -58,7 +60,16 @@ from domain.locations import (
     WashGrade,
     WashScope,
 )
-from domain.parties import CarrierType, CustomerType, DriverEmployment
+from domain.parties import (
+    EORI_PATTERN,
+    LANGUAGE_PATTERN,
+    VAT_ID_PATTERN,
+    CarrierType,
+    ContactRole,
+    CustomerReferenceType,
+    CustomerType,
+    DriverEmployment,
+)
 from domain.qualifications import DriverQualificationType
 from domain.restrictions import (
     ADR_TUNNEL_CATEGORIES,
@@ -109,6 +120,19 @@ def _fk(column: str, name: str) -> ForeignKey:
 
 
 _COUNTRY_CHECK = "country ~ '^[A-Z]{2}$'"
+
+
+def _matches(column: str, pattern: str) -> str:
+    """NULL or matching a domain pattern (D122, D123): the CHECK and the validator share it.
+
+    Phone and email have no CHECK: their shape is checked in the domain and the API only.
+    """
+    return f"{column} IS NULL OR {column} ~ '{pattern}'"
+
+
+def _not_blank(column: str) -> str:
+    return f"{column} IS NULL OR btrim({column}) <> ''"
+
 
 # Reference rows carry their official source (D84, D92).
 _SOURCE_CHECKS = (
@@ -200,6 +224,30 @@ class Customer(Base):
         CheckConstraint(in_list("type", CustomerType), name="ck_customers_type"),
         CheckConstraint(_COUNTRY_CHECK, name="ck_customers_country"),
         CheckConstraint("btrim(name) <> ''", name="ck_customers_name_not_blank"),
+        # D122: visiting and billing address; a Finnish postal code has five digits.
+        CheckConstraint(
+            "country <> 'FI' OR postal_code IS NULL OR postal_code ~ '^[0-9]{5}$'",
+            name="ck_customers_postal_code_fi",
+        ),
+        CheckConstraint(
+            "billing_country IS NULL OR billing_country ~ '^[A-Z]{2}$'",
+            name="ck_customers_billing_country",
+        ),
+        CheckConstraint(
+            "billing_country IS DISTINCT FROM 'FI' OR billing_postal_code IS NULL"
+            " OR billing_postal_code ~ '^[0-9]{5}$'",
+            name="ck_customers_billing_postal_code_fi",
+        ),
+        CheckConstraint(
+            "payment_terms_days IS NULL OR payment_terms_days BETWEEN 0 AND 365",
+            name="ck_customers_payment_terms_days",
+        ),
+        CheckConstraint(
+            "credit_limit_cents IS NULL OR credit_limit_cents >= 0",
+            name="ck_customers_credit_limit",
+        ),
+        CheckConstraint(_matches("vat_id", VAT_ID_PATTERN), name="ck_customers_vat_id"),
+        CheckConstraint(_matches("eori", EORI_PATTERN), name="ck_customers_eori"),
         # At most one own company: a unique index over the rows of that type only.
         Index(
             "uq_customers_one_own_company",
@@ -217,6 +265,25 @@ class Customer(Base):
     country: Mapped[str] = mapped_column(String(2))
     # D59: pallet exchange agreed per customer, off by default.
     pallet_exchange_agreed: Mapped[bool] = mapped_column(Boolean, server_default=text("false"))
+    # D122: national business ID above, VAT ID and EORI (D48) here; invented in demo data.
+    vat_id: Mapped[str | None] = mapped_column(String(15))
+    eori: Mapped[str | None] = mapped_column(String(17))
+    # Visiting address (street invented in demo data, D68); the country is `country`.
+    street: Mapped[str | None] = mapped_column(String(200))
+    postal_code: Mapped[str | None] = mapped_column(String(20))
+    city: Mapped[str | None] = mapped_column(String(100))
+    # Billing address; all empty = the visiting address.
+    billing_street: Mapped[str | None] = mapped_column(String(200))
+    billing_postal_code: Mapped[str | None] = mapped_column(String(20))
+    billing_city: Mapped[str | None] = mapped_column(String(100))
+    billing_country: Mapped[str | None] = mapped_column(String(2))
+    # NULL = the company default (a setting); 0 = due immediately.
+    payment_terms_days: Mapped[int | None] = mapped_column(SmallInteger)
+    # NULL = no limit. The available credit is derived (domain.credit), never stored.
+    credit_limit_cents: Mapped[int | None] = mapped_column(BigInteger)
+    # D121: internal note and a note printed on documents.
+    note_internal: Mapped[str | None] = mapped_column(Text)
+    note_documents: Mapped[str | None] = mapped_column(Text)
     archived_at: Mapped[datetime | None] = _archived_at()
     created_at: Mapped[datetime] = _created_at()
     updated_at: Mapped[datetime] = _updated_at()
@@ -323,6 +390,9 @@ class Location(Base):
     # Weekly opening hours in local time; shape in domain.locations.validate_opening_hours.
     opening_hours: Mapped[dict[str, Any] | None] = mapped_column(JSONB(none_as_null=True))
     booking_required: Mapped[bool] = mapped_column(Boolean, server_default=text("false"))
+    # D121: internal note and a note printed on documents.
+    note_internal: Mapped[str | None] = mapped_column(Text)
+    note_documents: Mapped[str | None] = mapped_column(Text)
     max_vehicle_length_m: Mapped[Decimal | None] = mapped_column(Numeric(5, 2))
     side_loading_possible: Mapped[bool] = mapped_column(Boolean, server_default=text("false"))
     # Terminal fields (type = 'terminal' only).
@@ -696,7 +766,8 @@ class Carrier(Base):
         # in domain.parties.validate_carrier_customer_link (spans two tables).
         CheckConstraint("(type = 'own') = (customer_id IS NOT NULL)", name="ck_carriers_own_link"),
         CheckConstraint(
-            "(type = 'own' AND name IS NULL AND business_id IS NULL AND country IS NULL)"
+            "(type = 'own' AND name IS NULL AND business_id IS NULL AND vat_id IS NULL"
+            " AND country IS NULL)"
             " OR (type <> 'own' AND name IS NOT NULL AND country IS NOT NULL)",
             name="ck_carriers_identity_source",
         ),
@@ -708,6 +779,7 @@ class Carrier(Base):
         CheckConstraint(
             "(type = 'own') = (agreement IS NULL)", name="ck_carriers_agreement_by_type"
         ),
+        CheckConstraint(_matches("vat_id", VAT_ID_PATTERN), name="ck_carriers_vat_id"),
         Index("ix_carriers_customer_id", "customer_id"),
         # At most one own carrier, like the own company in customers.
         Index(
@@ -722,16 +794,21 @@ class Carrier(Base):
     customer_id: Mapped[uuid.UUID | None] = mapped_column(
         UUID(as_uuid=True), _fk("customers.id", "fk_carriers_customer_id")
     )
-    # name, country and business_id: subcontractors only (own carrier: from the customer row).
+    # name, country, business_id and vat_id: subcontractors only (own carrier: from the customer
+    # row, D73, D122, D125).
     name: Mapped[str | None] = mapped_column(String(200))
     type: Mapped[str] = mapped_column(String(20))
     country: Mapped[str | None] = mapped_column(String(2))
     business_id: Mapped[str | None] = mapped_column(String(40))
-    # Dates (not timestamps): a licence is valid through the whole last day.
+    vat_id: Mapped[str | None] = mapped_column(String(15))
+    # Dates (not timestamps): a licence is valid through the whole last day. Insurances are
+    # periods in carrier_insurances (D125).
     transport_licence_valid_until: Mapped[date | None] = mapped_column(Date)
-    liability_insurance_valid_until: Mapped[date | None] = mapped_column(Date)
     # D98: contract or spot for a subcontractor, NULL for the own carrier.
     agreement: Mapped[str | None] = mapped_column(String(10))
+    # D121: internal note and a note printed on documents.
+    note_internal: Mapped[str | None] = mapped_column(Text)
+    note_documents: Mapped[str | None] = mapped_column(Text)
     archived_at: Mapped[datetime | None] = _archived_at()
     created_at: Mapped[datetime] = _created_at()
     updated_at: Mapped[datetime] = _updated_at()
@@ -784,6 +861,10 @@ class Driver(Base):
         UniqueConstraint("carrier_id", "name", name="uq_drivers_carrier_id_name"),
         CheckConstraint(in_list("employment", DriverEmployment), name="ck_drivers_employment"),
         CheckConstraint("btrim(name) <> ''", name="ck_drivers_name_not_blank"),
+        CheckConstraint(
+            _matches("instruction_language", LANGUAGE_PATTERN),
+            name="ck_drivers_instruction_language",
+        ),
         Index("ix_drivers_home_location_id", "home_location_id"),
     )
 
@@ -797,6 +878,11 @@ class Driver(Base):
         UUID(as_uuid=True), _fk("locations.id", "fk_drivers_home_location_id")
     )
     employment: Mapped[str] = mapped_column(String(20))
+    # D123: personal data (anonymised after archiving in phase 8); invented in demo data.
+    phone: Mapped[str | None] = mapped_column(String(30))
+    email: Mapped[str | None] = mapped_column(String(254))
+    # Language of the driver instructions (D99, I7); NULL = the user interface default.
+    instruction_language: Mapped[str | None] = mapped_column(String(2))
     archived_at: Mapped[datetime | None] = _archived_at()
     created_at: Mapped[datetime] = _created_at()
     updated_at: Mapped[datetime] = _updated_at()
@@ -832,6 +918,140 @@ class DriverQualification(Base):
     valid_from: Mapped[date] = mapped_column(Date)
     valid_until: Mapped[date] = mapped_column(Date)
     document_ref: Mapped[str | None] = mapped_column(String(100))
+    created_at: Mapped[datetime] = _created_at()
+    updated_at: Mapped[datetime] = _updated_at()
+
+
+# --- Customer profile, contacts and carrier insurances (2B supplement, D122, D123, D125).
+
+
+class CustomerReference(Base):
+    """An identifier of a customer in another system (D122), e.g. our supplier number there."""
+
+    __tablename__ = "customer_references"
+    __table_args__ = (
+        UniqueConstraint(
+            "customer_id", "type", "value", name="uq_customer_references_customer_type_value"
+        ),
+        CheckConstraint(in_list("type", CustomerReferenceType), name="ck_customer_references_type"),
+        CheckConstraint("btrim(value) <> ''", name="ck_customer_references_value_not_blank"),
+        Index("ix_customer_references_customer_id", "customer_id"),
+    )
+
+    id: Mapped[uuid.UUID] = _uuid_pk()
+    customer_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), _fk("customers.id", "fk_customer_references_customer_id")
+    )
+    type: Mapped[str] = mapped_column(String(20))
+    value: Mapped[str] = mapped_column(String(100))
+    note: Mapped[str | None] = mapped_column(Text)
+    created_at: Mapped[datetime] = _created_at()
+    updated_at: Mapped[datetime] = _updated_at()
+
+
+class Contact(Base):
+    """A contact person of a customer, a carrier or a location (D123).
+
+    Exactly one subject (CHECK, like equipment_qualifications). At most one primary contact per
+    subject and role among the rows that are not archived. Personal data: invented in demo data
+    (`*.example.com`), anonymised after archiving in phase 8. Drivers are not contacts.
+    """
+
+    __tablename__ = "contacts"
+    __table_args__ = (
+        CheckConstraint(
+            "num_nonnulls(customer_id, carrier_id, location_id) = 1",
+            name="ck_contacts_one_subject",
+        ),
+        CheckConstraint(in_list("role", ContactRole), name="ck_contacts_role"),
+        CheckConstraint("btrim(name) <> ''", name="ck_contacts_name_not_blank"),
+        CheckConstraint(_not_blank("title"), name="ck_contacts_title_not_blank"),
+        CheckConstraint(_matches("language", LANGUAGE_PATTERN), name="ck_contacts_language"),
+        # One primary per subject and role. The subject is spread over three columns; the CHECK
+        # above makes exactly one non-null, so coalesce() yields a single key.
+        Index(
+            "uq_contacts_one_primary",
+            text("coalesce(customer_id, carrier_id, location_id)"),
+            "role",
+            unique=True,
+            postgresql_where=text("is_primary AND archived_at IS NULL"),
+        ),
+        Index("ix_contacts_customer_id", "customer_id"),
+        Index("ix_contacts_carrier_id", "carrier_id"),
+        Index("ix_contacts_location_id", "location_id"),
+    )
+
+    id: Mapped[uuid.UUID] = _uuid_pk()
+    customer_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), _fk("customers.id", "fk_contacts_customer_id")
+    )
+    carrier_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), _fk("carriers.id", "fk_contacts_carrier_id")
+    )
+    location_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), _fk("locations.id", "fk_contacts_location_id")
+    )
+    name: Mapped[str] = mapped_column(String(200))
+    title: Mapped[str | None] = mapped_column(String(100))
+    role: Mapped[str] = mapped_column(String(20))
+    phone: Mapped[str | None] = mapped_column(String(30))
+    email: Mapped[str | None] = mapped_column(String(254))
+    # Language of messages to this person (ISO 639-1); NULL = not known.
+    language: Mapped[str | None] = mapped_column(String(2))
+    is_primary: Mapped[bool] = mapped_column(Boolean, server_default=text("false"))
+    archived_at: Mapped[datetime | None] = _archived_at()
+    created_at: Mapped[datetime] = _created_at()
+    updated_at: Mapped[datetime] = _updated_at()
+
+
+class CarrierInsurance(Base):
+    """A carrier's insurance in a validity period (D125, D67); Plan Check in domain.insurance.
+
+    Both ends inclusive; periods of one carrier and type never overlap. Replaces the former
+    column carriers.liability_insurance_valid_until (moved to liability rows by the migration).
+    Insurer and policy number are invented in demo data. The certificate (`document_id`) is added
+    in 2C-3, when `documents` exists.
+    """
+
+    __tablename__ = "carrier_insurances"
+    __table_args__ = (
+        CheckConstraint(in_list("type", InsuranceType), name="ck_carrier_insurances_type"),
+        CheckConstraint("valid_from <= valid_until", name="ck_carrier_insurances_period"),
+        CheckConstraint(
+            "(limit_cents IS NULL) = (currency IS NULL)",
+            name="ck_carrier_insurances_limit_currency",
+        ),
+        CheckConstraint(
+            "limit_cents IS NULL OR limit_cents > 0", name="ck_carrier_insurances_limit"
+        ),
+        CheckConstraint(
+            "currency IS NULL OR currency ~ '^[A-Z]{3}$'", name="ck_carrier_insurances_currency"
+        ),
+        CheckConstraint(_not_blank("insurer"), name="ck_carrier_insurances_insurer_not_blank"),
+        CheckConstraint(
+            _not_blank("policy_number"), name="ck_carrier_insurances_policy_number_not_blank"
+        ),
+        ExcludeConstraint(
+            ("carrier_id", "="),
+            ("type", "="),
+            (text("daterange(valid_from, valid_until, '[]')"), "&&"),
+            using="gist",
+            name="ex_carrier_insurances_no_overlap",
+        ),
+        Index("ix_carrier_insurances_carrier_id", "carrier_id"),
+    )
+
+    id: Mapped[uuid.UUID] = _uuid_pk()
+    carrier_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), _fk("carriers.id", "fk_carrier_insurances_carrier_id")
+    )
+    type: Mapped[str] = mapped_column(String(20))
+    insurer: Mapped[str | None] = mapped_column(String(200))
+    policy_number: Mapped[str | None] = mapped_column(String(100))
+    valid_from: Mapped[date] = mapped_column(Date)
+    valid_until: Mapped[date] = mapped_column(Date)
+    limit_cents: Mapped[int | None] = mapped_column(BigInteger)
+    currency: Mapped[str | None] = mapped_column(String(3))
     created_at: Mapped[datetime] = _created_at()
     updated_at: Mapped[datetime] = _updated_at()
 
@@ -2148,21 +2368,21 @@ class BorderWaitObservation(Base):
 
 
 class RoutingPreference(Base):
-    """Suggested routing for a country pair (D64, D96): the gateway on the foreign side of the
+    """Suggested routing for a country pair (D64, D96): the via point on the foreign side of the
     sea leg, optionally the line route, onward road or rail, and a border crossing.
 
     origin_country NULL = any origin. postal_prefix narrows the destination (later use); a more
     specific matching row replaces less specific ones (domain.routing.suggest). Rows of equal
-    priority are alternatives. Road only = no gateway, a border crossing instead.
+    priority are alternatives. Road only = no via point, a border crossing instead.
     """
 
     __tablename__ = "routing_preferences"
     __table_args__ = (
         ForeignKeyConstraint(
-            ["gateway_location_id", "gateway_location_type"],
+            ["via_point_id", "via_point_type"],
             ["locations.id", "locations.type"],
             ondelete="RESTRICT",
-            name="fk_routing_preferences_gateway",
+            name="fk_routing_preferences_via_point",
         ),
         ForeignKeyConstraint(
             ["line_route_id", "line_route_mode"],
@@ -2177,10 +2397,10 @@ class RoutingPreference(Base):
             name="fk_routing_preferences_onward_route",
         ),
         ForeignKeyConstraint(
-            ["via_location_id", "via_location_type"],
+            ["crossing_location_id", "crossing_location_type"],
             ["locations.id", "locations.type"],
             ondelete="RESTRICT",
-            name="fk_routing_preferences_via",
+            name="fk_routing_preferences_crossing",
         ),
         CheckConstraint(
             "destination_country ~ '^[A-Z]{2}$'"
@@ -2200,19 +2420,19 @@ class RoutingPreference(Base):
         CheckConstraint(
             # Composite foreign keys are MATCH SIMPLE: an id without its type would skip the
             # check, so each id and its type or mode are set together.
-            "(gateway_location_id IS NULL) = (gateway_location_type IS NULL)"
+            "(via_point_id IS NULL) = (via_point_type IS NULL)"
             " AND (line_route_id IS NULL) = (line_route_mode IS NULL)"
             " AND (onward_route_id IS NULL) = (onward_route_mode IS NULL)"
-            " AND (via_location_id IS NULL) = (via_location_type IS NULL)"
-            " AND (gateway_location_id IS NULL"
-            " OR gateway_location_type IN ('port', 'rail_terminal'))"
+            " AND (crossing_location_id IS NULL) = (crossing_location_type IS NULL)"
+            " AND (via_point_id IS NULL"
+            " OR via_point_type IN ('port', 'rail_terminal'))"
             " AND (line_route_id IS NULL OR line_route_mode = 'ferry')"
             " AND (onward_route_id IS NULL OR onward_route_mode = 'rail')"
-            " AND (via_location_id IS NULL OR via_location_type = 'border_crossing')"
-            " AND (gateway_location_id IS NOT NULL OR via_location_id IS NOT NULL)"
-            " AND (line_route_id IS NULL OR gateway_location_id IS NOT NULL)"
+            " AND (crossing_location_id IS NULL OR crossing_location_type = 'border_crossing')"
+            " AND (via_point_id IS NOT NULL OR crossing_location_id IS NOT NULL)"
+            " AND (line_route_id IS NULL OR via_point_id IS NOT NULL)"
             " AND ((onward_mode = 'rail') = (onward_route_id IS NOT NULL))"
-            " AND (onward_route_id IS NULL OR gateway_location_id IS NOT NULL)",
+            " AND (onward_route_id IS NULL OR via_point_id IS NOT NULL)",
             name="ck_routing_preferences_legs",
         ),
         CheckConstraint(
@@ -2220,10 +2440,10 @@ class RoutingPreference(Base):
             name="ck_routing_preferences_period",
         ),
         Index("ix_routing_preferences_destination", "destination_country", "origin_country"),
-        Index("ix_routing_preferences_gateway_location_id", "gateway_location_id"),
+        Index("ix_routing_preferences_via_point_id", "via_point_id"),
         Index("ix_routing_preferences_line_route_id", "line_route_id"),
         Index("ix_routing_preferences_onward_route_id", "onward_route_id"),
-        Index("ix_routing_preferences_via_location_id", "via_location_id"),
+        Index("ix_routing_preferences_crossing_location_id", "crossing_location_id"),
     )
 
     id: Mapped[uuid.UUID] = _uuid_pk()
@@ -2236,9 +2456,9 @@ class RoutingPreference(Base):
     # 1 = preferred; equal priorities are alternatives.
     priority: Mapped[int] = mapped_column(SmallInteger)
     # Port or rail terminal on the foreign side of the sea leg (a port area covers its quays).
-    gateway_location_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True))
-    gateway_location_type: Mapped[str | None] = mapped_column(String(20))
-    # Ferry route to suggest; NULL = several routes call at the gateway, chosen per departure.
+    via_point_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True))
+    via_point_type: Mapped[str | None] = mapped_column(String(20))
+    # Ferry route to suggest; NULL = several routes call at the via point, chosen per departure.
     line_route_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True))
     line_route_mode: Mapped[str | None] = mapped_column(String(10))
     onward_mode: Mapped[str] = mapped_column(
@@ -2247,8 +2467,8 @@ class RoutingPreference(Base):
     onward_route_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True))
     onward_route_mode: Mapped[str | None] = mapped_column(String(10))
     # Road border crossing on the way (e.g. Svinesund).
-    via_location_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True))
-    via_location_type: Mapped[str | None] = mapped_column(String(20))
+    crossing_location_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True))
+    crossing_location_type: Mapped[str | None] = mapped_column(String(20))
     valid_from: Mapped[date] = mapped_column(Date)
     valid_until: Mapped[date | None] = mapped_column(Date)  # NULL = until further notice
     note: Mapped[str | None] = mapped_column(Text)

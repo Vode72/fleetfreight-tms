@@ -12,11 +12,11 @@ from domain.routing import (
     promised_delivery,
     runs_on,
     suggest,
-    validate_gateway_on_route,
     validate_linehaul,
     validate_linehaul_periods,
     validate_preference,
     validate_thermo_linehaul,
+    validate_via_point_on_route,
 )
 
 D0 = date(2026, 1, 1)
@@ -28,11 +28,11 @@ def _pref_kw(**kw: Any) -> dict[str, Any]:
         "destination_country": "DE",
         "postal_prefix": None,
         "priority": 1,
-        "has_gateway": True,
+        "has_via_point": True,
         "has_line_route": False,
         "onward_mode": OnwardMode.ROAD,
         "has_onward_route": False,
-        "has_via": False,
+        "has_crossing": False,
         "valid_from": D0,
         "valid_until": None,
     }
@@ -46,8 +46,10 @@ def test_valid_preferences() -> None:
     validate_preference(
         **_pref_kw(has_line_route=True, onward_mode=OnwardMode.RAIL, has_onward_route=True)
     )
-    # Road only: a border crossing, no gateway.
-    validate_preference(**_pref_kw(destination_country="SE", has_gateway=False, has_via=True))
+    # Road only: a border crossing, no via point.
+    validate_preference(
+        **_pref_kw(destination_country="SE", has_via_point=False, has_crossing=True)
+    )
 
 
 @pytest.mark.parametrize(
@@ -59,13 +61,13 @@ def test_valid_preferences() -> None:
         {"postal_prefix": "20 1"},
         {"postal_prefix": "12345678901"},
         {"priority": 0},
-        {"has_gateway": False},
-        {"has_gateway": False, "has_via": True, "has_line_route": True},
+        {"has_via_point": False},
+        {"has_via_point": False, "has_crossing": True, "has_line_route": True},
         {"onward_mode": OnwardMode.RAIL},
         {"has_onward_route": True},
         {
-            "has_gateway": False,
-            "has_via": True,
+            "has_via_point": False,
+            "has_crossing": True,
             "onward_mode": OnwardMode.RAIL,
             "has_onward_route": True,
         },
@@ -77,10 +79,10 @@ def test_invalid_preferences(kw: dict[str, Any]) -> None:
         validate_preference(**_pref_kw(**kw))
 
 
-def test_gateway_must_be_a_stop_of_the_route() -> None:
-    validate_gateway_on_route("rostock", ["hanko", "rostock"])
+def test_via_point_must_be_a_stop_of_the_route() -> None:
+    validate_via_point_on_route("rostock", ["hanko", "rostock"])
     with pytest.raises(ValueError):
-        validate_gateway_on_route("lubeck", ["hanko", "rostock"])
+        validate_via_point_on_route("lubeck", ["hanko", "rostock"])
 
 
 def _p(

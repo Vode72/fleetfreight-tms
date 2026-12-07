@@ -27,6 +27,17 @@ Idempotent: every row is identified by its natural key (customers, subcontractor
 locations by name, the own carrier by its type, drivers by carrier and name, qualification periods
 by driver, type and document reference, trucks, dollies and load units by registration,
 compartments by load unit and number, equipment periods by subject, type and document reference).
+Customer profiles, contacts and insurances (D122, D123, D125): a few customers have a visiting and
+billing address, payment terms, a credit limit, VAT and EORI IDs (invented), references and
+contacts; carriers and one site have contacts; drivers have a phone, an email and an instruction
+language. Phone numbers use the unassigned country code +999 and email addresses `*.example.com`.
+Insurances: the own carrier has cargo and liability cover, the spot carrier's cargo insurance
+expires within 30 days of the first run (a notice; like the expiring qualifications, it has
+expired once more than 20 days have passed since the first run) and the contract carrier has
+liability insurance only (cargo missing: OPEN). Contacts are identified by subject and name,
+references by customer, type and value, insurances by carrier and type (a period of that type
+overlapping the demo period, e.g. one moved from the former liability column by the migration, is
+kept and no demo row is added).
 Existing rows are left as they are (never overwritten, so manual edits survive, and rows created
 by an older version of this script are not updated); only missing rows are created.
 Qualification dates are relative to the day of the first run. For Plan Check scenarios one
@@ -80,9 +91,12 @@ from db.models import (
     CargoCrimeCount,
     CargoCrimeReport,
     Carrier,
+    CarrierInsurance,
     CarrierRate,
     Compartment,
+    Contact,
     Customer,
+    CustomerReference,
     Dolly,
     Driver,
     DriverQualification,
@@ -147,6 +161,7 @@ from domain.equipment import (
     validate_vehicle,
     validate_zones,
 )
+from domain.insurance import InsuranceType
 from domain.lines import (
     AdrAcceptance,
     Call,
@@ -186,10 +201,17 @@ from domain.locations import (
 from domain.money import decimal_to_cents
 from domain.parties import (
     CarrierType,
+    ContactRole,
+    CustomerReferenceType,
     CustomerType,
     DriverEmployment,
     employment_matches_carrier,
     validate_carrier_customer_link,
+    validate_email,
+    validate_eori,
+    validate_language,
+    validate_phone,
+    validate_vat_id,
 )
 from domain.qualifications import DriverQualificationType as Q
 from domain.qualifications import suggest_gdp_valid_until
@@ -205,11 +227,11 @@ from domain.risks import (
 )
 from domain.routing import (
     OnwardMode,
-    validate_gateway_on_route,
     validate_linehaul,
     validate_linehaul_periods,
     validate_preference,
     validate_thermo_linehaul,
+    validate_via_point_on_route,
 )
 
 OWN_COMPANY = "Demo Freight Oy"
@@ -1368,11 +1390,11 @@ class _RoutingSpec:
     origin: str | None
     destination: str
     priority: int
-    gateway: str | None
-    # Ferry route to suggest; None = several routes call at the gateway.
+    via_point: str | None
+    # Ferry route to suggest; None = several routes call at the via point.
     line_route: str | None = None
     onward_rail: str | None = None
-    via: str | None = None
+    crossing: str | None = None
 
 
 _ANTWERPEN = _P + "Antwerpen"
@@ -1383,15 +1405,15 @@ _SVINESUND = "Demo Border Crossing Svinesund"
 def _both_ways(
     country: str,
     priority: int,
-    gateway: str,
+    via_point: str,
     out: tuple[str | None, str | None],
     back: tuple[str | None, str | None],
-    via: str | None = None,
+    crossing: str | None = None,
 ) -> tuple[_RoutingSpec, _RoutingSpec]:
-    """Export FI -> country and import country -> FI through the same gateway."""
+    """Export FI -> country and import country -> FI through the same via point."""
     return (
-        _RoutingSpec("FI", country, priority, gateway, out[0], out[1], via),
-        _RoutingSpec(country, "FI", priority, gateway, back[0], back[1], via),
+        _RoutingSpec("FI", country, priority, via_point, out[0], out[1], crossing),
+        _RoutingSpec(country, "FI", priority, via_point, back[0], back[1], crossing),
     )
 
 
@@ -1452,7 +1474,7 @@ ROUTING_PREFERENCES: tuple[_RoutingSpec, ...] = (
         _P + "Kapellskär",
         ("Demo Naantali\u2013Långnäs\u2013Kapellskär", None),
         ("Demo Kapellskär\u2013Långnäs\u2013Naantali", None),
-        via=_SVINESUND,
+        crossing=_SVINESUND,
     ),
 )
 
@@ -1518,18 +1540,20 @@ CUSTOMERS: tuple[tuple[str, CustomerType, str, str | None, bool], ...] = (
     ("Demo Norge AS", CustomerType.CUSTOMER, "NO", "DEMO-NO-0401", False),
 )
 
-# name, type, country, business_id, licence years valid, insurance years valid, agreement (D98).
-# The own carrier row is created without name, country and business ID (D73: read from the own
-# company's customer row); the name here only identifies it in this script.
-CARRIERS: tuple[tuple[str, CarrierType, str, str, int, int, CarrierAgreement | None], ...] = (
-    (OWN_COMPANY, CarrierType.OWN, "FI", "DEMO-FI-0001", 3, 1, None),
+# name, type, country, business_id, VAT ID, licence years valid, agreement (D98).
+# The own carrier row is created without name, country, business ID and VAT ID (D73, D122, D125:
+# read from the own company's customer row); the name here only identifies it in this script.
+CARRIERS: tuple[
+    tuple[str, CarrierType, str, str, str | None, int, CarrierAgreement | None], ...
+] = (
+    (OWN_COMPANY, CarrierType.OWN, "FI", "DEMO-FI-0001", None, 3, None),
     (
         "Demo Trans GmbH",
         CarrierType.SUBCONTRACTOR,
         "DE",
         "DEMO-DE-0301",
+        "DEDEMO0301",
         2,
-        1,
         CarrierAgreement.SPOT,
     ),
     (
@@ -1537,9 +1561,241 @@ CARRIERS: tuple[tuple[str, CarrierType, str, str, int, int, CarrierAgreement | N
         CarrierType.SUBCONTRACTOR,
         "FI",
         "DEMO-FI-0302",
+        "FIDEMO0302",
         2,
-        1,
         CarrierAgreement.CONTRACT,
+    ),
+)
+
+
+@dataclass(frozen=True)
+class _CustomerProfile:
+    """D122: set when the customer row is created (existing rows are not overwritten)."""
+
+    vat_id: str | None = None
+    eori: str | None = None
+    # Visiting address: invented street, real postal code and city (D68).
+    street: str | None = None
+    postal_code: str | None = None
+    city: str | None = None
+    # Billing address (street, postal code, city, country); None = the visiting address.
+    billing: tuple[str, str, str, str] | None = None
+    # None = the company default; 0 = due immediately.
+    payment_terms_days: int | None = None
+    # None = no limit.
+    credit_limit_cents: int | None = None
+    note_internal: str | None = None
+    note_documents: str | None = None
+
+
+CUSTOMER_PROFILES: dict[str, _CustomerProfile] = {
+    OWN_COMPANY: _CustomerProfile(
+        vat_id="FIDEMO0001",
+        eori="FIDEMO0001",
+        street="Demo Street 1",
+        postal_code="40100",
+        city="Jyväskylä",
+    ),
+    "Demo Paper Oy": _CustomerProfile(
+        vat_id="FIDEMO0101",
+        street="Demo Mill Road 5",
+        postal_code="45100",
+        city="Kouvola",
+        billing=("Demo Invoice Box 101", "00100", "Helsinki", "FI"),
+        payment_terms_days=30,
+        credit_limit_cents=50_000_000,
+        note_internal="Demo: large contract customer, invoices to the group's billing address.",
+        note_documents="Demo: quote the supplier number on every invoice.",
+    ),
+    "Demo Kemia Oy": _CustomerProfile(
+        vat_id="FIDEMO0105",
+        street="Demo Plant Road 2",
+        postal_code="37100",
+        city="Nokia",
+        payment_terms_days=14,
+        # Small limit: the credit hold scenario (D117, D122) once orders exist (2C).
+        credit_limit_cents=500_000,
+    ),
+    "Demo Papier GmbH": _CustomerProfile(
+        vat_id="DEDEMO0201",
+        # The EORI is not derived from the VAT ID in every country: a different demo value.
+        eori="DEDEMO9201",
+        street="Demo Hafenstraße 7",
+        postal_code="23552",
+        city="Lübeck",
+        payment_terms_days=45,
+    ),
+    "Demo Norge AS": _CustomerProfile(
+        # Norway does not issue EORI numbers: a non-EU trader gets one from the EU country of its
+        # first customs operation, here Sweden on the Svinesund route.
+        eori="SEDEMO0401",
+        street="Demo Gate 3",
+        postal_code="1771",
+        city="Halden",
+        # Due on the invoice date (invoiced after delivery, D16); not a prepayment.
+        payment_terms_days=0,
+    ),
+}
+
+# customer, type, value (invented)
+CUSTOMER_REFERENCES: tuple[tuple[str, CustomerReferenceType, str], ...] = (
+    ("Demo Paper Oy", CustomerReferenceType.SUPPLIER_NUMBER, "DEMO-SUP-4711"),
+    ("Demo Papier GmbH", CustomerReferenceType.CUSTOMER_NUMBER, "DEMO-KD-20031"),
+)
+
+
+@dataclass(frozen=True)
+class _ContactSpec:
+    """D123: exactly one subject kind; the subject is named by its demo name."""
+
+    subject: str
+    kind: str  # "customer", "carrier" or "location"
+    name: str
+    role: ContactRole
+    phone: str | None
+    email: str | None
+    language: str | None
+    is_primary: bool = True
+    title: str | None = None
+
+
+CONTACTS: tuple[_ContactSpec, ...] = (
+    _ContactSpec(
+        "Demo Paper Oy",
+        "customer",
+        "Demo Contact Laine",
+        ContactRole.ORDERS,
+        "+999 100 0101",
+        "orders@demo-paper.example.com",
+        "fi",
+        title="Logistics coordinator",
+    ),
+    _ContactSpec(
+        "Demo Paper Oy",
+        "customer",
+        "Demo Contact Nieminen",
+        ContactRole.INVOICING,
+        None,
+        "invoices@demo-paper.example.com",
+        "fi",
+    ),
+    # A second orders contact, not primary (one primary per subject and role).
+    _ContactSpec(
+        "Demo Paper Oy",
+        "customer",
+        "Demo Contact Heikkinen",
+        ContactRole.ORDERS,
+        "+999 100 0102",
+        "heikkinen@demo-paper.example.com",
+        "sv",
+        is_primary=False,
+    ),
+    _ContactSpec(
+        "Demo Papier GmbH",
+        "customer",
+        "Demo Contact Becker",
+        ContactRole.ORDERS,
+        "+999 100 0201",
+        "dispo@demo-papier.example.com",
+        "de",
+    ),
+    _ContactSpec(
+        "Demo Norge AS",
+        "customer",
+        "Demo Contact Hansen",
+        ContactRole.ORDERS,
+        "+999 100 0401",
+        "orders@demo-norge.example.com",
+        "en",
+    ),
+    _ContactSpec(
+        "Demo Trans GmbH",
+        "carrier",
+        "Demo Contact Wagner",
+        ContactRole.OPERATIONS,
+        "+999 300 0301",
+        "dispo@demo-trans.example.com",
+        "de",
+    ),
+    _ContactSpec(
+        "Demo Kuljetus Oy",
+        "carrier",
+        "Demo Contact Virtanen",
+        ContactRole.OPERATIONS,
+        "+999 300 0302",
+        "ajojarjestely@demo-kuljetus.example.com",
+        "fi",
+    ),
+    _ContactSpec(
+        "Demo Paper Mill Site",
+        "location",
+        "Demo Contact Gate Office",
+        ContactRole.SITE,
+        "+999 400 0001",
+        None,
+        "fi",
+        title="Gate office",
+    ),
+)
+
+# driver, phone, email, instruction language (D123); invented.
+DRIVER_CONTACTS: dict[str, tuple[str, str, str]] = {
+    "Demo Driver Aalto": ("+999 200 0001", "aalto@demo-freight.example.com", "fi"),
+    "Demo Driver Berg": ("+999 200 0002", "berg@demo-freight.example.com", "sv"),
+    "Demo Driver Becker": ("+999 200 0301", "becker@demo-trans.example.com", "de"),
+    "Demo Driver Vogel": ("+999 200 0302", "vogel@demo-trans.example.com", "pl"),
+}
+
+
+@dataclass(frozen=True)
+class _InsuranceSpec:
+    """D125: valid_until = first-run day + `days`; valid_from one year before (inclusive)."""
+
+    carrier: str
+    type: InsuranceType
+    insurer: str
+    policy_number: str
+    days: int
+    limit_cents: int
+
+
+CARRIER_INSURANCES: tuple[_InsuranceSpec, ...] = (
+    _InsuranceSpec(
+        OWN_COMPANY, InsuranceType.CARGO, "Demo Vakuutus Oy", "DEMO-POL-0001", 200, 15_000_000
+    ),
+    _InsuranceSpec(
+        OWN_COMPANY,
+        InsuranceType.LIABILITY,
+        "Demo Vakuutus Oy",
+        "DEMO-POL-0002",
+        300,
+        200_000_000,
+    ),
+    # Expires within 30 days: a notice in Plan Check.
+    _InsuranceSpec(
+        "Demo Trans GmbH",
+        InsuranceType.CARGO,
+        "Demo Versicherung AG",
+        "DEMO-POL-0301",
+        20,
+        10_000_000,
+    ),
+    _InsuranceSpec(
+        "Demo Trans GmbH",
+        InsuranceType.LIABILITY,
+        "Demo Versicherung AG",
+        "DEMO-POL-0302",
+        250,
+        100_000_000,
+    ),
+    # Liability only: cargo insurance missing (OPEN).
+    _InsuranceSpec(
+        "Demo Kuljetus Oy",
+        InsuranceType.LIABILITY,
+        "Demo Vakuutus Oy",
+        "DEMO-POL-0303",
+        180,
+        100_000_000,
     ),
 )
 
@@ -2970,20 +3226,20 @@ def _seed_risks(session: Session, locations: dict[str, Location], created: Count
 
 def _seed_routing(session: Session, locations: dict[str, Location], created: Counter[str]) -> None:
     """Routing suggestions (D64, D96) and LTL linehauls; missing rows only (natural keys:
-    country pair, gateway or crossing and start of validity; terminals, departure time and start
+    country pair, via point or crossing and start of validity; terminals, departure time and start
     of validity)."""
     routes = {route.name: route for route in session.scalars(select(LineRoute))}
     for spec in ROUTING_PREFERENCES:
-        gateway = locations[spec.gateway] if spec.gateway else None
-        via = locations[spec.via] if spec.via else None
+        via_point = locations[spec.via_point] if spec.via_point else None
+        crossing = locations[spec.crossing] if spec.crossing else None
         line_route = routes[spec.line_route] if spec.line_route else None
         onward = routes[spec.onward_rail] if spec.onward_rail else None
         exists = session.scalar(
             select(RoutingPreference.id).where(
                 RoutingPreference.origin_country == spec.origin,
                 RoutingPreference.destination_country == spec.destination,
-                RoutingPreference.gateway_location_id == (gateway.id if gateway else None),
-                RoutingPreference.via_location_id == (via.id if via else None),
+                RoutingPreference.via_point_id == (via_point.id if via_point else None),
+                RoutingPreference.crossing_location_id == (crossing.id if crossing else None),
                 RoutingPreference.valid_from == ROUTING_FROM,
             )
         )
@@ -2995,17 +3251,17 @@ def _seed_routing(session: Session, locations: dict[str, Location], created: Cou
             destination_country=spec.destination,
             postal_prefix=None,
             priority=spec.priority,
-            has_gateway=gateway is not None,
+            has_via_point=via_point is not None,
             has_line_route=line_route is not None,
             onward_mode=onward_mode,
             has_onward_route=onward is not None,
-            has_via=via is not None,
+            has_crossing=crossing is not None,
             valid_from=ROUTING_FROM,
             valid_until=None,
         )
-        if line_route is not None and gateway is not None:
-            validate_gateway_on_route(
-                gateway.id,
+        if line_route is not None and via_point is not None:
+            validate_via_point_on_route(
+                via_point.id,
                 session.scalars(
                     select(LineRouteStop.location_id).where(LineRouteStop.route_id == line_route.id)
                 ).all(),
@@ -3015,15 +3271,15 @@ def _seed_routing(session: Session, locations: dict[str, Location], created: Cou
                 origin_country=spec.origin,
                 destination_country=spec.destination,
                 priority=spec.priority,
-                gateway_location_id=gateway.id if gateway else None,
-                gateway_location_type=gateway.type if gateway else None,
+                via_point_id=via_point.id if via_point else None,
+                via_point_type=via_point.type if via_point else None,
                 line_route_id=line_route.id if line_route else None,
                 line_route_mode=line_route.mode if line_route else None,
                 onward_mode=onward_mode.value,
                 onward_route_id=onward.id if onward else None,
                 onward_route_mode=onward.mode if onward else None,
-                via_location_id=via.id if via else None,
-                via_location_type=via.type if via else None,
+                crossing_location_id=crossing.id if crossing else None,
+                crossing_location_type=crossing.type if crossing else None,
                 valid_from=ROUTING_FROM,
                 note=_ROUTING_NOTE,
             )
@@ -3102,17 +3358,33 @@ def seed_demo_data(
         if customer is None and ctype is CustomerType.OWN_COMPANY:
             customer = session.scalar(select(Customer).where(Customer.type == ctype.value))
         if customer is None:
+            profile = CUSTOMER_PROFILES.get(name, _CustomerProfile())
+            billing = profile.billing or (None, None, None, None)
             customer = Customer(
                 name=name,
                 type=ctype.value,
                 country=country,
                 business_id=business_id,
                 pallet_exchange_agreed=pallets,
+                vat_id=validate_vat_id(profile.vat_id) if profile.vat_id else None,
+                eori=validate_eori(profile.eori) if profile.eori else None,
+                street=profile.street,
+                postal_code=profile.postal_code,
+                city=profile.city,
+                billing_street=billing[0],
+                billing_postal_code=billing[1],
+                billing_city=billing[2],
+                billing_country=billing[3],
+                payment_terms_days=profile.payment_terms_days,
+                credit_limit_cents=profile.credit_limit_cents,
+                note_internal=profile.note_internal,
+                note_documents=profile.note_documents,
             )
             session.add(customer)
             created["customers"] += 1
         customers[name] = customer
     session.flush()
+    _seed_customer_references(session, customers, created)
 
     # --- locations
     locations: dict[str, Location] = {}
@@ -3179,8 +3451,8 @@ def seed_demo_data(
         carrier_type,
         country,
         business_id,
+        vat_id,
         licence_years,
-        insurance_years,
         agreement,
     ) in CARRIERS:
         is_own = carrier_type is CarrierType.OWN
@@ -3200,8 +3472,8 @@ def seed_demo_data(
                 type=carrier_type.value,
                 country=None if is_own else country,
                 business_id=None if is_own else business_id,
+                vat_id=None if is_own or vat_id is None else validate_vat_id(vat_id),
                 transport_licence_valid_until=today + timedelta(days=365 * licence_years),
-                liability_insurance_valid_until=today + timedelta(days=365 * insurance_years),
                 agreement=validate_agreement(carrier_type, agreement),
             )
             session.add(carrier_row)
@@ -3209,6 +3481,7 @@ def seed_demo_data(
         carriers[name] = carrier_row
     session.flush()
     _seed_carrier_rates(session, carriers, created)
+    _seed_carrier_insurances(session, carriers, today, created)
 
     # --- drivers and their qualifications
     for carrier_name, name, home, employment, quals in DRIVERS:
@@ -3219,11 +3492,15 @@ def seed_demo_data(
             select(Driver).where(Driver.carrier_id == carrier.id, Driver.name == name)
         )
         if driver is None:
+            phone, email, language = DRIVER_CONTACTS.get(name, (None, None, None))
             driver = Driver(
                 carrier_id=carrier.id,
                 name=name,
                 home_location_id=locations[home].id if home else None,
                 employment=employment.value,
+                phone=validate_phone(phone) if phone else None,
+                email=validate_email(email) if email else None,
+                instruction_language=validate_language(language) if language else None,
             )
             session.add(driver)
             session.flush()
@@ -3258,6 +3535,7 @@ def seed_demo_data(
                 created["driver_qualifications"] += 1
     session.flush()
 
+    _seed_contacts(session, customers, carriers, locations, created)
     _seed_places(session, locations, today, created)
     _seed_lines(session, locations, today, created)
     _seed_risks(session, locations, created)
@@ -3265,6 +3543,98 @@ def seed_demo_data(
     _seed_fleet(session, carriers, locations, today, created)
     session.commit()
     return created
+
+
+def _seed_customer_references(
+    session: Session, customers: dict[str, Customer], created: Counter[str]
+) -> None:
+    """D122: identified by customer, type and value."""
+    for customer_name, ref_type, value in CUSTOMER_REFERENCES:
+        customer = customers[customer_name]
+        exists = session.scalar(
+            select(CustomerReference.id).where(
+                CustomerReference.customer_id == customer.id,
+                CustomerReference.type == ref_type.value,
+                CustomerReference.value == value,
+            )
+        )
+        if exists is None:
+            session.add(
+                CustomerReference(customer_id=customer.id, type=ref_type.value, value=value)
+            )
+            created["customer_references"] += 1
+    session.flush()
+
+
+def _seed_contacts(
+    session: Session,
+    customers: dict[str, Customer],
+    carriers: dict[str, Carrier],
+    locations: dict[str, Location],
+    created: Counter[str],
+) -> None:
+    """D123: identified by subject and name."""
+    for spec in CONTACTS:
+        subject_ids = {
+            "customer_id": customers[spec.subject].id if spec.kind == "customer" else None,
+            "carrier_id": carriers[spec.subject].id if spec.kind == "carrier" else None,
+            "location_id": locations[spec.subject].id if spec.kind == "location" else None,
+        }
+        column = getattr(Contact, f"{spec.kind}_id")
+        exists = session.scalar(
+            select(Contact.id).where(
+                column == subject_ids[f"{spec.kind}_id"], Contact.name == spec.name
+            )
+        )
+        if exists is None:
+            session.add(
+                Contact(
+                    **subject_ids,
+                    name=spec.name,
+                    title=spec.title,
+                    role=spec.role.value,
+                    phone=validate_phone(spec.phone) if spec.phone else None,
+                    email=validate_email(spec.email) if spec.email else None,
+                    language=validate_language(spec.language) if spec.language else None,
+                    is_primary=spec.is_primary,
+                )
+            )
+            created["contacts"] += 1
+    session.flush()
+
+
+def _seed_carrier_insurances(
+    session: Session, carriers: dict[str, Carrier], today: date, created: Counter[str]
+) -> None:
+    """D125: one period per carrier and type; a row of that type overlapping the demo period
+    (e.g. moved from the former liability column by the migration) is kept as it is."""
+    for spec in CARRIER_INSURANCES:
+        carrier = carriers[spec.carrier]
+        valid_until = today + timedelta(days=spec.days)
+        valid_from = valid_until - timedelta(days=364)
+        exists = session.scalar(
+            select(CarrierInsurance.id).where(
+                CarrierInsurance.carrier_id == carrier.id,
+                CarrierInsurance.type == spec.type.value,
+                CarrierInsurance.valid_from <= valid_until,
+                CarrierInsurance.valid_until >= valid_from,
+            )
+        )
+        if exists is None:
+            session.add(
+                CarrierInsurance(
+                    carrier_id=carrier.id,
+                    type=spec.type.value,
+                    insurer=spec.insurer,
+                    policy_number=spec.policy_number,
+                    valid_from=valid_from,
+                    valid_until=valid_until,
+                    limit_cents=spec.limit_cents,
+                    currency="EUR",
+                )
+            )
+            created["carrier_insurances"] += 1
+    session.flush()
 
 
 def _seed_carrier_rates(
@@ -3323,8 +3693,11 @@ def main() -> int:
         created = seed_demo_data(session)
     for table in (
         "customers",
+        "customer_references",
+        "contacts",
         "locations",
         "carriers",
+        "carrier_insurances",
         "carrier_rates",
         "parking_details",
         "parking_certifications",

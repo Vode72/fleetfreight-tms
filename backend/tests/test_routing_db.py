@@ -47,8 +47,8 @@ def _pref(engine: Engine, s: dict[str, Any], **kw: Any) -> Any:
         "origin_country": "FI",
         "destination_country": "DE",
         "priority": 1,
-        "gateway_location_id": s["port"],
-        "gateway_location_type": "port",
+        "via_point_id": s["port"],
+        "via_point_type": "port",
         "valid_from": "2026-01-01",
     }
     values.update(kw)
@@ -76,16 +76,16 @@ def test_routing_preference_variants(test_engine: Engine) -> None:
         test_engine,
         s,
         destination_country="SE",
-        gateway_location_id=None,
-        gateway_location_type=None,
-        via_location_id=s["border"],
-        via_location_type="border_crossing",
+        via_point_id=None,
+        via_point_type=None,
+        crossing_location_id=s["border"],
+        crossing_location_type="border_crossing",
     )
     _pref(
         test_engine,
         s,
-        gateway_location_id=s["rail_terminal"],
-        gateway_location_type="rail_terminal",
+        via_point_id=s["rail_terminal"],
+        via_point_type="rail_terminal",
     )
 
 
@@ -107,22 +107,20 @@ def test_routing_preference_value_checks(test_engine: Engine, kw: dict[str, Any]
 
 def test_routing_preference_leg_checks(test_engine: Engine) -> None:
     s = _setup(test_engine)
-    # Gateway must be a port or rail terminal; the type must match the row (composite key).
-    _rejected(
-        _pref, test_engine, s, gateway_location_id=s["terminal"], gateway_location_type="terminal"
-    )
-    _rejected(_pref, test_engine, s, gateway_location_type="rail_terminal")
-    # Neither gateway nor crossing.
-    _rejected(_pref, test_engine, s, gateway_location_id=None, gateway_location_type=None)
-    # A ferry route needs a gateway; a rail route is not a ferry route.
+    # The via point must be a port or rail terminal; the type must match the row (composite key).
+    _rejected(_pref, test_engine, s, via_point_id=s["terminal"], via_point_type="terminal")
+    _rejected(_pref, test_engine, s, via_point_type="rail_terminal")
+    # Neither via point nor crossing.
+    _rejected(_pref, test_engine, s, via_point_id=None, via_point_type=None)
+    # A ferry route needs a via point; a rail route is not a ferry route.
     _rejected(
         _pref,
         test_engine,
         s,
-        gateway_location_id=None,
-        gateway_location_type=None,
-        via_location_id=s["border"],
-        via_location_type="border_crossing",
+        via_point_id=None,
+        via_point_type=None,
+        crossing_location_id=s["border"],
+        crossing_location_type="border_crossing",
         line_route_id=s["route"],
         line_route_mode="ferry",
     )
@@ -139,13 +137,15 @@ def test_routing_preference_leg_checks(test_engine: Engine) -> None:
         onward_route_mode="ferry",
     )
     # An id without its type or mode would skip the composite foreign key (MATCH SIMPLE).
-    _rejected(_pref, test_engine, s, gateway_location_type=None)
-    _rejected(_pref, test_engine, s, destination_country="SE", via_location_id=s["border"])
+    _rejected(_pref, test_engine, s, via_point_type=None)
+    _rejected(_pref, test_engine, s, destination_country="SE", crossing_location_id=s["border"])
     _rejected(_pref, test_engine, s, line_route_id=s["route"])
     _rejected(_pref, test_engine, s, onward_mode="rail", onward_route_id=s["rail_route"])
     _rejected(_pref, test_engine, s, line_route_mode="ferry")
     # The crossing must be a border crossing.
-    _rejected(_pref, test_engine, s, via_location_id=s["terminal"], via_location_type="terminal")
+    _rejected(
+        _pref, test_engine, s, crossing_location_id=s["terminal"], crossing_location_type="terminal"
+    )
 
 
 def _linehaul(engine: Engine, s: dict[str, Any], **kw: Any) -> Any:
