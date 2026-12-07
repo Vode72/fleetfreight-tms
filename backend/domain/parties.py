@@ -57,9 +57,10 @@ VAT_ID_PATTERN = r"^[A-Z]{2}[0-9A-Z]{2,13}$"
 # EORI number: a country prefix and up to 15 letters or digits (D48).
 EORI_PATTERN = r"^[A-Z]{2}[0-9A-Z]{1,15}$"
 # A shape check only; whether the address works is not ours to decide.
-EMAIL_PATTERN = r"^[^@\s]+@[^@\s]+\.[^@\s]+$"
-# An optional leading +, then digits, spaces and hyphens (6-30 characters in all).
-PHONE_PATTERN = r"^\+?[0-9][0-9 -]{4,28}[0-9]$"
+# The domain labels exclude the dot, so a long run of dots cannot make the match backtrack.
+EMAIL_PATTERN = r"^[^@\s]+@[^@\s.]+(\.[^@\s.]+)+$"
+# An optional leading +, then digits, spaces and hyphens (at most 30 characters, the column size).
+PHONE_PATTERN = r"^\+?[0-9][0-9 -]{4,27}[0-9]$"
 
 
 def _match(pattern: str, value: str, message: str) -> str:
@@ -83,8 +84,14 @@ def validate_eori(value: str) -> str:
     return _match(EORI_PATTERN, normalized, "EORI: a country prefix and 1-15 letters or digits")
 
 
+EMAIL_MAX_LENGTH = 254  # the column size (and the practical limit of an address)
+
+
 def validate_email(value: str) -> str:
-    return _match(EMAIL_PATTERN, value.strip(), "not an email address")
+    stripped = value.strip()
+    if len(stripped) > EMAIL_MAX_LENGTH:
+        raise ValueError("email address is too long")
+    return _match(EMAIL_PATTERN, stripped, "not an email address")
 
 
 def validate_phone(value: str) -> str:

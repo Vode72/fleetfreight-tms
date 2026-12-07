@@ -10,8 +10,8 @@
   row) and notes; locations: notes; drivers: phone, email and instruction language
 - carrier_insurances: validity periods per carrier and type. The former column
   carriers.liability_insurance_valid_until is moved into liability rows and dropped. Its start
-  was never recorded: a moved row starts on the day the carrier row was created, or on its end
-  day if that is earlier.
+  was never recorded: a moved row starts on the day (UTC) the carrier row was created, or on its
+  end day if that is earlier.
 - routing_preferences: the via point (port or rail terminal) and the border crossing get their
   own names: gateway_location_* -> via_point_*, via_location_* -> crossing_location_*.
 
@@ -258,7 +258,7 @@ def upgrade() -> None:
     op.execute(
         "INSERT INTO carrier_insurances (id, carrier_id, type, valid_from, valid_until)"
         " SELECT gen_random_uuid(), id, 'liability',"
-        " least(created_at::date, liability_insurance_valid_until), liability_insurance_valid_until"
+        " least((created_at AT TIME ZONE 'UTC')::date, liability_insurance_valid_until), liability_insurance_valid_until"
         " FROM carriers WHERE liability_insurance_valid_until IS NOT NULL"
     )
     op.drop_column("carriers", "liability_insurance_valid_until")

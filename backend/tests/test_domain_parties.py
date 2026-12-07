@@ -214,3 +214,34 @@ def test_ids_are_normalized() -> None:
     ):
         with pytest.raises(ValueError):
             fn(value)
+
+
+def test_phone_and_email_fit_their_columns() -> None:
+    """No database CHECK for these two (Toni 7.12.2026): the validator keeps the column sizes."""
+    assert validate_phone("+" + "1" * 29) == "+" + "1" * 29  # 30 characters
+    with pytest.raises(ValueError):
+        validate_phone("+" + "1" * 30)
+    local = "a" * 64
+    domain = ".".join(["b" * 58] * 3) + ".example.com"
+    address = f"{local}@{domain}"
+    assert len(address) <= 254
+    assert validate_email(address) == address
+    with pytest.raises(ValueError):
+        validate_email("a" * 250 + "@b.fi")
+
+
+def test_email_rejects_a_run_of_dots_quickly() -> None:
+    import time
+
+    start = time.perf_counter()
+    with pytest.raises(ValueError):
+        validate_email("a@" + "." * 240 + " ")
+    with pytest.raises(ValueError):
+        validate_email("a@b..fi")
+    assert time.perf_counter() - start < 0.5
+
+
+@pytest.mark.parametrize("pattern", [LANGUAGE_PATTERN, VAT_ID_PATTERN, EORI_PATTERN])
+def test_check_patterns_hold_no_quote(pattern: str) -> None:
+    """The patterns are pasted into SQL CHECK text: a quote would break it."""
+    assert "'" not in pattern

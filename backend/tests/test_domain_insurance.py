@@ -99,3 +99,16 @@ def test_invalid_input_is_rejected() -> None:
         InsurancePeriod(CARGO, date(2026, 2, 1), date(2026, 1, 31))
     with pytest.raises(ValueError):
         check_insurance(CARGO, [], date(2026, 12, 2), date(2026, 12, 1), TODAY)
+
+
+def test_expiry_notice_follows_a_chain_of_periods() -> None:
+    """The cover ends within 30 days even though a second period continues the first."""
+    periods = [
+        _period(CARGO, date(2026, 1, 1), TODAY + timedelta(days=1)),
+        _period(CARGO, TODAY + timedelta(days=2), TODAY + timedelta(days=10)),
+    ]
+    result = _check(CARGO, periods, TODAY, TODAY)
+    assert result is not None and result.reason is InsuranceCheckReason.EXPIRES_SOON
+    periods.append(_period(CARGO, TODAY + timedelta(days=11), TODAY + timedelta(days=400)))
+    result = _check(CARGO, periods, TODAY, TODAY)
+    assert result is not None and result.reason is InsuranceCheckReason.COVERED

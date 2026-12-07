@@ -89,13 +89,15 @@ def check_insurance(
             return InsuranceCheck(insurance_type, level, InsuranceCheckReason.NOT_COVERED)
         day += timedelta(days=1)
 
-    if cargo:
-        current = [p for p in own if p.valid_from <= today <= p.valid_until]
-        # Expiring soon only when no later period continues the cover.
-        if current and _covers(own, max(p.valid_until for p in current) + timedelta(days=1)):
-            current = []
-        if current and max(p.valid_until for p in current) <= today + timedelta(
-            days=EXPIRY_NOTICE_DAYS
-        ):
+    if cargo and _covers(own, today):
+        # End of the unbroken cover from today on: follow periods that continue it.
+        end = today
+        while _covers(own, end + timedelta(days=1)):
+            end = max(
+                p.valid_until
+                for p in own
+                if p.valid_from <= end + timedelta(days=1) <= p.valid_until
+            )
+        if end <= today + timedelta(days=EXPIRY_NOTICE_DAYS):
             return InsuranceCheck(insurance_type, CheckLevel.OK, InsuranceCheckReason.EXPIRES_SOON)
     return InsuranceCheck(insurance_type, CheckLevel.OK, InsuranceCheckReason.COVERED)
