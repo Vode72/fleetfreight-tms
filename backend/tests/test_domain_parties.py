@@ -20,10 +20,8 @@ from domain.countries import validate_country
 from domain.insurance import InsuranceType
 from domain.locations import LocationType
 from domain.parties import (
-    EMAIL_PATTERN,
     EORI_PATTERN,
     LANGUAGE_PATTERN,
-    PHONE_PATTERN,
     VAT_ID_PATTERN,
     CarrierType,
     ContactRole,
@@ -183,9 +181,7 @@ def test_new_allowed_values_d122_d123_d125() -> None:
     assert [v.value for v in InsuranceType] == ["cargo", "liability"]
 
 
-@pytest.mark.parametrize(
-    "pattern", [LANGUAGE_PATTERN, VAT_ID_PATTERN, EORI_PATTERN, EMAIL_PATTERN, PHONE_PATTERN]
-)
+@pytest.mark.parametrize("pattern", [LANGUAGE_PATTERN, VAT_ID_PATTERN, EORI_PATTERN])
 def test_patterns_are_written_out_in_the_migration(pattern: str) -> None:
     """The migration repeats the domain patterns (it is frozen); they must stay identical."""
     assert f'r"{pattern}"' in SUPPLEMENT.read_text(encoding="utf-8")

@@ -153,8 +153,6 @@ def test_archived_primary_frees_the_slot(test_engine: Engine) -> None:
         {"role": "sales"},
         {"name": " "},
         {"title": ""},
-        {"email": "orders@demo"},
-        {"phone": "123"},
         {"language": "FI"},
     ],
 )
@@ -206,7 +204,6 @@ def test_driver_contact_details(test_engine: Engine) -> None:
         email="aalto@demo-freight.example.com",
         instruction_language="fi",
     )
-    _rejected(_driver, test_engine, carrier, "Demo Driver B", email="aalto")
     _rejected(_driver, test_engine, carrier, "Demo Driver C", instruction_language="FI")
 
 
@@ -275,3 +272,10 @@ def test_liability_column_is_gone(test_engine: Engine) -> None:
             ).scalars()
         )
     assert "liability_insurance_valid_until" not in columns
+
+
+def test_phone_and_email_shape_is_not_a_database_rule(test_engine: Engine) -> None:
+    """Phone and email are checked in the domain and the API only (Toni 7.12.2026)."""
+    customer = _customer(test_engine)
+    _contact(test_engine, customer_id=customer, phone="ext. 12", email="orders at demo")
+    _driver(test_engine, _own_carrier(test_engine), email="aalto", phone="123")

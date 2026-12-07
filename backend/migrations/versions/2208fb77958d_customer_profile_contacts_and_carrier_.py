@@ -16,7 +16,8 @@
   own names: gateway_location_* -> via_point_*, via_location_* -> crossing_location_*.
 
 The allowed values and patterns are written out here (a migration is frozen); the domain modules
-hold the same values and tests keep them in step.
+hold the same values and tests keep them in step. Phone and email have no CHECK: their shape is
+checked in the domain (domain.parties) and the API only.
 
 Downgrade: the latest liability period of each carrier goes back to the column; cargo periods,
 contacts, references and the new columns are dropped with their values.
@@ -41,8 +42,6 @@ depends_on: str | Sequence[str] | None = None
 LANGUAGE = r"^[a-z]{2}$"
 VAT_ID = r"^[A-Z]{2}[0-9A-Z]{2,13}$"
 EORI = r"^[A-Z]{2}[0-9A-Z]{1,15}$"
-EMAIL = r"^[^@\s]+@[^@\s]+\.[^@\s]+$"
-PHONE = r"^\+?[0-9][0-9 -]{4,28}[0-9]$"
 
 
 def _matches(column: str, pattern: str) -> str:
@@ -167,8 +166,6 @@ def upgrade() -> None:
         ),
         sa.CheckConstraint("btrim(name) <> ''", name="ck_contacts_name_not_blank"),
         sa.CheckConstraint(_not_blank("title"), name="ck_contacts_title_not_blank"),
-        sa.CheckConstraint(_matches("phone", PHONE), name="ck_contacts_phone"),
-        sa.CheckConstraint(_matches("email", EMAIL), name="ck_contacts_email"),
         sa.CheckConstraint(_matches("language", LANGUAGE), name="ck_contacts_language"),
         sa.ForeignKeyConstraint(
             ["customer_id"], ["customers.id"], name="fk_contacts_customer_id", ondelete="RESTRICT"
@@ -209,8 +206,6 @@ def upgrade() -> None:
     op.add_column("drivers", sa.Column("phone", sa.String(30), nullable=True))
     op.add_column("drivers", sa.Column("email", sa.String(254), nullable=True))
     op.add_column("drivers", sa.Column("instruction_language", sa.String(2), nullable=True))
-    op.create_check_constraint("ck_drivers_phone", "drivers", _matches("phone", PHONE))
-    op.create_check_constraint("ck_drivers_email", "drivers", _matches("email", EMAIL))
     op.create_check_constraint(
         "ck_drivers_instruction_language", "drivers", _matches("instruction_language", LANGUAGE)
     )
@@ -385,8 +380,6 @@ def downgrade() -> None:
     op.drop_table("carrier_insurances")
 
     op.drop_constraint("ck_drivers_instruction_language", "drivers", type_="check")
-    op.drop_constraint("ck_drivers_email", "drivers", type_="check")
-    op.drop_constraint("ck_drivers_phone", "drivers", type_="check")
     for name in ("instruction_language", "email", "phone"):
         op.drop_column("drivers", name)
     for name in ("note_documents", "note_internal"):

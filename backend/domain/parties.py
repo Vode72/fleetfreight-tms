@@ -48,7 +48,8 @@ class ContactRole(StrEnum):
 
 
 # Database CHECK patterns (PostgreSQL and Python read them alike); the validators below use the
-# same patterns, so the CHECK and the service layer cannot drift apart.
+# same patterns, so the CHECK and the service layer cannot drift apart. Email and phone are
+# checked here and in the API only, not in the database.
 # Language of messages and instructions: an ISO 639-1 code (fi, en, sv, de, pl, lt, ...).
 LANGUAGE_PATTERN = r"^[a-z]{2}$"
 # VAT ID: an EU-style country prefix and 2-13 letters or digits (e.g. FI12345678).

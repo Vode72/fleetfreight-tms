@@ -61,10 +61,8 @@ from domain.locations import (
     WashScope,
 )
 from domain.parties import (
-    EMAIL_PATTERN,
     EORI_PATTERN,
     LANGUAGE_PATTERN,
-    PHONE_PATTERN,
     VAT_ID_PATTERN,
     CarrierType,
     ContactRole,
@@ -125,7 +123,10 @@ _COUNTRY_CHECK = "country ~ '^[A-Z]{2}$'"
 
 
 def _matches(column: str, pattern: str) -> str:
-    """NULL or matching a domain pattern (D122, D123): the CHECK and the validator share it."""
+    """NULL or matching a domain pattern (D122, D123): the CHECK and the validator share it.
+
+    Phone and email have no CHECK: their shape is checked in the domain and the API only.
+    """
     return f"{column} IS NULL OR {column} ~ '{pattern}'"
 
 
@@ -860,8 +861,6 @@ class Driver(Base):
         UniqueConstraint("carrier_id", "name", name="uq_drivers_carrier_id_name"),
         CheckConstraint(in_list("employment", DriverEmployment), name="ck_drivers_employment"),
         CheckConstraint("btrim(name) <> ''", name="ck_drivers_name_not_blank"),
-        CheckConstraint(_matches("phone", PHONE_PATTERN), name="ck_drivers_phone"),
-        CheckConstraint(_matches("email", EMAIL_PATTERN), name="ck_drivers_email"),
         CheckConstraint(
             _matches("instruction_language", LANGUAGE_PATTERN),
             name="ck_drivers_instruction_language",
@@ -967,8 +966,6 @@ class Contact(Base):
         CheckConstraint(in_list("role", ContactRole), name="ck_contacts_role"),
         CheckConstraint("btrim(name) <> ''", name="ck_contacts_name_not_blank"),
         CheckConstraint(_not_blank("title"), name="ck_contacts_title_not_blank"),
-        CheckConstraint(_matches("phone", PHONE_PATTERN), name="ck_contacts_phone"),
-        CheckConstraint(_matches("email", EMAIL_PATTERN), name="ck_contacts_email"),
         CheckConstraint(_matches("language", LANGUAGE_PATTERN), name="ck_contacts_language"),
         # One primary per subject and role. The subject is spread over three columns; the CHECK
         # above makes exactly one non-null, so coalesce() yields a single key.
