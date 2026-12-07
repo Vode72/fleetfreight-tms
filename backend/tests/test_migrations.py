@@ -1,3 +1,4 @@
+from datetime import date
 from pathlib import Path
 
 import pytest
@@ -834,3 +835,60 @@ def test_plug_in_backfill_follows_the_power_source(test_engine: Engine) -> None:
         command.upgrade(cfg, "head")
         with test_engine.begin() as conn:
             conn.execute(text("TRUNCATE carriers CASCADE"))
+
+
+# --- 2208fb77958d: customer profile, contacts, carrier insurances, routing names (D122-D125)
+
+
+def test_supplement_migration_moves_liability_insurance(test_engine: Engine) -> None:
+    from tests.test_registers_db import _carrier
+
+    cfg = _config(test_engine)
+    command.upgrade(cfg, "head")
+    with test_engine.begin() as conn:
+        conn.execute(text("TRUNCATE customers, carriers CASCADE"))
+    command.downgrade(cfg, "a8a8f66f0125")
+    try:
+        insured = _carrier(
+            test_engine, "Demo Insured Oy", liability_insurance_valid_until="2027-03-31"
+        )
+        _carrier(test_engine, "Demo Uninsured Oy")
+        command.upgrade(cfg, "head")
+        with test_engine.connect() as conn:
+            rows = conn.execute(
+                text(
+                    "SELECT carrier_id, type, valid_until, valid_from <= valid_until"
+                    " FROM carrier_insurances"
+                )
+            ).all()
+        assert [tuple(r) for r in rows] == [(insured, "liability", date(2027, 3, 31), True)]
+        new_tables = {"contacts", "customer_references", "carrier_insurances"}
+        assert new_tables <= set(inspect(test_engine).get_table_names())
+        routing = {c["name"] for c in inspect(test_engine).get_columns("routing_preferences")}
+        assert {"via_point_id", "crossing_location_id"} <= routing
+        assert not {"gateway_location_id", "via_location_id"} & routing
+
+        # The downgrade puts the latest liability period back into the column.
+        with test_engine.begin() as conn:
+            conn.execute(
+                text(
+                    "INSERT INTO carrier_insurances (id, carrier_id, type, valid_from, valid_until)"
+                    " VALUES (gen_random_uuid(), :c, 'liability', '2027-04-01', '2028-03-31'),"
+                    " (gen_random_uuid(), :c, 'cargo', '2027-01-01', '2029-12-31')"
+                ),
+                {"c": insured},
+            )
+        command.downgrade(cfg, "a8a8f66f0125")
+        assert not new_tables & set(inspect(test_engine).get_table_names())
+        with test_engine.connect() as conn:
+            value = conn.execute(
+                text("SELECT liability_insurance_valid_until FROM carriers WHERE id = :c"),
+                {"c": insured},
+            ).scalar()
+        assert value == date(2028, 3, 31)
+        routing = {c["name"] for c in inspect(test_engine).get_columns("routing_preferences")}
+        assert {"gateway_location_id", "via_location_id"} <= routing
+    finally:
+        command.upgrade(cfg, "head")
+        with test_engine.begin() as conn:
+            conn.execute(text("TRUNCATE customers, carriers CASCADE"))

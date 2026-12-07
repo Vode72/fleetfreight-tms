@@ -5,25 +5,52 @@ from pathlib import Path
 import pytest
 from sqlalchemy import CheckConstraint
 
-from db.models import Carrier, Customer, Driver, DriverQualification, Location, in_list
+from db.models import (
+    Carrier,
+    CarrierInsurance,
+    Contact,
+    Customer,
+    CustomerReference,
+    Driver,
+    DriverQualification,
+    Location,
+    in_list,
+)
 from domain.countries import validate_country
+from domain.insurance import InsuranceType
 from domain.locations import LocationType
 from domain.parties import (
+    EMAIL_PATTERN,
+    EORI_PATTERN,
+    LANGUAGE_PATTERN,
+    PHONE_PATTERN,
+    VAT_ID_PATTERN,
     CarrierType,
+    ContactRole,
+    CustomerReferenceType,
     CustomerType,
     DriverEmployment,
     carrier_display_name,
     employment_matches_carrier,
     validate_carrier_customer_link,
+    validate_email,
+    validate_eori,
+    validate_language,
     validate_name,
+    validate_phone,
+    validate_vat_id,
 )
 from domain.qualifications import DriverQualificationType
 
 _VERSIONS = Path(__file__).parents[1] / "migrations/versions"
 MIGRATION = _VERSIONS / "c52d8e3f1a47_create_parties_and_locations.py"
+SUPPLEMENT = _VERSIONS / "2208fb77958d_customer_profile_contacts_and_carrier_.py"
 # CHECK lists redefined by a later revision: the latest one must match the domain.
 LATEST_MIGRATION = {
     "ck_locations_type": _VERSIONS / "988966e62624_parking_and_border_crossing_details.py",
+    "ck_customer_references_type": SUPPLEMENT,
+    "ck_contacts_role": SUPPLEMENT,
+    "ck_carrier_insurances_type": SUPPLEMENT,
 }
 
 # (model, constraint name, column, domain enum)
@@ -33,6 +60,9 @@ ENUM_CHECKS = [
     (Carrier, "ck_carriers_type", "type", CarrierType),
     (Driver, "ck_drivers_employment", "employment", DriverEmployment),
     (DriverQualification, "ck_driver_qualifications_type", "type", DriverQualificationType),
+    (CustomerReference, "ck_customer_references_type", "type", CustomerReferenceType),
+    (Contact, "ck_contacts_role", "role", ContactRole),
+    (CarrierInsurance, "ck_carrier_insurances_type", "type", InsuranceType),
 ]
 
 
@@ -135,3 +165,56 @@ def test_carrier_display_name_reads_the_customer_for_the_own_carrier() -> None:
     assert carrier_display_name(None, "Demo Freight Oy") == "Demo Freight Oy"
     with pytest.raises(ValueError):
         carrier_display_name(None, None)
+
+
+def test_new_allowed_values_d122_d123_d125() -> None:
+    assert [v.value for v in CustomerReferenceType] == [
+        "customer_number",
+        "supplier_number",
+        "other",
+    ]
+    assert [v.value for v in ContactRole] == [
+        "orders",
+        "invoicing",
+        "operations",
+        "site",
+        "other",
+    ]
+    assert [v.value for v in InsuranceType] == ["cargo", "liability"]
+
+
+@pytest.mark.parametrize(
+    "pattern", [LANGUAGE_PATTERN, VAT_ID_PATTERN, EORI_PATTERN, EMAIL_PATTERN, PHONE_PATTERN]
+)
+def test_patterns_are_written_out_in_the_migration(pattern: str) -> None:
+    """The migration repeats the domain patterns (it is frozen); they must stay identical."""
+    assert f'r"{pattern}"' in SUPPLEMENT.read_text(encoding="utf-8")
+
+
+def test_contact_validators() -> None:
+    assert validate_language("fi") == "fi"
+    assert validate_email(" orders@demo.example.com ") == "orders@demo.example.com"
+    assert validate_phone("+999 100 0101") == "+999 100 0101"
+    assert validate_phone("040-1234567") == "040-1234567"
+    for fn, value in (
+        (validate_language, "FI"),
+        (validate_language, "fin"),
+        (validate_email, "orders@demo"),
+        (validate_email, "two@@demo.example.com"),
+        (validate_phone, "12345"),
+        (validate_phone, "+999 abc 0101"),
+    ):
+        with pytest.raises(ValueError):
+            fn(value)
+
+
+def test_ids_are_normalized() -> None:
+    assert validate_vat_id("fi 1234 5678") == "FI12345678"
+    assert validate_eori("de demo0201") == "DEDEMO0201"
+    for fn, value in (
+        (validate_vat_id, "12345678"),
+        (validate_eori, "FI"),
+        (validate_vat_id, "F1"),
+    ):
+        with pytest.raises(ValueError):
+            fn(value)

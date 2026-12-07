@@ -46,8 +46,11 @@ def test_seed_is_idempotent(test_engine: Engine) -> None:
     first = _run(test_engine)
     tables = (
         "customers",
+        "customer_references",
+        "contacts",
         "locations",
         "carriers",
+        "carrier_insurances",
         "carrier_rates",
         "drivers",
         "driver_qualifications",
@@ -205,6 +208,107 @@ def test_every_demo_name_contains_demo_and_emails_are_example(test_engine: Engin
         _count(test_engine, "SELECT count(*) FROM reefer_units WHERE unit_name NOT LIKE 'Demo %'")
         == 0
     )
+    # contacts (D123): invented names, *.example.com addresses, unassigned +999 numbers
+    assert _count(test_engine, "SELECT count(*) FROM contacts WHERE name NOT LIKE 'Demo %'") == 0
+    for table in ("contacts", "drivers"):
+        assert (
+            _count(
+                test_engine,
+                f"SELECT count(*) FROM {table}"
+                " WHERE email NOT LIKE '%.example.com' OR phone NOT LIKE '+999 %'",
+            )
+            == 0
+        )
+    # invented customer and carrier IDs and insurance policies
+    assert (
+        _count(
+            test_engine,
+            "SELECT count(*) FROM (SELECT vat_id FROM customers"
+            " UNION ALL SELECT eori FROM customers UNION ALL SELECT vat_id FROM carriers) ids"
+            " WHERE vat_id NOT LIKE '__DEMO%'",
+        )
+        == 0
+    )
+    assert (
+        _count(
+            test_engine,
+            "SELECT count(*) FROM carrier_insurances"
+            " WHERE insurer NOT LIKE 'Demo %' OR policy_number NOT LIKE 'DEMO-%'",
+        )
+        == 0
+    )
+
+
+def test_customer_profiles_contacts_and_insurances(test_engine: Engine) -> None:
+    """D122, D123, D125 scenarios."""
+    from domain.insurance import (
+        InsuranceCheckReason,
+        InsurancePeriod,
+        InsuranceType,
+        check_insurance,
+    )
+    from domain.time_types import CheckLevel
+
+    _run(test_engine)
+    with test_engine.connect() as conn:
+        paper = conn.execute(
+            text(
+                "SELECT payment_terms_days, credit_limit_cents, billing_city, vat_id"
+                " FROM customers WHERE name = 'Demo Paper Oy'"
+            )
+        ).one()
+        assert tuple(paper) == (30, 50_000_000, "Helsinki", "FIDEMO0101")
+        # Customers without a profile keep the defaults (NULL = company default, no limit).
+        assert (
+            conn.execute(
+                text("SELECT payment_terms_days FROM customers WHERE name = 'Demo Kauppa Oy'")
+            ).scalar()
+            is None
+        )
+        # The own carrier has no VAT ID of its own: it is read from the own company (D73, D125).
+        own = conn.execute(
+            text(
+                "SELECT ca.vat_id, cu.vat_id FROM carriers ca JOIN customers cu"
+                " ON cu.id = ca.customer_id WHERE ca.type = 'own'"
+            )
+        ).one()
+        assert tuple(own) == (None, "FIDEMO0001")
+        # One primary orders contact at Demo Paper Oy, and a second one that is not primary.
+        primaries = conn.execute(
+            text(
+                "SELECT c.role, count(*) FILTER (WHERE c.is_primary), count(*) FROM contacts c"
+                " JOIN customers cu ON cu.id = c.customer_id WHERE cu.name = 'Demo Paper Oy'"
+                " GROUP BY c.role ORDER BY c.role"
+            )
+        ).all()
+        assert [tuple(r) for r in primaries] == [("invoicing", 1, 1), ("orders", 1, 2)]
+        subjects = conn.execute(
+            text("SELECT count(customer_id), count(carrier_id), count(location_id) FROM contacts")
+        ).one()
+        assert all(n > 0 for n in subjects)
+        drivers_with_language = conn.execute(
+            text("SELECT count(*) FROM drivers WHERE instruction_language IS NOT NULL")
+        ).scalar()
+        assert drivers_with_language == 4
+        rows = conn.execute(
+            text(
+                "SELECT coalesce(ca.name, cu.name), i.type, i.valid_from, i.valid_until"
+                " FROM carrier_insurances i JOIN carriers ca ON ca.id = i.carrier_id"
+                " LEFT JOIN customers cu ON cu.id = ca.customer_id"
+            )
+        ).all()
+    periods: dict[str, list[InsurancePeriod]] = {}
+    for carrier, kind, start, end in rows:
+        periods.setdefault(carrier, []).append(InsurancePeriod(InsuranceType(kind), start, end))
+
+    def cargo(carrier: str) -> tuple[CheckLevel, InsuranceCheckReason]:
+        result = check_insurance(InsuranceType.CARGO, periods.get(carrier, []), TODAY, TODAY, TODAY)
+        assert result is not None
+        return result.level, result.reason
+
+    assert cargo("Demo Freight Oy") == (CheckLevel.OK, InsuranceCheckReason.COVERED)
+    assert cargo("Demo Trans GmbH") == (CheckLevel.OK, InsuranceCheckReason.EXPIRES_SOON)
+    assert cargo("Demo Kuljetus Oy") == (CheckLevel.OPEN, InsuranceCheckReason.MISSING)
 
 
 def test_seed_data_is_valid_by_the_domain_rules() -> None:
@@ -1618,10 +1722,10 @@ def test_routing_suggestions_and_linehauls(test_engine: Engine) -> None:
     suggestions = """
         SELECT rp.priority, g.name, r.name, rp.onward_mode, rr.name, v.name
         FROM routing_preferences rp
-        LEFT JOIN locations g ON g.id = rp.gateway_location_id
+        LEFT JOIN locations g ON g.id = rp.via_point_id
         LEFT JOIN line_routes r ON r.id = rp.line_route_id
         LEFT JOIN line_routes rr ON rr.id = rp.onward_route_id
-        LEFT JOIN locations v ON v.id = rp.via_location_id
+        LEFT JOIN locations v ON v.id = rp.crossing_location_id
         WHERE rp.origin_country = '{o}' AND rp.destination_country = '{d}'
         ORDER BY rp.priority, g.name
     """
