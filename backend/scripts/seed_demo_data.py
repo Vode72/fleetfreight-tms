@@ -32,8 +32,9 @@ billing address, payment terms, a credit limit, VAT and EORI IDs (invented), ref
 contacts; carriers and one site have contacts; drivers have a phone, an email and an instruction
 language. Phone numbers use the unassigned country code +999 and email addresses `*.example.com`.
 Insurances: the own carrier has cargo and liability cover, the spot carrier's cargo insurance
-expires within 30 days (a notice) and the contract carrier has liability insurance only (cargo
-missing: OPEN). Contacts are identified by subject and name, references by customer, type and
+expires within 30 days of the first run (a notice; like the expiring qualifications, it has
+expired once more than 20 days have passed since the first run) and the contract carrier has
+liability insurance only (cargo missing: OPEN). Contacts are identified by subject and name, references by customer, type and
 value, insurances by carrier and type (a period of that type overlapping the demo period, e.g. one
 moved from the former liability column by the migration, is kept and no demo row is added).
 Existing rows are left as they are (never overwritten, so manual edits survive, and rows created
@@ -1603,7 +1604,7 @@ CUSTOMER_PROFILES: dict[str, _CustomerProfile] = {
         payment_terms_days=30,
         credit_limit_cents=50_000_000,
         note_internal="Demo: large contract customer, invoices to the group's billing address.",
-        note_documents="Demo: quote the supplier number on every document.",
+        note_documents="Demo: quote the supplier number on every invoice.",
     ),
     "Demo Kemia Oy": _CustomerProfile(
         vat_id="FIDEMO0105",
@@ -1616,18 +1617,21 @@ CUSTOMER_PROFILES: dict[str, _CustomerProfile] = {
     ),
     "Demo Papier GmbH": _CustomerProfile(
         vat_id="DEDEMO0201",
-        eori="DEDEMO0201",
+        # The EORI is not derived from the VAT ID in every country: a different demo value.
+        eori="DEDEMO9201",
         street="Demo Hafenstraße 7",
         postal_code="23552",
         city="Lübeck",
         payment_terms_days=45,
     ),
     "Demo Norge AS": _CustomerProfile(
-        eori="NODEMO0401",
+        # Norway does not issue EORI numbers: a non-EU trader gets one from the EU country of its
+        # first customs operation, here Sweden on the Svinesund route.
+        eori="SEDEMO0401",
         street="Demo Gate 3",
         postal_code="1771",
         city="Halden",
-        # Prepayment customer.
+        # Due on the invoice date (invoiced after delivery, D16); not a prepayment.
         payment_terms_days=0,
     ),
 }

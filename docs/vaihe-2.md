@@ -186,6 +186,12 @@ Tehdään ennen 2C-1:tä, koska orderit viittaavat yhteyshenkilöihin ja asiakka
 - Demodata: yhteyshenkilöt, asiakasprofiilit ja vakuutukset keksittyinä (sääntö 5, `*.example.com`)
 - **Testit:** oman kuljetusliikkeen tunnukset tulevat asiakasriviltä ja omalla rivillä `vat_id` on tyhjä (CHECK), yksi ensisijainen yhteyshenkilö per kohde ja rooli, kohde tasan yksi (CHECK), käytettävissä olevan luoton laskenta, rahtivakuutus vanhentunut ajon aikana → BLOCKED, puuttuu → OPEN, vanhenee 30 päivän sisällä → huomio, vastuuvakuutus vanhentunut → RISK ja puuttuva ei tuota tulosta, vakuutusjaksot eivät mene päällekkäin, migraatio siirtää vastuuvakuutuksen voimassaolon
 - **Valmis kun:** taulut ja sarakkeet ovat kannassa, vastuuvakuutus on yhdessä paikassa ja demodata siemennetään idempotentisti
+- **Avoimet ennen 2C-2:ta (ff-logistiikka 7.12.2026, Tonin päätettäväksi):**
+  - Vakuutuksen ajopäivät lasketaan kuljetusliikkeen omien Jobien legeistä Noden paikallisessa aikavyöhykkeessä, ei koko tripin päivistä
+  - Oma kuljetusliike on alihankituissa ajoissa sopimusrahdinkuljettaja (CMR 3 art., sanamuoto tarkistetaan sopimustekstistä): tarkistetaanko myös oman yrityksen rahtivakuutus orderin kuljetuspäiville
+  - Vakuutusmäärä (`limit_cents`) vs. orderin ilmoitettu arvo tai CMR:n laskennallinen vastuu (23 art., SDR-kurssi IMF:ltä, kotimaassa tiekuljetussopimuslaki Finlexistä): RISK?
+  - Luottolaskenta (D122): mitkä orderit ovat "laskuttamattomia" (Avoin → Toimitettu, ei tarjoustiloja, Peruttua eikä Hylättyä), millä arvolla (hinnaton order = OPEN, ei nolla), milloin lasketaan, ja ettei vapautettu luottorajaesto laukea heti uudelleen samasta ylityksestä; erääntyneet laskut estoperusteena vaiheessa 6
+  - EORI-etuliitteen rajaus EU-maihin, XI:hin ja GB:hen domainissa; osapuolikohtainen EORI tullisivulle (D48); yhteyshenkilön rooli `customs`; laskutusosoite kokonaan tai ei ollenkaan (domain/API-validointi); verkkolaskuosoite vaiheen 6 listaan
 - **Toteutuksen tarkennukset:** siirretyn vastuuvakuutusjakson alku on kuljetusliikerivin luontipäivä (aiempaa alkua ei ollut tallennettu); kieli-, ALV- ja EORI-muodot ovat CHECK-ehtoja, joiden kuviot ovat `domain/parties.py`:ssä ja migraatiossa samoina; puhelin ja sähköposti tarkistetaan vain domainissa ja API:ssa, ei tietokannassa (Toni 7.12.2026); oman kuljetusliikkeen tunnusten CHECK on `ck_carriers_identity_source`; ensisijaisen yhteyshenkilön yksilöllisyys koskee vain arkistoimattomia rivejä; demodatan puhelinnumerot käyttävät käyttämätöntä maatunnusta +999
 
 ### 2C Kuorma ja keikka · tulossa
