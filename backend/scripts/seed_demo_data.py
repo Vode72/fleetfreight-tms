@@ -34,9 +34,10 @@ language. Phone numbers use the unassigned country code +999 and email addresses
 Insurances: the own carrier has cargo and liability cover, the spot carrier's cargo insurance
 expires within 30 days of the first run (a notice; like the expiring qualifications, it has
 expired once more than 20 days have passed since the first run) and the contract carrier has
-liability insurance only (cargo missing: OPEN). Contacts are identified by subject and name, references by customer, type and
-value, insurances by carrier and type (a period of that type overlapping the demo period, e.g. one
-moved from the former liability column by the migration, is kept and no demo row is added).
+liability insurance only (cargo missing: OPEN). Contacts are identified by subject and name,
+references by customer, type and value, insurances by carrier and type (a period of that type
+overlapping the demo period, e.g. one moved from the former liability column by the migration, is
+kept and no demo row is added).
 Existing rows are left as they are (never overwritten, so manual edits survive, and rows created
 by an older version of this script are not updated); only missing rows are created.
 Qualification dates are relative to the day of the first run. For Plan Check scenarios one
