@@ -42,10 +42,24 @@ def test_no_temperature(text: str) -> None:
         "book a time slot",
         "aikavaraus tarvitaan",
         "Soita ennen",
+        "slot 8-10",
+        "slot at 08:30",
+        "slot klo 14.00",
+        "14:00 slot",
+        "8-10 slot",
     ],
 )
 def test_appointment(text: str) -> None:
     assert HintKind.APPOINTMENT in kinds(text)
+
+
+@pytest.mark.parametrize(
+    "text",
+    ["parking slot", "slot machine", "slot number five", "slot", "no slots left", "slot 1234567"],
+)
+def test_slot_alone_is_no_appointment(text: str) -> None:
+    # "slot 1234567" is a number without a clock time shape (more than a time)
+    assert HintKind.APPOINTMENT not in kinds(text)
 
 
 @pytest.mark.parametrize(
@@ -63,15 +77,32 @@ def test_reference(text: str) -> None:
     assert HintKind.REFERENCE in kinds(text)
 
 
-@pytest.mark.parametrize("text", ["po box", "reference only", "ref AB", "refer to the driver"])
+@pytest.mark.parametrize(
+    "text",
+    [
+        "po box",
+        "PO box 12345",
+        "po 998877",
+        "Po 998877",
+        "reference only",
+        "ref AB",
+        "refer to the driver",
+        "PO",
+        "POSTI 1234",
+        "tapo 123456",
+    ],
+)
 def test_no_reference(text: str) -> None:
     assert HintKind.REFERENCE not in kinds(text)
 
 
 def test_email() -> None:
+    # the excerpt hides the name part (a person's data) but keeps the domain
     assert scan_free_text("write to dispatch@demo.example.com today") == [
-        Hint(HintKind.EMAIL, "dispatch@demo.example.com")
+        Hint(HintKind.EMAIL, "d***@demo.example.com")
     ]
+    assert scan_free_text("x@demo.example.com") == [Hint(HintKind.EMAIL, "x***@demo.example.com")]
+    assert "dispatch" not in scan_free_text("dispatch@demo.example.com")[0].excerpt
     assert kinds("not an address: a@b") == []
 
 
@@ -99,6 +130,10 @@ def test_long_hostile_input_is_scanned_fast() -> None:
         "ref " + "-" * 200_000,
         "1-" * 100_000,
         " " * 200_000,
+        "1 " * 100_000,
+        "slot " * 40_000,
+        "8-" * 100_000 + "slot",
+        "PO " * 60_000,
     ]
     started = time.monotonic()
     for text in texts:

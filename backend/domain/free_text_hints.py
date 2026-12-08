@@ -5,6 +5,8 @@ time, a reference, an email address. This module only finds them, so the order v
 warn ("the text mentions a temperature but the order has no temperature requirement"); it never
 changes anything (rule 8) and a hint is never an error.
 
+An email address is masked in the excerpt (`d***@demo.example.com`).
+
 Patterns are bounded on purpose (no nested quantifiers, every run capped), and the scanned text
 is cut at `MAX_SCANNED_CHARS`, so a very long text cannot make a match slow.
 """
@@ -48,17 +50,33 @@ _TEMPERATURE_WORDS_RE = re.compile(
     r"|kylm\w{1,12}|pakaste\w{0,12}|j\w{1,2}hdytet\w{1,12}|l\w{1,2}mp\w{1,2}tila\w{0,8})\b",
     re.IGNORECASE,
 )
+# "slot" alone is too common (parking slot, slot machine): it counts only next to a clock time
+# or a time range, either before it ("slot 8-10", "slot at 08:30") or after it ("14:00 slot").
+_CLOCK = r"[0-9]{1,2}(?:[:.][0-9]{2})?"
 _APPOINTMENT_RE = re.compile(
-    r"\b(?:appointment|booking|booked|time[- ]?slot|slot|aikavaraus|ajanvaraus|varaus\w{0,8}"
-    r"|varattu|ajan\s{1,3}varaus|call\s{1,3}before|soita\s{1,3}ennen)\b",
+    r"\b(?:appointment|booking|booked|time[- ]?slot|aikavaraus|ajanvaraus|varaus\w{0,8}"
+    r"|varattu|ajan\s{1,3}varaus|call\s{1,3}before|soita\s{1,3}ennen)\b"
+    rf"|\bslot\b[\s:]{{0,3}}(?:(?:at|klo)\s{{1,3}})?{_CLOCK}(?![0-9])"
+    rf"|(?<![0-9:.]){_CLOCK}(?:\s{{0,2}}(?:-|{_EN_DASH}|to)\s{{0,2}}{_CLOCK})?\s{{1,3}}slot\b",
     re.IGNORECASE,
 )
-# A label followed by a token of at least four letters, digits, slashes or hyphens.
+# A label followed by a token of at least four letters, digits, slashes or hyphens. "PO" counts
+# only in capitals (the word "po" is common in other languages) and only with a number.
 _REFERENCE_RE = re.compile(
-    r"\b(?:ref(?:erence)?|viite(?:numero)?|po|order\s{0,2}(?:no|nr|number)"
+    r"\b(?:ref(?:erence)?|viite(?:numero)?|(?-i:PO)|order\s{0,2}(?:no|nr|number)"
     r"|tilausnumero|tilausnro)\b[\s.:#-]{0,3}(?=[A-Za-z0-9/-]{0,20}[0-9])[A-Za-z0-9][A-Za-z0-9/-]{3,20}",
     re.IGNORECASE,
 )
+_EMAIL_MASK_KEEP = 1
+
+
+def _mask_email(address: str) -> str:
+    """`dispatch@demo.example.com` -> `d***@demo.example.com`: the excerpt is shown to users and
+    may end up in logs, so the person's name part is not repeated in full."""
+    local, _, domain = address.partition("@")
+    return f"{local[:_EMAIL_MASK_KEEP]}***@{domain}"
+
+
 # A bounded local part and bounded domain labels keep the scan linear.
 _EMAIL_RE = re.compile(r"[\w.+-]{1,64}@[\w-]{1,63}(?:\.[\w-]{1,63}){1,4}")
 
@@ -80,5 +98,6 @@ def scan_free_text(text: str | None) -> list[Hint]:
     ):
         found = pattern.search(text)
         if found:
-            hints.append(Hint(kind, found.group().strip()))
+            excerpt = found.group().strip()
+            hints.append(Hint(kind, _mask_email(excerpt) if kind is HintKind.EMAIL else excerpt))
     return hints
