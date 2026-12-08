@@ -957,3 +957,83 @@ def test_supplement_migration_moves_liability_insurance(test_engine: Engine) -> 
                 text("TRUNCATE routing_preferences, customers, carriers, locations CASCADE")
             )
         command.upgrade(cfg, "head")
+
+
+ORDER_TABLES = {
+    "orders",
+    "order_lines",
+    "dangerous_goods",
+    "temperature_requirements",
+    "order_code_counters",
+    "audit_log",
+    "holds",
+}
+ORDER_FUNCTIONS = {"audit_log_append_only", "orders_delete_guard", "holds_immutable"}
+BEFORE_ORDERS = "2208fb77958d"
+
+
+def _functions(engine: Engine) -> set[str]:
+    with engine.connect() as conn:
+        names = conn.execute(text("SELECT proname FROM pg_proc")).scalars()
+        return ORDER_FUNCTIONS & set(names)
+
+
+def test_orders_migration_creates_and_removes_tables_triggers_and_columns(
+    test_engine: Engine,
+) -> None:
+    cfg = _config(test_engine)
+    command.upgrade(cfg, "head")
+    insp = inspect(test_engine)
+    assert set(insp.get_table_names()) >= ORDER_TABLES
+    assert _functions(test_engine) == ORDER_FUNCTIONS
+    customers = {c["name"] for c in insp.get_columns("customers")}
+    assert {"default_delivery_time_type", "po_required", "is_occasional"} <= customers
+    # every foreign key to a business table is covered by an index (the user columns are not)
+    for table in ORDER_TABLES:
+        covered = {i["column_names"][0] for i in insp.get_indexes(table)} | {
+            u["column_names"][0] for u in insp.get_unique_constraints(table)
+        }
+        covered |= set(insp.get_pk_constraint(table)["constrained_columns"])
+        for fk in insp.get_foreign_keys(table):
+            if fk["referred_table"] != "users":
+                assert fk["constrained_columns"][0] in covered, (table, fk["name"])
+
+    command.downgrade(cfg, BEFORE_ORDERS)
+    assert not ORDER_TABLES & set(inspect(test_engine).get_table_names())
+    assert not _functions(test_engine)
+    customers = {c["name"] for c in inspect(test_engine).get_columns("customers")}
+    assert not {"default_delivery_time_type", "po_required", "is_occasional"} & customers
+
+    command.upgrade(cfg, "head")  # leave the shared test database migrated
+    assert set(inspect(test_engine).get_table_names()) >= ORDER_TABLES
+
+
+def test_orders_downgrade_is_possible_with_data(test_engine: Engine) -> None:
+    """Dropping the order tables works with rows in every table, the append-only ones included."""
+    from tests.test_holds_db import _hold
+    from tests.test_orders_db import _dg, _line, _order, _temp
+    from tests.test_registers_db import _customer
+
+    cfg = _config(test_engine)
+    command.upgrade(cfg, "head")
+    try:
+        customer = _customer(test_engine, "Demo Downgrade Oy")
+        order = _order(test_engine, customer)
+        _hold(test_engine, None, customer_id=customer, source="system")
+        _dg(test_engine, order, order_line_id=_line(test_engine, order))
+        _temp(test_engine, order, temp_setpoint_c="4.0")
+        with test_engine.begin() as conn:
+            conn.execute(
+                text(
+                    "INSERT INTO audit_log (entity_type, entity_id, action, new_value, request_id)"
+                    " VALUES ('order', gen_random_uuid(), 'create', '{}'::jsonb,"
+                    " gen_random_uuid())"
+                )
+            )
+            conn.execute(text("INSERT INTO order_code_counters (series) VALUES ('FF')"))
+        command.downgrade(cfg, BEFORE_ORDERS)
+        assert not ORDER_TABLES & set(inspect(test_engine).get_table_names())
+    finally:
+        command.upgrade(cfg, "head")
+        with test_engine.begin() as conn:
+            conn.execute(text("TRUNCATE customers CASCADE"))
