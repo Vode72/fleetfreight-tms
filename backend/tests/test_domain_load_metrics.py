@@ -103,9 +103,9 @@ def test_factors_are_parameters() -> None:
 def test_defaults_are_the_d40_factors() -> None:
     factors = LoadFactors()
     assert (factors.kg_per_ldm, factors.kg_per_m3, factors.kg_per_pallet_place) == (
-        1850,
-        333,
-        740,
+        D(1850),
+        D(333),
+        D(740),
     )
 
 
@@ -139,7 +139,7 @@ def test_line_values_are_checked() -> None:
         {"declared_pallet_places": 0},
     ):
         with pytest.raises(ValueError):
-            LineLoad(**kw)  # type: ignore[arg-type]
+            LineLoad(**kw)
 
 
 def test_factors_and_limits_are_checked() -> None:

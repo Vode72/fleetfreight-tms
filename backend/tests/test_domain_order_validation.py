@@ -348,7 +348,7 @@ def test_a_complete_dangerous_goods_row_is_clean() -> None:
 
 
 def test_dangerous_goods_row_shape_is_checked_at_save() -> None:
-    cases = {
+    cases: dict[FindingCode, dict[str, object]] = {
         C.DG_UN_INVALID: {"un_number": "126"},
         C.DG_CLASS_INVALID: {"hazard_class": "10"},
         C.DG_PACKING_GROUP_INVALID: {"packing_group": "IV"},
