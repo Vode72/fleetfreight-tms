@@ -12,8 +12,9 @@ the customer is the orderer or the freight payer, and an order's own hold applie
 A carrier's hold ("do not use", D125) does not reach orders: it stops linking the carrier to a
 leg or a Job (2C-2). An order's own hold cannot be set on a draft or a quote (D133): they are
 always deletable, and a customer's hold shows on them as an inherited one. The database
-refuses it too (a trigger on `holds`). A hold does not stop confirming an order; an active customer or order hold
-is a warning at confirmation and a planning hold stops planning (409 `hold_planning`, D117).
+refuses it too (a trigger on `holds`). A hold does not stop confirming an order; an active
+customer or order hold is a warning at confirmation and a planning hold stops planning (409
+`hold_planning`, D117).
 """
 
 import uuid
