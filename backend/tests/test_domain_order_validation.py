@@ -404,7 +404,7 @@ def test_missing_packing_group_and_tunnel_code_only_warn() -> None:
 
 @pytest.mark.parametrize("hazard_class", ["2", "5.2", "6.2", "7"])
 def test_no_packing_group_warning_for_classes_without_one(hazard_class: str) -> None:
-    """D133, ADR 2.1.1.3."""
+    """D136, ADR 2.1.1.3."""
     findings = confirm(adr_order(full_dg(hazard_class=hazard_class, packing_group=None)))
     assert C.DG_PACKING_GROUP_MISSING not in codes(findings)
 
@@ -542,7 +542,7 @@ def test_one_warning_per_kind() -> None:
     assert [f.code for f in confirm(demo_order(texts=texts))] == [C.FREE_TEXT_EMAIL]
 
 
-# --- the payer suggestion's warnings (D133)
+# --- the payer suggestion's warnings (D136)
 
 
 def test_payer_notes_become_warnings_with_their_detail() -> None:

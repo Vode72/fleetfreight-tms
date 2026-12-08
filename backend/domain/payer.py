@@ -4,7 +4,7 @@ The payer (`payer_customer_id`) is derived from the freight terms on the transpo
 (prepaid / collect, T44) and the Incoterms rule (T54), and the dispatcher may override it. The
 choice is marked in `payer_source` (derived / manual) and a manual change goes to the audit log.
 
-Rules, in this order (D133):
+Rules, in this order (D136):
 1. An internal order (the ordering customer is the own company) is paid by the own company (D54).
 2. Any other order that is not a goods order (washing, maintenance and the like) is paid by the
    ordering external customer: it has no shipper or consignee to bill.

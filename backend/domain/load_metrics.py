@@ -1,5 +1,5 @@
 """Load metrics of an order: LDM, volume, pallet places, chargeable weight and the load type
-suggestion (D37, D40, D130, D132). Pure domain module.
+suggestion (D37, D40, D130, D135). Pure domain module.
 
 Nothing here is stored: the metrics are computed when an order is read, because the factors
 become tariff-specific in phase 3 (T18). The factors and limits are parameters; the defaults are
@@ -11,16 +11,16 @@ the dimensions are per package in centimetres):
 
 - LDM: a declared LDM overrides the computed value (e.g. an FTL without dimensions). Otherwise
   quantity x length x width / 2.4 m from the dimensions, else the standard footprint of the
-  pallet type (EUR 1.2 x 0.8 m = 0.4 LDM, FIN 1.2 x 1.0 m = 0.5 LDM). A stackable line (D133)
+  pallet type (EUR 1.2 x 0.8 m = 0.4 LDM, FIN 1.2 x 1.0 m = 0.5 LDM). A stackable line (D136)
   stacks two high: floor places = ceil(quantity / 2), so 3 stackable EUR pallets take 2 places =
   0.8 LDM. A declared LDM is taken as it is, never halved.
 - Volume: the line's `volume_m3` (a line total), else quantity x length x width x height.
 - Pallet places: declared places override; otherwise one place per EUR or FIN pallet (OTHER has
-  no standard place); a stackable line takes ceil(quantity / 2) places (D133).
+  no standard place); a stackable line takes ceil(quantity / 2) places (D136).
 - Chargeable weight (rahdituspaino) is the greatest of the actual weight, LDM x factor,
-  m3 x factor and places x factor (D132). The values that cannot be computed are left out.
+  m3 x factor and places x factor (D135). The values that cannot be computed are left out.
 
-Load type suggestion (D40, D132): LTL when both LDM <= 2.4 and the actual weight <= 2 500 kg, PTL
+Load type suggestion (D40, D135): LTL when both LDM <= 2.4 and the actual weight <= 2 500 kg, PTL
 when both are within 10 LDM and 15 000 kg, else FTL; the next type up as soon as either limit
 is exceeded. The weight compared is the actual weight, not the chargeable one. With neither
 LDM nor weight known there is no suggestion. The system suggests, the dispatcher decides (rule 8).
@@ -47,7 +47,7 @@ PALLET_FOOTPRINT_M: dict[PalletType, tuple[Decimal, Decimal]] = {
 
 @dataclass(frozen=True)
 class LoadFactors:
-    """Chargeable weight factors (D40, D132): the demo values, overridable per tariff."""
+    """Chargeable weight factors (D40, D135): the demo values, overridable per tariff."""
 
     kg_per_ldm: Decimal = Decimal(1850)
     kg_per_m3: Decimal = Decimal(333)
@@ -115,7 +115,7 @@ def non_positive_fields(line: LineLoad) -> list[str]:
 
 
 def _floor_places(quantity: int, stackable: bool) -> int:
-    """Floor places of `quantity` packages: a stackable line stacks two high, rounded up (D133)."""
+    """Floor places of `quantity` packages: a stackable line stacks two high, rounded up (D136)."""
     return math.ceil(quantity / 2) if stackable else quantity
 
 
@@ -223,7 +223,7 @@ def suggest_load_type(
     actual_weight_kg: Decimal | None,
     limits: LoadTypeLimits | None = None,
 ) -> LoadType | None:
-    """The smallest load type whose LDM and weight limits both hold (D40, D132).
+    """The smallest load type whose LDM and weight limits both hold (D40, D135).
 
     Pass the totals as computed (LDM rounded to 0.01); the limits are inclusive. None when
     neither value is known.

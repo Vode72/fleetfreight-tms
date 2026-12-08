@@ -45,7 +45,7 @@ def _update(engine: Engine, hold_id: uuid.UUID, sql: str, **params: Any) -> None
 
 @pytest.fixture
 def open_order(test_engine: Engine, customer: uuid.UUID) -> uuid.UUID:
-    """A confirmed order: an order's own hold needs one (D133)."""
+    """A confirmed order: an order's own hold needs one (D136)."""
     return _order(test_engine, customer, _location(test_engine), base="open")
 
 
@@ -193,7 +193,7 @@ def test_a_hold_is_never_deleted(test_engine: Engine, user: uuid.UUID, customer:
 def test_an_order_hold_cannot_be_set_on_a_draft_or_a_quote(
     test_engine: Engine, user: uuid.UUID, customer: uuid.UUID, status: str
 ) -> None:
-    """D133: a draft or a quote is always deletable, so it cannot be held."""
+    """D136: a draft or a quote is always deletable, so it cannot be held."""
     order = _order(test_engine, customer, status=status)
     with pytest.raises(IntegrityError, match="a hold cannot be set on order"):
         _hold(test_engine, user, order_id=order)

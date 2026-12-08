@@ -2584,7 +2584,7 @@ class LtlLinehaul(Base):
     updated_at: Mapped[datetime] = _updated_at()
 
 
-# --- Orders (2C-1a: D22, D36, D37, D40, D44, D54, D80, D116, D117, D121-D125, D129-D132).
+# --- Orders (2C-1a: D22, D36, D37, D40, D44, D54, D80, D116, D117, D121-D125, D129-D135).
 # No API yet. Triggers (append-only audit_log, immutable holds, draft-only deletion and fixed
 # order code and confirmation of orders, no TRUNCATE of audit_log and orders, a grow-only code
 # counter, no order hold on a draft or a quote) are in the migration; the models cannot express
@@ -2812,9 +2812,9 @@ class Order(Base):
     freight_terms: Mapped[str | None] = mapped_column(String(10))
     incoterms: Mapped[str | None] = mapped_column(String(3))
     goods_category: Mapped[str | None] = mapped_column(String(20))
-    # D132: a high-risk goods group (D121); goods_category stays, e.g. alcohol is also food.
+    # D135: a high-risk goods group (D121); goods_category stays, e.g. alcohol is also food.
     high_value_category: Mapped[str | None] = mapped_column(String(20))
-    # D36, D132: requirements for the load unit, named like the load_units columns.
+    # D36, D135: requirements for the load unit, named like the load_units columns.
     tail_lift: Mapped[bool] = mapped_column(Boolean, server_default=text("false"))
     xl_certified: Mapped[bool] = mapped_column(Boolean, server_default=text("false"))
     coil_well: Mapped[bool] = mapped_column(Boolean, server_default=text("false"))
@@ -2848,7 +2848,7 @@ class Order(Base):
         UUID(as_uuid=True),
         ForeignKey("orders.id", ondelete="SET NULL", name="fk_orders_copied_from_order_id"),
     )
-    # D22, D132: a partly handled order is split in two and both parts point at the original;
+    # D22, D135: a partly handled order is split in two and both parts point at the original;
     # the original is never deleted (the logic comes in 2C-2).
     split_from_order_id: Mapped[uuid.UUID | None] = mapped_column(
         UUID(as_uuid=True), _fk("orders.id", "fk_orders_split_from_order_id")
@@ -2878,7 +2878,7 @@ def _cascade_fk(column: str, name: str) -> ForeignKey:
 
 
 class OrderLine(Base):
-    """A goods line (D130, D132). Every value is optional so that a draft may be incomplete.
+    """A goods line (D130, D135). Every value is optional so that a draft may be incomplete.
 
     `weight_kg` is the gross weight of the whole line; the dimensions are per package, in
     centimetres. `volume_m3`, `declared_ldm` and `declared_pallet_places` are line totals; the
@@ -2939,7 +2939,7 @@ class OrderLine(Base):
     volume_m3: Mapped[Decimal | None] = mapped_column(
         Numeric(8, 3), comment="Volume of the whole line, cubic metres"
     )
-    # D132: declared values override the computed ones, e.g. an FTL without dimensions.
+    # D135: declared values override the computed ones, e.g. an FTL without dimensions.
     declared_ldm: Mapped[Decimal | None] = mapped_column(
         Numeric(5, 2), comment="Loading metres of the whole line; overrides the computed value"
     )

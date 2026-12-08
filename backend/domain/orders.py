@@ -1,5 +1,5 @@
 """Order vocabulary: the allowed values and the shape rules of order rows (D22, D36, D37, D40,
-D44, D54, D56, D121, D124, D130, D132). Pure domain module.
+D44, D54, D56, D121, D124, D130, D135). Pure domain module.
 
 The allowed values are stored in the database (CHECK constraints in db/models.py and the
 migration); tests/test_domain_orders.py keeps both in step. Behaviour lives in the other order
@@ -75,7 +75,7 @@ class GoodsCategory(StrEnum):
 
 
 class HighValueCategory(StrEnum):
-    """High-risk goods groups (D121, D132); `goods_category` stays as it is because e.g. alcohol
+    """High-risk goods groups (D121, D135); `goods_category` stays as it is because e.g. alcohol
     is also food in D110's rules."""
 
     ALCOHOL = "alcohol"
@@ -100,7 +100,7 @@ class PayerSource(StrEnum):
 
 
 class PalletType(StrEnum):
-    """Pallet type of an order line until a `pallet_types` register exists (D132)."""
+    """Pallet type of an order line until a `pallet_types` register exists (D135)."""
 
     EUR = "EUR"
     FIN = "FIN"

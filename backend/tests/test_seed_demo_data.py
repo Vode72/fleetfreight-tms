@@ -1914,7 +1914,7 @@ def test_the_demo_example_order_computes_as_in_d130(test_engine: Engine) -> None
 
 
 def test_the_collect_demo_order_is_paid_by_its_consignee(test_engine: Engine) -> None:
-    """D133: collect freight is paid by the consignee, so the order must have one."""
+    """D136: collect freight is paid by the consignee, so the order must have one."""
     _run(test_engine)
     assert _rows(
         test_engine,

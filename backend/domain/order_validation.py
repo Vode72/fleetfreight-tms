@@ -1,4 +1,4 @@
-"""Order validation: blocking and warning findings with stable codes (D130, D132). Pure domain
+"""Order validation: blocking and warning findings with stable codes (D130, D135). Pure domain
 module.
 
 The system checks and suggests; the dispatcher decides (rule 8). Every finding has a stable
@@ -25,9 +25,9 @@ is not carried (D110). Warnings: the lines exceed the load type (suggest changin
 place that needs an appointment (D120), time, temperature, reference or email written in free
 text (T25), odour-spreading goods (D110), the same customer and reference already open, an
 active hold of the customer or the order (D117), an expired quote, a payer suggestion that needs
-checking (D133: fallback to the orderer, Incoterms leg), a dangerous goods line without packing
+checking (D136: fallback to the orderer, Incoterms leg), a dangerous goods line without packing
 group (not for the classes that have none, ADR 2.1.1.3) or tunnel code, and dangerous goods on
-a food order (D110, D133).
+a food order (D110, D136).
 """
 
 import re
@@ -293,7 +293,7 @@ class OrderInput:
     duplicate_open_order: bool = False
     holds: Sequence[EffectiveHold] = ()
     # The notes of the payer suggestion (`PayerSuggestion.notes`), given only while the stored
-    # payer is derived: a manually chosen payer needs no warning (D133).
+    # payer is derived: a manually chosen payer needs no warning (D136).
     payer_notes: Sequence[PayerNote] = ()
 
 
@@ -318,7 +318,7 @@ def _given_but_blank(value: str | None) -> bool:
     return value is not None and not value.strip()
 
 
-# ADR 2.1.1.3: these classes have no packing groups, so a missing one is no omission (D133).
+# ADR 2.1.1.3: these classes have no packing groups, so a missing one is no omission (D136).
 CLASSES_WITHOUT_PACKING_GROUP = frozenset({"2", "5.2", "6.2", "7"})
 
 

@@ -1,4 +1,4 @@
-"""Order state chain (R3, D50, D124, D131, D132). Pure domain module.
+"""Order state chain (R3, D50, D124, D131, D135). Pure domain module.
 
 States (the values are stored; the database CHECK follows `OrderStatus`):
 
@@ -9,7 +9,7 @@ States (the values are stored; the database CHECK follows `OrderStatus`):
 
 - A draft is confirmed (-> open), the same transition as accepting a quote or a received order
   (D124, D131). A draft and a quote are deleted, not cancelled or rejected; a draft is no
-  realised event, so the deletion does not break rule 9 (D131, D132). Everything else is
+  realised event, so the deletion does not break rule 9 (D131, D135). Everything else is
   cancelled under D50 or rejected, and never deleted.
 - Cancelling is possible from open, routed and planned only, never from in_transit or later
   (D50); a cancellation needs a reason. Rejecting needs a reason too (D124); a rejected quote or
@@ -61,7 +61,7 @@ class ReasonRequired(ValueError):
 
 
 class NotDeletable(ValueError):
-    """Only a draft or a quote is deleted (D131, D132); the others are cancelled (API: 409)."""
+    """Only a draft or a quote is deleted (D131, D135); the others are cancelled (API: 409)."""
 
     code = "not_deletable"
 
@@ -74,7 +74,7 @@ class DeletionBlock(StrEnum):
     """What still refers to a draft or a quote and so stops its deletion."""
 
     SPLIT_ORDERS = "split_orders"  # orders split from it (`split_from_order_id`, RESTRICT)
-    HOLDS = "holds"  # holds on it (`holds.order_id`, RESTRICT; none can exist on a draft, D133)
+    HOLDS = "holds"  # holds on it (`holds.order_id`, RESTRICT; none can exist on a draft, D136)
 
 
 class DeletionBlocked(ValueError):
@@ -106,7 +106,7 @@ TERMINAL_STATES: frozenset[OrderStatus] = frozenset(
     {OrderStatus.REJECTED, OrderStatus.INVOICED, OrderStatus.CANCELLED}
 )
 
-# States in which a quote or a draft may be deleted (D131, D132).
+# States in which a quote or a draft may be deleted (D131, D135).
 DELETABLE_STATES: frozenset[OrderStatus] = frozenset({OrderStatus.DRAFT, OrderStatus.QUOTE})
 
 _ALLOWED: dict[OrderStatus, frozenset[OrderStatus]] = {
@@ -158,7 +158,7 @@ def is_deletable(status: OrderStatus) -> bool:
 
 
 def ensure_deletable(status: OrderStatus, *, split_orders: int = 0, holds: int = 0) -> None:
-    """Raise NotDeletable unless the order is a draft or a quote (D131, D132), and
+    """Raise NotDeletable unless the order is a draft or a quote (D131, D135), and
     DeletionBlocked while orders split from it or holds on it exist (the counts)."""
     if not is_deletable(status):
         raise NotDeletable(status)

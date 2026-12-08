@@ -104,7 +104,7 @@ def test_reasons_are_required_and_trimmed() -> None:
         validate_reason("", "release reason")
 
 
-# --- an order's own hold needs an order beyond the draft and the quote (D133)
+# --- an order's own hold needs an order beyond the draft and the quote (D136)
 
 
 @pytest.mark.parametrize("status", list(OrderStatus))

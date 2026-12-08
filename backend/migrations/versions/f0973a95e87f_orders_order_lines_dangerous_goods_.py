@@ -1,6 +1,6 @@
 """orders, order lines, dangerous goods, temperature requirements, holds and the audit log
 
-2C-1a (D22, D36, D37, D40, D44, D54, D80, D116, D117, D121-D125, D129-D132). No API yet.
+2C-1a (D22, D36, D37, D40, D44, D54, D80, D116, D117, D121-D125, D129-D135). No API yet.
 
 - orders with order_lines, dangerous_goods and temperature_requirements (one per order);
   order_code_counters for the gap-free order code series (no counter row here: the service
@@ -8,10 +8,10 @@
 - audit_log (D129): append-only, a trigger refuses UPDATE, DELETE and TRUNCATE
 - holds (D117, D125): targets customer, carrier and order; a trigger refuses DELETE and any
   change other than releasing a hold (the released_* columns) and its comment; an order's own
-  hold cannot be set on a draft or a quote (D133); trip, job and invoice targets are added by
+  hold cannot be set on a draft or a quote (D136); trip, job and invoice targets are added by
   later revisions together with a wider CHECK
 - customers: default_delivery_time_type, po_required, is_occasional
-- orders: a trigger lets only a draft or a quote order be deleted (D131, D132; rule 9), keeps
+- orders: a trigger lets only a draft or a quote order be deleted (D131, D135; rule 9), keeps
   the order code and the confirmation (time, person, snapshot) unchangeable once set, and
   refuses TRUNCATE (also through a CASCADE from another table)
 - order_code_counters: the number only grows (the series has no gaps and no repeats)

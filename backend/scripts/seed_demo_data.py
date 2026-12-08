@@ -70,7 +70,7 @@ Travemünde or Lübeck as second alternatives; Germany, Austria and Switzerland 
 Lübeck (equal priority); Poland via Gdynia; the Baltics via Tallinn; Norway via Kapellskär and the
 Svinesund crossing. LTL linehauls between the demo terminals (invented times, D+1); thermo only
 between the cold terminals (D33).
-Orders (2C-1a, D130-D132): a draft, the demo example confirmed (20 EUR pallets, 5 000 kg, not
+Orders (2C-1a, D130-D135): a draft, the demo example confirmed (20 EUR pallets, 5 000 kg, not
 stackable: 8.0 LDM, chargeable weight 14 800 kg, suggestion PTL; it takes the code FF-000001 on a
 database where no order was confirmed before), an ADR order, a thermo order and a cancelled order.
 Orders are identified by customer and customer reference (`DEMO-...`); an existing order is left
@@ -3704,7 +3704,7 @@ ORDERS: tuple[_OrderSpec, ...] = (
         state=OrderStatus.OPEN,
         pickup="Demo Kemia Plant Site",
         delivery="Demo Konepaja Oy \u2013 Kuopio Workshop Site",
-        # Collect freight: the consignee pays (D130, D133), so it must be on the order.
+        # Collect freight: the consignee pays (D130, D136), so it must be on the order.
         consignee="Demo Konepaja Oy",
         pickup_day=2,
         pickup_times=(time(7, 0), time(11, 0)),
@@ -3856,7 +3856,7 @@ def _seed_orders(
     today: date,
     created: Counter[str],
 ) -> None:
-    """D130-D132: identified by customer and customer reference; an existing order is kept."""
+    """D130-D135: identified by customer and customer reference; an existing order is kept."""
     for spec in ORDERS:
         customer = customers[spec.customer]
         exists = session.scalar(
