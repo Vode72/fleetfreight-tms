@@ -320,6 +320,18 @@ def _given_but_blank(value: str | None) -> bool:
 
 # ADR 2.1.1.3: these classes have no packing groups, so a missing one is no omission (D136).
 CLASSES_WITHOUT_PACKING_GROUP = frozenset({"2", "5.2", "6.2", "7"})
+# ADR 2.1.1.3 also leaves out the self-reactive substances of Class 4.1: the generic entries
+# UN 3221-3240 (self-reactive liquid or solid, types B-F, with and without temperature control).
+SELF_REACTIVE_UN_NUMBERS = frozenset(str(number) for number in range(3221, 3241))
+# Goods that ADR 7.5.4 and D110 keep apart from dangerous goods: food, feed and medicine (D136).
+CARE_GOODS = frozenset({GoodsCategory.FOOD, GoodsCategory.FEED, GoodsCategory.MEDICINE})
+
+
+def needs_packing_group(hazard_class: str | None, un_number: str | None) -> bool:
+    """Whether ADR 2.1.1.3 assigns a packing group to the substance on the row."""
+    if hazard_class in CLASSES_WITHOUT_PACKING_GROUP:
+        return False
+    return not (hazard_class == "4.1" and un_number in SELF_REACTIVE_UN_NUMBERS)
 
 
 # --- save: structure -------------------------------------------------------------------------
@@ -514,7 +526,7 @@ def _dg_required_findings(index: int, dg: DangerousGoodInput) -> list[Finding]:
     exempt = dg.limited_quantity or dg.excepted_quantity
     if dg.transport_category is None and not exempt:
         findings.append(Finding(FindingCode.DG_CATEGORY_MISSING, f"{base}.transport_category"))
-    if dg.packing_group is None and dg.hazard_class not in CLASSES_WITHOUT_PACKING_GROUP:
+    if dg.packing_group is None and needs_packing_group(dg.hazard_class, dg.un_number):
         findings.append(Finding(FindingCode.DG_PACKING_GROUP_MISSING, f"{base}.packing_group"))
     if _blank(dg.tunnel_code):
         findings.append(Finding(FindingCode.DG_TUNNEL_CODE_MISSING, f"{base}.tunnel_code"))
@@ -629,7 +641,7 @@ def validate_for_confirmation(
     findings += _free_text_findings(order)
     if any(line.odour_emitting for line in order.lines):
         findings.append(Finding(FindingCode.ODOUR_EMITTING_GOODS, "lines"))
-    if order.dangerous_goods and order.goods_category is GoodsCategory.FOOD:
+    if order.dangerous_goods and order.goods_category in CARE_GOODS:
         findings.append(Finding(FindingCode.ADR_WITH_FOOD, "goods_category"))
     payer_codes = {
         PayerWarning.FALLBACK: FindingCode.PAYER_FALLBACK,

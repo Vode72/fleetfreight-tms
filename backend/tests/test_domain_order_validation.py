@@ -415,6 +415,22 @@ def test_packing_group_warning_for_the_other_classes(hazard_class: str) -> None:
     assert C.DG_PACKING_GROUP_MISSING in codes(findings)
 
 
+def test_no_packing_group_warning_for_self_reactive_class_4_1() -> None:
+    """ADR 2.1.1.3: self-reactive substances of Class 4.1 (UN 3221-3240) have no packing group."""
+    for un_number in ("3221", "3240"):
+        row = full_dg(hazard_class="4.1", un_number=un_number, packing_group=None)
+        assert C.DG_PACKING_GROUP_MISSING not in codes(confirm(adr_order(row)))
+    row = full_dg(hazard_class="4.1", un_number="1325", packing_group=None)
+    assert C.DG_PACKING_GROUP_MISSING in codes(confirm(adr_order(row)))
+
+
+@pytest.mark.parametrize("category", [GoodsCategory.FEED, GoodsCategory.MEDICINE])
+def test_dangerous_goods_with_feed_or_medicine_warns(category: GoodsCategory) -> None:
+    """D136 (Toni 8.12.2026): the food warning covers feed and medicine too."""
+    order = demo_order(dangerous_goods=(full_dg(),), goods_category=category)
+    assert codes(confirm(order)) == {C.ADR_WITH_FOOD}
+
+
 def test_dangerous_goods_on_a_food_order_warns() -> None:
     order = demo_order(dangerous_goods=(full_dg(),), goods_category=GoodsCategory.FOOD)
     findings = confirm(order)
