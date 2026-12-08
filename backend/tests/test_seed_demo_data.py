@@ -82,6 +82,11 @@ def test_seed_is_idempotent(test_engine: Engine) -> None:
         "border_wait_observations",
         "routing_preferences",
         "ltl_linehauls",
+        "orders",
+        "order_lines",
+        "dangerous_goods",
+        "temperature_requirements",
+        "audit_log",
     )
     counts = {t: _count(test_engine, f"SELECT count(*) FROM {t}") for t in tables}
     assert first == counts
@@ -219,6 +224,18 @@ def test_every_demo_name_contains_demo_and_emails_are_example(test_engine: Engin
             )
             == 0
         )
+    # orders (D130): invented references and descriptions
+    assert (
+        _count(
+            test_engine, "SELECT count(*) FROM orders WHERE customer_reference NOT LIKE 'DEMO-%'"
+        )
+        == 0
+    )
+    assert _count(test_engine, "SELECT count(*) FROM orders WHERE po_number NOT LIKE 'DEMO-%'") == 0
+    assert (
+        _count(test_engine, "SELECT count(*) FROM order_lines WHERE description NOT LIKE 'Demo %'")
+        == 0
+    )
     # invented customer and carrier IDs and insurance policies
     assert (
         _count(
@@ -1834,3 +1851,149 @@ def test_seed_carrier_rate_and_both_price_cases(test_engine: Engine) -> None:
     assert domestic_price(CarrierMarker.SPOT, 30, 10).warnings == (
         PriceWarning.AGREED_PRICE_MISSING,
     )
+
+
+# --- orders (2C-1a)
+
+
+def test_seed_orders_cover_the_demo_scenarios(test_engine: Engine) -> None:
+    _run(test_engine)
+    rows = {
+        r[0]: r
+        for r in _rows(
+            test_engine,
+            "SELECT customer_reference, status, order_code, load_type, payer_source,"
+            " cancel_reason, confirmed_at IS NOT NULL, confirmed_snapshot IS NOT NULL,"
+            " payer_customer_id IS NOT NULL FROM orders",
+        )
+    }
+    assert set(rows) == {f"DEMO-REF-100{n}" for n in range(1, 6)}
+    # the demo example comes first and takes FF-000001
+    assert rows["DEMO-REF-1001"][1:4] == ("open", "FF-000001", "PTL")
+    assert rows["DEMO-REF-1002"][1:4] == ("draft", None, None)  # the draft: no code, incomplete
+    assert rows["DEMO-REF-1002"][6:] == (False, False, False)
+    assert rows["DEMO-REF-1003"][1] == "open" and rows["DEMO-REF-1004"][1] == "open"
+    assert rows["DEMO-REF-1005"][1] == "cancelled" and rows["DEMO-REF-1005"][2] is not None
+    assert "postponed" in str(rows["DEMO-REF-1005"][5])
+    codes = sorted(str(r[2]) for r in rows.values() if r[2] is not None)
+    assert codes == ["FF-000001", "FF-000002", "FF-000003", "FF-000004"]  # gap-free
+    assert _count(test_engine, "SELECT next_number FROM order_code_counters") == 5
+    for reference in ("DEMO-REF-1001", "DEMO-REF-1003", "DEMO-REF-1004", "DEMO-REF-1005"):
+        assert rows[reference][4:] == ("derived", rows[reference][5], True, True, True)
+
+
+def test_the_demo_example_order_computes_as_in_d130(test_engine: Engine) -> None:
+    from domain.load_metrics import LineLoad, compute_metrics, suggest_load_type
+    from domain.orders import PalletType
+
+    _run(test_engine)
+    (line,) = _rows(
+        test_engine,
+        "SELECT l.quantity, l.pallet_type, l.weight_kg, l.stackable FROM order_lines l"
+        " JOIN orders o ON o.id = l.order_id WHERE o.order_code = 'FF-000001'",
+    )
+    metrics = compute_metrics(
+        [
+            LineLoad(
+                quantity=int(str(line[0])),
+                pallet_type=PalletType(str(line[1])),
+                weight_kg=Decimal(str(line[2])),
+                stackable=bool(line[3]),
+            )
+        ]
+    )
+    assert (metrics.ldm, metrics.chargeable_weight_kg) == (Decimal("8.00"), Decimal("14800.00"))
+    assert suggest_load_type(metrics.ldm, metrics.actual_weight_kg).value == "PTL"  # type: ignore[union-attr]
+    # prepaid + DAP: the shipper pays (domain.payer), the consignee is a different customer
+    assert _rows(
+        test_engine,
+        "SELECT p.name, c.name, s.name FROM orders o JOIN customers p ON p.id = o.payer_customer_id"
+        " JOIN customers c ON c.id = o.consignee_customer_id"
+        " JOIN customers s ON s.id = o.shipper_customer_id WHERE o.order_code = 'FF-000001'",
+    ) == [("Demo Paper Oy", "Demo Papier GmbH", "Demo Paper Oy")]
+
+
+def test_the_adr_and_thermo_orders_have_their_rows(test_engine: Engine) -> None:
+    _run(test_engine)
+    adr = _rows(
+        test_engine,
+        "SELECT d.un_number, d.hazard_class, d.packing_group, d.transport_category, d.tunnel_code,"
+        " d.order_line_id IS NOT NULL FROM dangerous_goods d JOIN orders o ON o.id = d.order_id"
+        " WHERE o.customer_reference = 'DEMO-REF-1003'",
+    )
+    assert adr == [("1263", "3", "III", 3, "D/E", True)]
+    assert _count(test_engine, "SELECT count(*) FROM dangerous_goods") == 1
+    thermo = _rows(
+        test_engine,
+        "SELECT t.temp_setpoint_c, t.temp_min_c, t.temp_max_c, t.temp_tolerance_min,"
+        " t.precool_required FROM temperature_requirements t JOIN orders o ON o.id = t.order_id"
+        " WHERE o.customer_reference = 'DEMO-REF-1004'",
+    )
+    assert thermo == [(Decimal("4.0"), Decimal("2.0"), Decimal("8.0"), 30, True)]
+    assert _count(test_engine, "SELECT count(*) FROM temperature_requirements") == 1
+
+
+def test_seed_writes_the_change_log_of_the_demo_orders(test_engine: Engine) -> None:
+    _run(test_engine)
+    # each order, line, dangerous goods row and requirement has a create entry
+    assert _count(test_engine, "SELECT count(*) FROM audit_log WHERE action = 'create'") == 12
+    # the confirmation: the status, the code and the confirmation data of four orders
+    changed = {
+        r[0]
+        for r in _rows(
+            test_engine,
+            "SELECT field FROM audit_log WHERE action = 'update' AND entity_type = 'order'",
+        )
+    }
+    assert {
+        "status",
+        "order_code",
+        "confirmed_at",
+        "confirmed_snapshot",
+        "cancel_reason",
+    } <= changed
+    assert (
+        _count(
+            test_engine,
+            "SELECT count(*) FROM audit_log WHERE field = 'status' AND new_value = '\"cancelled\"'",
+        )
+        == 1
+    )
+    assert _count(test_engine, "SELECT count(*) FROM audit_log WHERE changed_by IS NOT NULL") == 0
+
+
+def test_seed_does_not_touch_an_existing_demo_order(test_engine: Engine) -> None:
+    _run(test_engine)
+    with test_engine.begin() as conn:
+        conn.execute(
+            text("UPDATE orders SET note_internal = 'edited' WHERE order_code = 'FF-000001'")
+        )
+    assert _run(test_engine) == {}
+    assert _count(test_engine, "SELECT count(*) FROM orders WHERE note_internal = 'edited'") == 1
+
+
+def test_seeded_customers_carry_the_order_settings(test_engine: Engine) -> None:
+    _run(test_engine)
+    assert _rows(
+        test_engine,
+        "SELECT name, default_delivery_time_type, po_required, is_occasional FROM customers"
+        " WHERE default_delivery_time_type IS NOT NULL OR po_required OR is_occasional"
+        " ORDER BY name",
+    ) == [
+        ("Demo Kemia Oy", "FIX", False, False),
+        ("Demo Konepaja Oy", "TO_BE_AGREED", False, True),
+        ("Demo Paper Oy", "TERMIN", True, False),
+    ]
+
+
+def test_seed_orders_pass_the_confirmation_rules() -> None:
+    """The specs hold the same facts the validation reads (the seed also validates on writing)."""
+    assert [spec.state.value for spec in seed.ORDERS] == [
+        "open",
+        "draft",
+        "open",
+        "open",
+        "cancelled",
+    ]
+    assert all(spec.reference.startswith("DEMO-REF-") for spec in seed.ORDERS)
+    assert seed.ORDERS[0].lines[0].quantity == 20 and seed.ORDERS[0].lines[0].weight_kg == "5000"

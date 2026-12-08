@@ -70,13 +70,19 @@ Travemünde or Lübeck as second alternatives; Germany, Austria and Switzerland 
 Lübeck (equal priority); Poland via Gdynia; the Baltics via Tallinn; Norway via Kapellskär and the
 Svinesund crossing. LTL linehauls between the demo terminals (invented times, D+1); thermo only
 between the cold terminals (D33).
+Orders (2C-1a, D130-D132): a draft, the demo example confirmed (20 EUR pallets, 5 000 kg, not
+stackable: 8.0 LDM, chargeable weight 14 800 kg, suggestion PTL; it takes the code FF-000001 on a
+database where no order was confirmed before), an ADR order, a thermo order and a cancelled order.
+Orders are identified by customer and customer reference (`DEMO-...`); an existing order is left
+as it is. Dates are relative to the day of the first run. The change log gets the creation and the
+transitions of the demo orders (written by the system, no user).
 Refuses to run unless ENVIRONMENT=development.
 """
 
 import sys
 from collections import Counter
 from dataclasses import dataclass, replace
-from datetime import date, datetime, time, timedelta
+from datetime import UTC, date, datetime, time, timedelta
 from decimal import Decimal
 from zoneinfo import ZoneInfo
 
@@ -84,6 +90,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session, sessionmaker
 
 from app.config import get_settings
+from db.audit_log import write_audit
 from db.models import (
     BorderCrossingDetails,
     BorderCrossingStatusPeriod,
@@ -97,6 +104,7 @@ from db.models import (
     Contact,
     Customer,
     CustomerReference,
+    DangerousGood,
     Dolly,
     Driver,
     DriverQualification,
@@ -111,19 +119,32 @@ from db.models import (
     LoadUnit,
     Location,
     LtlLinehaul,
+    Order,
+    OrderLine,
     ParkingCertification,
     ParkingDetails,
     ReeferEvaporator,
     ReeferUnit,
     RiskArea,
     RoutingPreference,
+    TemperatureRequirement,
     TrailerStorageRule,
     Truck,
     Vessel,
     VesselAdrClass,
     WashDetails,
 )
+from db.order_codes import allocate_order_code
+from db.orders import column_values
 from db.session import get_engine
+from domain.audit import (
+    AuditEntityType,
+    AuditEntry,
+    create_entry,
+    new_request_id,
+    to_json,
+    update_entries,
+)
 from domain.carrier_rates import (
     CarrierAgreement,
     CarrierMarker,
@@ -177,6 +198,7 @@ from domain.lines import (
     validate_stops,
     validate_vessel,
 )
+from domain.load_metrics import LineLoad
 from domain.locations import (
     BorderCrossingStatus,
     LocationType,
@@ -199,6 +221,18 @@ from domain.locations import (
     validate_wash_details,
 )
 from domain.money import decimal_to_cents
+from domain.order_states import OrderStatus, transition
+from domain.order_validation import (
+    DangerousGoodInput,
+    LineInput,
+    OrderInput,
+    Place,
+    TemperatureInput,
+    Window,
+    has_blocking,
+    validate_for_confirmation,
+)
+from domain.orders import FreightTerms, Incoterm, LoadType, OrderType, PalletType, PayerSource
 from domain.parties import (
     CarrierType,
     ContactRole,
@@ -213,6 +247,7 @@ from domain.parties import (
     validate_phone,
     validate_vat_id,
 )
+from domain.payer import suggest_payer
 from domain.qualifications import DriverQualificationType as Q
 from domain.qualifications import suggest_gdp_valid_until
 from domain.risks import (
@@ -233,6 +268,7 @@ from domain.routing import (
     validate_thermo_linehaul,
     validate_via_point_on_route,
 )
+from domain.time_types import TimeBound, TimeType
 
 OWN_COMPANY = "Demo Freight Oy"
 _Hours = dict[str, list[list[str]]]
@@ -1586,6 +1622,10 @@ class _CustomerProfile:
     credit_limit_cents: int | None = None
     note_internal: str | None = None
     note_documents: str | None = None
+    # D80, D130: the delivery time type new orders start with, PO number required, occasional.
+    default_delivery_time_type: TimeType | None = None
+    po_required: bool = False
+    is_occasional: bool = False
 
 
 CUSTOMER_PROFILES: dict[str, _CustomerProfile] = {
@@ -1606,6 +1646,8 @@ CUSTOMER_PROFILES: dict[str, _CustomerProfile] = {
         credit_limit_cents=50_000_000,
         note_internal="Demo: large contract customer, invoices to the group's billing address.",
         note_documents="Demo: quote the supplier number on every invoice.",
+        default_delivery_time_type=TimeType.TERMIN,
+        po_required=True,
     ),
     "Demo Kemia Oy": _CustomerProfile(
         vat_id="FIDEMO0105",
@@ -1615,6 +1657,11 @@ CUSTOMER_PROFILES: dict[str, _CustomerProfile] = {
         payment_terms_days=14,
         # Small limit: the credit hold scenario (D117, D122) once orders exist (2C).
         credit_limit_cents=500_000,
+        default_delivery_time_type=TimeType.FIX,
+    ),
+    "Demo Konepaja Oy": _CustomerProfile(
+        default_delivery_time_type=TimeType.TO_BE_AGREED,
+        is_occasional=True,
     ),
     "Demo Papier GmbH": _CustomerProfile(
         vat_id="DEDEMO0201",
@@ -3379,6 +3426,13 @@ def seed_demo_data(
                 credit_limit_cents=profile.credit_limit_cents,
                 note_internal=profile.note_internal,
                 note_documents=profile.note_documents,
+                default_delivery_time_type=(
+                    profile.default_delivery_time_type.value
+                    if profile.default_delivery_time_type
+                    else None
+                ),
+                po_required=profile.po_required,
+                is_occasional=profile.is_occasional,
             )
             session.add(customer)
             created["customers"] += 1
@@ -3541,8 +3595,449 @@ def seed_demo_data(
     _seed_risks(session, locations, created)
     _seed_routing(session, locations, created)
     _seed_fleet(session, carriers, locations, today, created)
+    _seed_orders(session, customers, locations, today, created)
     session.commit()
     return created
+
+
+# --- Orders (2C-1a) -------------------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class _OrderLineSpec:
+    description: str
+    package_type: str
+    quantity: int
+    weight_kg: str
+    pallet_type: PalletType | None = PalletType.EUR
+    stackable: bool = False
+    odour_emitting: bool = False
+
+
+@dataclass(frozen=True)
+class _DangerSpec:
+    un_number: str
+    name: str
+    hazard_class: str
+    packing_group: str | None
+    package_count: int
+    package_type: str
+    quantity: str
+    unit: str
+    transport_category: int | None
+    tunnel_code: str | None
+    environmentally_hazardous: bool = False
+
+
+@dataclass(frozen=True)
+class _TemperatureSpec:
+    setpoint: str | None
+    minimum: str | None
+    maximum: str | None
+    tolerance_min: int | None
+    precool: bool = False
+
+
+@dataclass(frozen=True)
+class _OrderSpec:
+    reference: str
+    customer: str
+    state: OrderStatus  # DRAFT, OPEN or CANCELLED: how far the demo order is taken
+    pickup: str | None = None
+    delivery: str | None = None
+    shipper: str | None = None
+    consignee: str | None = None
+    # Days from the first run; windows as (from, to) clock times, None = the whole day.
+    pickup_day: int | None = None
+    pickup_times: tuple[time | None, time | None] = (None, None)
+    delivery_day: int | None = None
+    delivery_type: TimeType | None = None
+    delivery_times: tuple[time | None, time | None] = (None, None)
+    load_type: LoadType | None = None
+    freight_terms: FreightTerms | None = None
+    incoterms: Incoterm | None = None
+    goods_category: str | None = None
+    po_number: str | None = None
+    lines: tuple[_OrderLineSpec, ...] = ()
+    dangerous: tuple[_DangerSpec, ...] = ()
+    temperature: _TemperatureSpec | None = None
+    note_internal: str | None = None
+    cancel_reason: str | None = None
+
+
+# The demo example (D130) must stay first: on a database without confirmed orders it takes the
+# code FF-000001.
+ORDERS: tuple[_OrderSpec, ...] = (
+    _OrderSpec(
+        reference="DEMO-REF-1001",
+        customer="Demo Paper Oy",
+        state=OrderStatus.OPEN,
+        pickup="Demo Paper Mill Site",
+        delivery="Demo Papier Lager Site",
+        shipper="Demo Paper Oy",
+        consignee="Demo Papier GmbH",
+        pickup_day=3,
+        pickup_times=(time(6, 0), time(12, 0)),
+        delivery_day=5,
+        delivery_type=TimeType.TERMIN,
+        delivery_times=(time(8, 0), time(14, 0)),
+        # 20 EUR pallets, 5 000 kg, not stackable: 8.0 LDM, chargeable weight 14 800 kg, PTL.
+        load_type=LoadType.PTL,
+        freight_terms=FreightTerms.PREPAID,
+        incoterms=Incoterm.DAP,
+        goods_category="general",
+        po_number="DEMO-PO-5001",
+        lines=(_OrderLineSpec("Demo printing paper on EUR pallets", "pallet", 20, "5000"),),
+        note_internal="Demo example order of the order view (D130).",
+    ),
+    _OrderSpec(
+        reference="DEMO-REF-1002",
+        customer="Demo Kauppa Oy",
+        state=OrderStatus.DRAFT,
+        pickup="Demo Kauppa Oy \u2013 Kuopio Shop Site",
+        lines=(_OrderLineSpec("Demo shop fixtures", "carton", 12, "300", pallet_type=None),),
+        note_internal="Demo draft: only the customer is required; the rest is still missing.",
+    ),
+    _OrderSpec(
+        reference="DEMO-REF-1003",
+        customer="Demo Kemia Oy",
+        state=OrderStatus.OPEN,
+        pickup="Demo Kemia Plant Site",
+        delivery="Demo Konepaja Oy \u2013 Kuopio Workshop Site",
+        pickup_day=2,
+        pickup_times=(time(7, 0), time(11, 0)),
+        delivery_day=3,
+        delivery_type=TimeType.FIX,
+        # FIX, the whole day (no clock times).
+        load_type=LoadType.LTL,
+        freight_terms=FreightTerms.COLLECT,
+        goods_category="chemical",
+        lines=(_OrderLineSpec("Demo paint in drums (ADR example)", "pallet", 4, "1600"),),
+        dangerous=(
+            _DangerSpec(
+                "1263",
+                "PAINT",
+                "3",
+                "III",
+                8,
+                "steel drum",
+                "1600",
+                "l",
+                3,
+                "D/E",
+                environmentally_hazardous=False,
+            ),
+        ),
+        note_internal="Demo ADR order: one dangerous goods row on a pallet line.",
+    ),
+    _OrderSpec(
+        reference="DEMO-REF-1004",
+        customer="Demo Meijeri Oy",
+        state=OrderStatus.OPEN,
+        pickup="Demo Dairy Plant Site",
+        delivery="Demo Kauppa Oy \u2013 Turku Shop Site",
+        shipper="Demo Meijeri Oy",
+        pickup_day=1,
+        pickup_times=(time(5, 0), time(9, 0)),
+        delivery_day=1,
+        delivery_type=TimeType.ETA,
+        delivery_times=(time(12, 0), time(16, 0)),
+        load_type=LoadType.PTL,
+        freight_terms=FreightTerms.PREPAID,
+        goods_category="food",
+        lines=(_OrderLineSpec("Demo yoghurt on EUR pallets", "pallet", 10, "4000"),),
+        temperature=_TemperatureSpec("4.0", "2.0", "8.0", 30, precool=True),
+        note_internal="Demo thermo order: chilled goods, 2 to 8 degrees.",
+    ),
+    _OrderSpec(
+        reference="DEMO-REF-1005",
+        customer="Demo Konepaja Oy",
+        state=OrderStatus.CANCELLED,
+        pickup="Demo Konepaja Oy \u2013 Oulu Workshop Site",
+        delivery="Demo Konepaja Oy \u2013 Kuopio Workshop Site",
+        pickup_day=6,
+        delivery_day=7,
+        delivery_type=TimeType.TO_BE_AGREED,
+        load_type=LoadType.LTL,
+        goods_category="general",
+        lines=(_OrderLineSpec("Demo machine parts", "pallet", 2, "800"),),
+        cancel_reason="Demo: the customer postponed the shipment.",
+    ),
+)
+
+
+def _bound(today: date, offset: int, at: time | None) -> TimeBound:
+    return TimeBound(today + timedelta(days=offset), at)
+
+
+def _window(
+    today: date, day: int | None, times: tuple[time | None, time | None]
+) -> tuple[TimeBound | None, TimeBound | None]:
+    if day is None:
+        return None, None
+    return _bound(today, day, times[0]), _bound(today, day, times[1])
+
+
+def _order_input(
+    spec: _OrderSpec,
+    today: date,
+    customers: dict[str, Customer],
+    locations: dict[str, Location],
+    payer_set: bool,
+) -> OrderInput:
+    """The order as the validation reads it, to prove the demo order is confirmable."""
+
+    def place(name: str | None) -> Place:
+        if name is None:
+            return Place()
+        location = locations[name]
+        return Place(True, ZoneInfo(location.timezone), bool(location.booking_required))
+
+    pickup = Window(*_window(today, spec.pickup_day, spec.pickup_times))
+    delivery = Window(*_window(today, spec.delivery_day, spec.delivery_times))
+    return OrderInput(
+        status=OrderStatus.DRAFT,
+        order_type=OrderType.GOODS,
+        load_type=spec.load_type,
+        pickup_place=place(spec.pickup),
+        delivery_place=place(spec.delivery),
+        pickup=pickup,
+        delivery=delivery,
+        delivery_time_type=spec.delivery_type,
+        payer_set=payer_set,
+        po_number=spec.po_number,
+        customer_po_required=customers[spec.customer].po_required,
+        customer_reference=spec.reference,
+        lines=tuple(
+            LineInput(
+                LineLoad(
+                    quantity=line.quantity,
+                    pallet_type=line.pallet_type,
+                    weight_kg=Decimal(line.weight_kg),
+                    stackable=line.stackable,
+                ),
+                odour_emitting=line.odour_emitting,
+            )
+            for line in spec.lines
+        ),
+        dangerous_goods=tuple(
+            DangerousGoodInput(
+                un_number=dg.un_number,
+                proper_shipping_name=dg.name,
+                hazard_class=dg.hazard_class,
+                packing_group=dg.packing_group,
+                package_count=dg.package_count,
+                package_type=dg.package_type,
+                quantity=Decimal(dg.quantity),
+                quantity_unit=dg.unit,
+                transport_category=dg.transport_category,
+                tunnel_code=dg.tunnel_code,
+            )
+            for dg in spec.dangerous
+        ),
+        temperature=(
+            TemperatureInput(
+                Decimal(spec.temperature.setpoint) if spec.temperature.setpoint else None,
+                Decimal(spec.temperature.minimum) if spec.temperature.minimum else None,
+                Decimal(spec.temperature.maximum) if spec.temperature.maximum else None,
+            )
+            if spec.temperature
+            else None
+        ),
+    )
+
+
+def _seed_orders(
+    session: Session,
+    customers: dict[str, Customer],
+    locations: dict[str, Location],
+    today: date,
+    created: Counter[str],
+) -> None:
+    """D130-D132: identified by customer and customer reference; an existing order is kept."""
+    for spec in ORDERS:
+        customer = customers[spec.customer]
+        exists = session.scalar(
+            select(Order.id).where(
+                Order.customer_id == customer.id, Order.customer_reference == spec.reference
+            )
+        )
+        if exists is not None:
+            continue
+        shipper = customers[spec.shipper] if spec.shipper else None
+        consignee = customers[spec.consignee] if spec.consignee else None
+        pickup_earliest, pickup_latest = _window(today, spec.pickup_day, spec.pickup_times)
+        delivery_earliest, delivery_latest = _window(today, spec.delivery_day, spec.delivery_times)
+        # D130: the payer follows the freight terms and the Incoterms; derived, not manual.
+        suggestion = suggest_payer(
+            order_type=OrderType.GOODS,
+            orderer_id=customer.id,
+            orderer_is_own_company=customer.type == CustomerType.OWN_COMPANY.value,
+            shipper_id=shipper.id if shipper else None,
+            consignee_id=consignee.id if consignee else None,
+            freight_terms=spec.freight_terms,
+            incoterms=spec.incoterms,
+        )
+        confirming = spec.state is not OrderStatus.DRAFT
+        order = Order(
+            status=OrderStatus.DRAFT.value,
+            order_type=OrderType.GOODS.value,
+            load_type=spec.load_type.value if spec.load_type else None,
+            customer_id=customer.id,
+            payer_customer_id=suggestion.customer_id if confirming else None,
+            payer_source=PayerSource.DERIVED.value,
+            shipper_customer_id=shipper.id if shipper else None,
+            consignee_customer_id=consignee.id if consignee else None,
+            pickup_location_id=locations[spec.pickup].id if spec.pickup else None,
+            delivery_location_id=locations[spec.delivery].id if spec.delivery else None,
+            pickup_earliest_date=pickup_earliest.day if pickup_earliest else None,
+            pickup_earliest_time=pickup_earliest.at if pickup_earliest else None,
+            pickup_latest_date=pickup_latest.day if pickup_latest else None,
+            pickup_latest_time=pickup_latest.at if pickup_latest else None,
+            delivery_earliest_date=delivery_earliest.day if delivery_earliest else None,
+            delivery_earliest_time=delivery_earliest.at if delivery_earliest else None,
+            delivery_latest_date=delivery_latest.day if delivery_latest else None,
+            delivery_latest_time=delivery_latest.at if delivery_latest else None,
+            delivery_time_type=spec.delivery_type.value if spec.delivery_type else None,
+            customer_reference=spec.reference,
+            po_number=spec.po_number,
+            freight_terms=spec.freight_terms.value if spec.freight_terms else None,
+            incoterms=spec.incoterms.value if spec.incoterms else None,
+            goods_category=spec.goods_category,
+            note_internal=spec.note_internal,
+        )
+        session.add(order)
+        session.flush()
+        created["orders"] += 1
+
+        children: list[tuple[AuditEntityType, object]] = []
+        line_rows: list[OrderLine] = []
+        for number, line in enumerate(spec.lines, start=1):
+            row = OrderLine(
+                order_id=order.id,
+                line_no=number,
+                description=line.description,
+                package_type=line.package_type,
+                quantity=line.quantity,
+                pallet_type=line.pallet_type.value if line.pallet_type else None,
+                weight_kg=Decimal(line.weight_kg),
+                stackable=line.stackable,
+                odour_emitting=line.odour_emitting,
+            )
+            session.add(row)
+            line_rows.append(row)
+            children.append((AuditEntityType.ORDER_LINE, row))
+            created["order_lines"] += 1
+        session.flush()
+        for dg in spec.dangerous:
+            dg_row = DangerousGood(
+                order_id=order.id,
+                order_line_id=line_rows[0].id if line_rows else None,
+                un_number=dg.un_number,
+                proper_shipping_name=dg.name,
+                hazard_class=dg.hazard_class,
+                packing_group=dg.packing_group,
+                package_count=dg.package_count,
+                package_type=dg.package_type,
+                quantity=Decimal(dg.quantity),
+                quantity_unit=dg.unit,
+                transport_category=dg.transport_category,
+                tunnel_code=dg.tunnel_code,
+                environmentally_hazardous=dg.environmentally_hazardous,
+            )
+            session.add(dg_row)
+            children.append((AuditEntityType.DANGEROUS_GOODS, dg_row))
+            created["dangerous_goods"] += 1
+        if spec.temperature:
+            temp = spec.temperature
+            temp_row = TemperatureRequirement(
+                order_id=order.id,
+                temp_setpoint_c=Decimal(temp.setpoint) if temp.setpoint else None,
+                temp_min_c=Decimal(temp.minimum) if temp.minimum else None,
+                temp_max_c=Decimal(temp.maximum) if temp.maximum else None,
+                temp_tolerance_min=temp.tolerance_min,
+                precool_required=temp.precool,
+            )
+            session.add(temp_row)
+            children.append((AuditEntityType.TEMPERATURE_REQUIREMENTS, temp_row))
+            created["temperature_requirements"] += 1
+        session.flush()
+
+        entries: list[AuditEntry] = [
+            create_entry(AuditEntityType.ORDER, order.id, column_values(order))
+        ]
+        entries += [
+            create_entry(kind, row.id, column_values(row))  # type: ignore[attr-defined]
+            for kind, row in children
+        ]
+        created["audit_log"] += write_audit(
+            session, entries, changed_by=None, request_id=new_request_id()
+        )
+
+        if confirming:
+            _confirm_demo_order(session, order, spec, today, customers, locations, created)
+
+
+def _confirm_demo_order(
+    session: Session,
+    order: Order,
+    spec: _OrderSpec,
+    today: date,
+    customers: dict[str, Customer],
+    locations: dict[str, Location],
+    created: Counter[str],
+) -> None:
+    """Confirm (draft -> open: code, time and snapshot), and cancel when the spec says so."""
+    findings = validate_for_confirmation(
+        _order_input(spec, today, customers, locations, order.payer_customer_id is not None),
+        today=today,
+    )
+    if has_blocking(findings):
+        raise ValueError(f"{spec.reference}: demo order cannot be confirmed: {findings}")
+
+    def log_changes(before: dict[str, object]) -> None:
+        entries = update_entries(AuditEntityType.ORDER, order.id, before, column_values(order))
+        created["audit_log"] += write_audit(
+            session, entries, changed_by=None, request_id=new_request_id()
+        )
+
+    before = column_values(order)
+    # Reserve the code before changing the order: the reservation queries autoflush the session,
+    # and a half-changed order (open without a code) would break its CHECK constraints.
+    code = allocate_order_code(session)
+    order.status = transition(OrderStatus.DRAFT, OrderStatus.OPEN).value
+    order.order_code = code
+    order.confirmed_at = datetime.now(UTC)
+    # The original values at confirmation (T7), for the history.
+    order.confirmed_snapshot = to_json(
+        {
+            key: before[key]
+            for key in (
+                "load_type",
+                "payer_customer_id",
+                "pickup_location_id",
+                "pickup_earliest_date",
+                "pickup_earliest_time",
+                "pickup_latest_date",
+                "pickup_latest_time",
+                "delivery_location_id",
+                "delivery_earliest_date",
+                "delivery_earliest_time",
+                "delivery_latest_date",
+                "delivery_latest_time",
+                "delivery_time_type",
+            )
+        }
+    )
+    session.flush()
+    log_changes(before)
+
+    if spec.state is OrderStatus.CANCELLED:
+        before = column_values(order)
+        order.status = transition(OrderStatus.OPEN, OrderStatus.CANCELLED, spec.cancel_reason).value
+        order.cancel_reason = spec.cancel_reason
+        session.flush()
+        log_changes(before)
 
 
 def _seed_customer_references(
@@ -3727,6 +4222,11 @@ def main() -> int:
         "reefer_evaporators",
         "compartments",
         "equipment_qualifications",
+        "orders",
+        "order_lines",
+        "dangerous_goods",
+        "temperature_requirements",
+        "audit_log",
     ):
         print(f"{table}: {created[table]} created")
     return 0
