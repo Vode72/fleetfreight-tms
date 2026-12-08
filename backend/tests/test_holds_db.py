@@ -11,7 +11,7 @@ from sqlalchemy.exc import IntegrityError
 
 from db.models import User
 from tests.test_orders_db import _order, _refused, _scalar, _violates
-from tests.test_registers_db import _carrier, _customer, _insert
+from tests.test_registers_db import _carrier, _customer, _insert, _location
 
 pytestmark = pytest.mark.usefixtures("clean_registers")
 
@@ -43,10 +43,16 @@ def _update(engine: Engine, hold_id: uuid.UUID, sql: str, **params: Any) -> None
         conn.execute(text(f"UPDATE holds SET {sql} WHERE id = :id"), {"id": hold_id, **params})
 
 
+@pytest.fixture
+def open_order(test_engine: Engine, customer: uuid.UUID) -> uuid.UUID:
+    """A confirmed order: an order's own hold needs one (D133)."""
+    return _order(test_engine, customer, _location(test_engine), base="open")
+
+
 def test_a_hold_has_exactly_one_target(
-    test_engine: Engine, user: uuid.UUID, customer: uuid.UUID
+    test_engine: Engine, user: uuid.UUID, customer: uuid.UUID, open_order: uuid.UUID
 ) -> None:
-    order = _order(test_engine, customer)
+    order = open_order
     carrier = _carrier(test_engine)
     _hold(test_engine, user, customer_id=customer)
     _hold(test_engine, user, order_id=order)
@@ -183,13 +189,41 @@ def test_a_hold_is_never_deleted(test_engine: Engine, user: uuid.UUID, customer:
     assert _scalar(test_engine, "SELECT count(*) FROM holds") == 2
 
 
-def test_targets_with_holds_are_kept(
-    test_engine: Engine, user: uuid.UUID, customer: uuid.UUID
+@pytest.mark.parametrize("status", ["draft", "quote"])
+def test_an_order_hold_cannot_be_set_on_a_draft_or_a_quote(
+    test_engine: Engine, user: uuid.UUID, customer: uuid.UUID, status: str
 ) -> None:
-    order = _order(test_engine, customer)
+    """D133: a draft or a quote is always deletable, so it cannot be held."""
+    order = _order(test_engine, customer, status=status)
+    with pytest.raises(IntegrityError, match="a hold cannot be set on order"):
+        _hold(test_engine, user, order_id=order)
+    # the customer's hold is no order hold: it may exist and shows on the order as inherited
+    _hold(test_engine, user, customer_id=customer)
+    assert _scalar(test_engine, "SELECT count(*) FROM holds") == 1
+
+
+@pytest.mark.parametrize(
+    "status", ["quoted", "received", "open", "routed", "planned", "in_transit", "delivered"]
+)
+def test_an_order_hold_can_be_set_on_the_other_states(
+    test_engine: Engine, user: uuid.UUID, customer: uuid.UUID, status: str
+) -> None:
+    place = _location(test_engine)
+    if status in ("quoted", "received"):
+        order = _order(test_engine, customer, status=status)
+    else:
+        order = _order(test_engine, customer, place, base="open", status=status)
+    _hold(test_engine, user, order_id=order)
+
+
+def test_targets_with_holds_are_kept(
+    test_engine: Engine, user: uuid.UUID, customer: uuid.UUID, open_order: uuid.UUID
+) -> None:
+    order = open_order
     _hold(test_engine, user, order_id=order)
     _hold(test_engine, user, customer_id=customer)
-    with pytest.raises(IntegrityError, match="fk_holds_order_id"), test_engine.begin() as conn:
+    # an open order is never deleted (the state trigger comes before the foreign key)
+    with pytest.raises(IntegrityError, match="is not deleted"), test_engine.begin() as conn:
         conn.execute(text("DELETE FROM orders WHERE id = :i"), {"i": order})
     held = _customer(test_engine, "Demo Held Oy")
     _hold(test_engine, user, customer_id=held)

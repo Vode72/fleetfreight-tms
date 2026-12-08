@@ -5,19 +5,27 @@
 - orders with order_lines, dangerous_goods and temperature_requirements (one per order);
   order_code_counters for the gap-free order code series (no counter row here: the service
   creates the series on first use)
-- audit_log (D129): append-only, a trigger refuses UPDATE and DELETE (TRUNCATE stays possible for
-  maintenance and test cleanup)
+- audit_log (D129): append-only, a trigger refuses UPDATE, DELETE and TRUNCATE
 - holds (D117, D125): targets customer, carrier and order; a trigger refuses DELETE and any
-  change other than releasing a hold (the released_* columns) and its comment; trip, job and
-  invoice targets are added by later revisions together with a wider CHECK
+  change other than releasing a hold (the released_* columns) and its comment; an order's own
+  hold cannot be set on a draft or a quote (D133); trip, job and invoice targets are added by
+  later revisions together with a wider CHECK
 - customers: default_delivery_time_type, po_required, is_occasional
-- a trigger lets only a draft or a quote order be deleted (D131, D132; rule 9)
+- orders: a trigger lets only a draft or a quote order be deleted (D131, D132; rule 9), keeps
+  the order code and the confirmation (time, person, snapshot) unchangeable once set, and
+  refuses TRUNCATE (also through a CASCADE from another table)
+- order_code_counters: the number only grows (the series has no gaps and no repeats)
+
+The TRUNCATE guards are statement triggers; a deliberate cleanup (tests) runs in a transaction
+with `SET LOCAL session_replication_role = replica` (superuser only), which skips them.
 
 The CHECK lists are written out here (a migration is frozen); the domain modules hold the same
 values and tests keep them in step. The CHECK constraints, columns and indexes were generated
 from the models, the triggers are written by hand.
 
-Downgrade drops everything above in reverse order (the new tables with their rows).
+Downgrade drops everything above in reverse order, but refuses (RAISE EXCEPTION) while the data
+would be lost: any order beyond a draft or a quote, any audit_log row or any hold. An empty
+schema or one with drafts and quotes only downgrades.
 
 Revision ID: f0973a95e87f
 Revises: 2208fb77958d
@@ -36,11 +44,15 @@ branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
 
+_UNCODED_STATES = "('draft', 'quote', 'quoted', 'received', 'rejected')"
+
+# (name, table, event, row or statement, function body)
 _TRIGGERS = (
     (
         "audit_log_append_only",
         "audit_log",
         "BEFORE UPDATE OR DELETE",
+        "ROW",
         """
         BEGIN
             RAISE EXCEPTION 'audit_log is append-only: % is not allowed', TG_OP
@@ -49,9 +61,22 @@ _TRIGGERS = (
         """,
     ),
     (
+        "audit_log_no_truncate",
+        "audit_log",
+        "BEFORE TRUNCATE",
+        "STATEMENT",
+        """
+        BEGIN
+            RAISE EXCEPTION 'audit_log is append-only: TRUNCATE is not allowed'
+                USING ERRCODE = 'integrity_constraint_violation';
+        END;
+        """,
+    ),
+    (
         "orders_delete_guard",
         "orders",
         "BEFORE DELETE",
+        "ROW",
         """
         BEGIN
             IF OLD.status NOT IN ('draft', 'quote') THEN
@@ -63,9 +88,71 @@ _TRIGGERS = (
         """,
     ),
     (
+        "orders_no_truncate",
+        "orders",
+        "BEFORE TRUNCATE",
+        "STATEMENT",
+        """
+        BEGIN
+            RAISE EXCEPTION 'orders is not truncated: realised orders are never removed'
+                USING ERRCODE = 'restrict_violation';
+        END;
+        """,
+    ),
+    (
+        "orders_immutable",
+        "orders",
+        "BEFORE UPDATE",
+        "ROW",
+        f"""
+        BEGIN
+            IF OLD.order_code IS NOT NULL AND NEW.order_code IS DISTINCT FROM OLD.order_code THEN
+                RAISE EXCEPTION 'order % keeps its code %', OLD.id, OLD.order_code
+                    USING ERRCODE = 'integrity_constraint_violation';
+            END IF;
+            IF OLD.status NOT IN {_UNCODED_STATES} AND NEW.status IN {_UNCODED_STATES} THEN
+                RAISE EXCEPTION 'order % cannot go from % back to %, a state without a code',
+                    OLD.id, OLD.status, NEW.status
+                    USING ERRCODE = 'integrity_constraint_violation';
+            END IF;
+            IF (OLD.confirmed_at IS NOT NULL AND NEW.confirmed_at IS DISTINCT FROM OLD.confirmed_at)
+                OR (OLD.confirmed_by IS NOT NULL
+                    AND NEW.confirmed_by IS DISTINCT FROM OLD.confirmed_by)
+                OR (OLD.confirmed_snapshot IS NOT NULL
+                    AND NEW.confirmed_snapshot IS DISTINCT FROM OLD.confirmed_snapshot)
+            THEN
+                RAISE EXCEPTION 'the confirmation of order % does not change', OLD.id
+                    USING ERRCODE = 'integrity_constraint_violation';
+            END IF;
+            RETURN NEW;
+        END;
+        """,
+    ),
+    (
+        "order_code_counters_grow_only",
+        "order_code_counters",
+        "BEFORE UPDATE OR DELETE",
+        "ROW",
+        """
+        BEGIN
+            IF TG_OP = 'DELETE' THEN
+                RAISE EXCEPTION 'the order code series % is not deleted', OLD.series
+                    USING ERRCODE = 'integrity_constraint_violation';
+            END IF;
+            IF NEW.next_number < OLD.next_number THEN
+                RAISE EXCEPTION 'the order code series % only grows: % -> %',
+                    OLD.series, OLD.next_number, NEW.next_number
+                    USING ERRCODE = 'integrity_constraint_violation';
+            END IF;
+            RETURN NEW;
+        END;
+        """,
+    ),
+    (
         "holds_immutable",
         "holds",
         "BEFORE UPDATE OR DELETE",
+        "ROW",
         """
         DECLARE
             released_columns text[] := ARRAY['released_by', 'released_at', 'release_reason', 'comment'];
@@ -87,21 +174,66 @@ _TRIGGERS = (
         END;
         """,
     ),
+    (
+        "holds_order_state_guard",
+        "holds",
+        "BEFORE INSERT",
+        "ROW",
+        """
+        DECLARE
+            order_status text;
+        BEGIN
+            IF NEW.order_id IS NOT NULL THEN
+                SELECT status INTO order_status FROM orders WHERE id = NEW.order_id;
+                IF order_status IN ('draft', 'quote') THEN
+                    RAISE EXCEPTION 'a hold cannot be set on order % in state %',
+                        NEW.order_id, order_status
+                        USING ERRCODE = 'integrity_constraint_violation';
+                END IF;
+            END IF;
+            RETURN NEW;
+        END;
+        """,
+    ),
 )
 
 
 def _create_triggers() -> None:
-    for name, table, when, body in _TRIGGERS:
+    for name, table, event, scope, body in _TRIGGERS:
         op.execute(f"CREATE FUNCTION {name}() RETURNS trigger LANGUAGE plpgsql AS $fn$ {body} $fn$")
         op.execute(
-            f"CREATE TRIGGER trg_{name} {when} ON {table} FOR EACH ROW EXECUTE FUNCTION {name}()"
+            f"CREATE TRIGGER trg_{name} {event} ON {table} FOR EACH {scope} EXECUTE FUNCTION {name}()"
         )
 
 
 def _drop_triggers() -> None:
-    for name, table, _when, _body in reversed(_TRIGGERS):
+    for name, table, _event, _scope, _body in reversed(_TRIGGERS):
         op.execute(f"DROP TRIGGER trg_{name} ON {table}")
         op.execute(f"DROP FUNCTION {name}()")
+
+
+def _refuse_downgrade_with_data() -> None:
+    """The downgrade would delete realised orders, the change log and holds: refuse."""
+    op.execute(
+        """
+        DO $guard$
+        BEGIN
+            IF EXISTS (SELECT 1 FROM orders WHERE status NOT IN ('draft', 'quote')) THEN
+                RAISE EXCEPTION 'downgrade refused: orders beyond a draft or a quote exist'
+                    USING ERRCODE = 'restrict_violation';
+            END IF;
+            IF EXISTS (SELECT 1 FROM audit_log) THEN
+                RAISE EXCEPTION 'downgrade refused: audit_log has rows'
+                    USING ERRCODE = 'restrict_violation';
+            END IF;
+            IF EXISTS (SELECT 1 FROM holds) THEN
+                RAISE EXCEPTION 'downgrade refused: holds exist'
+                    USING ERRCODE = 'restrict_violation';
+            END IF;
+        END;
+        $guard$
+        """
+    )
 
 
 def upgrade() -> None:
@@ -789,6 +921,7 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
+    _refuse_downgrade_with_data()
     _drop_triggers()
     op.drop_constraint("ck_customers_default_delivery_time_type", "customers", type_="check")
     op.drop_column("customers", "is_occasional")

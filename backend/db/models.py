@@ -2585,8 +2585,10 @@ class LtlLinehaul(Base):
 
 
 # --- Orders (2C-1a: D22, D36, D37, D40, D44, D54, D80, D116, D117, D121-D125, D129-D132).
-# No API yet. Triggers (append-only audit_log, immutable holds, draft-only deletion of orders)
-# are in the migration; the models cannot express them.
+# No API yet. Triggers (append-only audit_log, immutable holds, draft-only deletion and fixed
+# order code and confirmation of orders, no TRUNCATE of audit_log and orders, a grow-only code
+# counter, no order hold on a draft or a quote) are in the migration; the models cannot express
+# them.
 
 _CONFIRMED_SQL = _sql_list([s.value for s in CONFIRMED_STATES])
 _NO_CODE_SQL = _sql_list([s.value for s in NO_CODE_STATES])
@@ -3083,7 +3085,8 @@ class OrderCodeCounter(Base):
     """The running number of an order code series (D130).
 
     The next number is reserved with a row lock inside the confirming transaction
-    (`db/order_codes.py`), so the series has no gaps: a rollback returns the number.
+    (`db/order_codes.py`), so the series has no gaps: a rollback returns the number. A trigger
+    keeps the number from ever decreasing and the row from being deleted.
     """
 
     __tablename__ = "order_code_counters"
@@ -3098,7 +3101,7 @@ class OrderCodeCounter(Base):
 
 
 class AuditLog(Base):
-    """Field-level change log (D129). Append-only: a trigger refuses UPDATE and DELETE.
+    """Field-level change log (D129). Append-only: triggers refuse UPDATE, DELETE and TRUNCATE.
 
     The rows are made by `domain.audit` and written in the same transaction as the change.
     `entity_id` has no foreign key, so the rows outlive a deleted draft (D131). `changed_by` is

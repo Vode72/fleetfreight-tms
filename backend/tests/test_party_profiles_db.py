@@ -6,6 +6,7 @@ from typing import Any
 import pytest
 from sqlalchemy import Engine, text
 
+from tests.conftest import truncate
 from tests.test_registers_db import (
     _carrier,
     _customer,
@@ -191,7 +192,7 @@ def test_subcontractor_has_its_own_vat_id(test_engine: Engine) -> None:
 def test_own_carrier_reads_its_vat_id_from_the_customer_row(test_engine: Engine) -> None:
     _rejected(_own_carrier, test_engine, vat_id="FIDEMO0001")
     with test_engine.begin() as conn:
-        conn.execute(text("TRUNCATE customers CASCADE"))
+        truncate(conn, "customers")
     _own_carrier(test_engine)
 
 

@@ -99,6 +99,28 @@ def test_delete_entry_keeps_the_old_values_d131() -> None:
     assert entry.has_old and not entry.has_new
 
 
+def test_delete_entry_keeps_the_audit_columns() -> None:
+    values = {"status": "draft", "created_at": 1, "created_by": 2, "updated_at": 3, "updated_by": 4}
+    entry = delete_entry(ORDER, ID, values)
+    assert entry.old_value == values
+    # an explicit ignore list still works
+    assert delete_entry(ORDER, ID, values, ignored=IGNORED_FIELDS).old_value == {"status": "draft"}
+
+
+def test_comparison_tells_bool_from_int() -> None:
+    changes: list[tuple[dict[str, object], dict[str, object]]] = [
+        ({"a": True}, {"a": 1}),
+        ({"a": 0}, {"a": False}),
+        ({"a": 1}, {"a": True}),
+    ]
+    for old, new in changes:
+        (entry,) = update_entries(ORDER, ID, old, new)
+        assert (entry.old_value, entry.new_value) == (old["a"], new["a"])
+    assert update_entries(ORDER, ID, {"a": True}, {"a": True}) == []
+    assert update_entries(ORDER, ID, {"a": 2}, {"a": 2}) == []
+    assert update_entries(ORDER, ID, {"a": 1}, {"a": Decimal("1.0")}) == []  # still equal numbers
+
+
 def test_to_json() -> None:
     other = uuid.uuid4()
     aware = datetime(2026, 12, 8, 12, 0, tzinfo=timezone(timedelta(hours=2)))

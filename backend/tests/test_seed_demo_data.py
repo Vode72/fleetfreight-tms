@@ -26,7 +26,7 @@ from domain.qualifications import (
     validate_adr_qualifications,
 )
 from scripts.seed_demo_data import seed_demo_data
-from tests.conftest import REGISTER_TABLES, make_settings
+from tests.conftest import REGISTER_TABLES, make_settings, truncate
 
 pytestmark = pytest.mark.usefixtures("clean_registers")
 TODAY = date(2026, 11, 18)
@@ -610,7 +610,7 @@ def test_gdp_end_date_follows_the_setting(test_engine: Engine) -> None:
     ((start, end),) = _rows(test_engine, sql)
     assert end == date(start.year + 1, start.month, start.day) - timedelta(days=1)  # type: ignore[attr-defined]
     with test_engine.begin() as conn:
-        conn.execute(text(f"TRUNCATE {REGISTER_TABLES} CASCADE"))
+        truncate(conn, REGISTER_TABLES)
     with sessionmaker(bind=test_engine)() as session:
         seed_demo_data(session, TODAY, gdp_validity_months=24)
     ((start, end),) = _rows(test_engine, sql)

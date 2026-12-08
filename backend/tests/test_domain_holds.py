@@ -7,13 +7,17 @@ from domain.holds import (
     EffectiveHold,
     Hold,
     HoldCategory,
+    HoldNotAllowed,
     HoldOrigin,
     HoldSource,
     HoldType,
     blocking,
+    can_hold_order,
     effective_holds_for_order,
+    ensure_order_can_be_held,
     validate_reason,
 )
+from domain.order_states import OrderStatus
 
 ORDER = uuid.uuid4()
 ORDERER = uuid.uuid4()
@@ -98,3 +102,24 @@ def test_reasons_are_required_and_trimmed() -> None:
         validate_reason("   ")
     with pytest.raises(ValueError, match="release reason"):
         validate_reason("", "release reason")
+
+
+# --- an order's own hold needs an order beyond the draft and the quote (D133)
+
+
+@pytest.mark.parametrize("status", list(OrderStatus))
+def test_only_a_draft_and_a_quote_cannot_be_held(status: OrderStatus) -> None:
+    allowed = status not in (OrderStatus.DRAFT, OrderStatus.QUOTE)
+    assert can_hold_order(status) is allowed
+    if allowed:
+        ensure_order_can_be_held(status)
+    else:
+        with pytest.raises(HoldNotAllowed) as error:
+            ensure_order_can_be_held(status)
+        assert error.value.code == "hold_not_allowed" and error.value.status is status
+
+
+def test_the_domain_states_match_the_database_trigger() -> None:
+    from domain.holds import STATES_WITHOUT_ORDER_HOLD
+
+    assert {s.value for s in STATES_WITHOUT_ORDER_HOLD} == {"draft", "quote"}

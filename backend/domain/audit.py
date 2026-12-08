@@ -13,7 +13,8 @@ Row kinds (`AuditAction`):
 
 Values are made JSON-safe by `to_json`: Decimal and dates become strings (a Decimal as plain
 digits, never through float), enums their values, UUIDs strings. Values are compared before they
-are converted, so Decimal('1.50') -> Decimal('1.5') is no change.
+are converted, so Decimal('1.50') -> Decimal('1.5') is no change; the comparison is type-aware
+for booleans, so True -> 1 and 0 -> False are changes although Python calls them equal.
 """
 
 import uuid
@@ -49,7 +50,8 @@ class AuditAction(StrEnum):
     DELETE = "delete"
 
 
-# Maintained by the system on every save: logging them would only repeat the log's own columns.
+# Maintained by the system on every save: logging a change of them would only repeat the log's own
+# columns. A deletion mark still keeps them (who created the row and when it was last saved).
 IGNORED_FIELDS: frozenset[str] = frozenset({"created_at", "updated_at", "created_by", "updated_by"})
 
 
@@ -92,6 +94,13 @@ def to_json(value: object) -> JsonValue:
     raise TypeError(f"cannot log a value of type {type(value).__name__}")
 
 
+def _same(old: object, new: object) -> bool:
+    """Equal values; a bool never equals a non-bool (Python: True == 1)."""
+    if isinstance(old, bool) != isinstance(new, bool):
+        return False
+    return bool(old == new)
+
+
 def _snapshot(values: Mapping[str, object], ignored: Collection[str]) -> dict[str, JsonValue]:
     return {k: to_json(v) for k, v in values.items() if k not in ignored}
 
@@ -108,7 +117,7 @@ def update_entries(
         raise ValueError("old and new values must describe the same fields")
     entries = []
     for field in sorted(old):
-        if field in ignored or old[field] == new[field]:
+        if field in ignored or _same(old[field], new[field]):
             continue
         entries.append(
             AuditEntry(
@@ -147,9 +156,9 @@ def delete_entry(
     entity_type: AuditEntityType,
     entity_id: uuid.UUID,
     old_values: Mapping[str, object],
-    ignored: Collection[str] = IGNORED_FIELDS,
+    ignored: Collection[str] = (),
 ) -> AuditEntry:
-    """The deletion mark with the old values (D131)."""
+    """The deletion mark with all the old values, the audit columns included (D131)."""
     return AuditEntry(
         entity_type,
         entity_id,

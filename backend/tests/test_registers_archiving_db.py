@@ -11,6 +11,7 @@ from alembic.config import Config
 from sqlalchemy import Engine, text
 from sqlalchemy.exc import IntegrityError
 
+from tests.conftest import truncate
 from tests.test_registers_db import _carrier, _customer, _driver, _insert, _location, _own_carrier
 
 pytestmark = pytest.mark.usefixtures("clean_registers")
@@ -201,9 +202,7 @@ def test_upgrade_links_an_existing_own_carrier_and_downgrade_restores_it(
         assert [tuple(r) for r in own] == [("Demo Own Oy", "FI", "DEMO-FI-1")]
     finally:
         with test_engine.begin() as conn:
-            conn.execute(
-                text("TRUNCATE driver_qualifications, drivers, carriers, customers CASCADE")
-            )
+            truncate(conn, "driver_qualifications, drivers, carriers, customers")
         command.upgrade(cfg, "head")  # leave the shared test database migrated
 
 
@@ -221,7 +220,7 @@ def test_upgrade_refuses_an_own_carrier_without_an_own_company(test_engine: Engi
             command.upgrade(cfg, "f0c09cb23c9d")
     finally:
         with test_engine.begin() as conn:
-            conn.execute(text("TRUNCATE carriers CASCADE"))
+            truncate(conn, "carriers")
         command.upgrade(cfg, "head")
 
 

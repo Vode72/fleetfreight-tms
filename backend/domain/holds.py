@@ -10,7 +10,9 @@ set a hold (e.g. a credit limit) but never releases one (rule 8).
 Inheritance is computed, never copied into rows: a customer's hold applies to all orders where
 the customer is the orderer or the freight payer, and an order's own hold applies to the order.
 A carrier's hold ("do not use", D125) does not reach orders: it stops linking the carrier to a
-leg or a Job (2C-2). A hold does not stop confirming an order; an active customer or order hold
+leg or a Job (2C-2). An order's own hold cannot be set on a draft or a quote (D133): they are
+always deletable, and a customer's hold shows on them as an inherited one. The database
+refuses it too (a trigger on `holds`). A hold does not stop confirming an order; an active customer or order hold
 is a warning at confirmation and a planning hold stops planning (409 `hold_planning`, D117).
 """
 
@@ -19,6 +21,33 @@ from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 from datetime import datetime
 from enum import StrEnum
+
+from domain.order_states import OrderStatus
+
+# States in which an order's own hold cannot be set (D133).
+STATES_WITHOUT_ORDER_HOLD: frozenset[OrderStatus] = frozenset(
+    {OrderStatus.DRAFT, OrderStatus.QUOTE}
+)
+
+
+class HoldNotAllowed(ValueError):
+    """An order's own hold cannot be set in this state (API: 409)."""
+
+    code = "hold_not_allowed"
+
+    def __init__(self, status: OrderStatus) -> None:
+        super().__init__(f"an order in state {status.value} cannot be held")
+        self.status = status
+
+
+def can_hold_order(status: OrderStatus) -> bool:
+    return status not in STATES_WITHOUT_ORDER_HOLD
+
+
+def ensure_order_can_be_held(status: OrderStatus) -> None:
+    """Raise HoldNotAllowed for a draft or a quote (D133)."""
+    if not can_hold_order(status):
+        raise HoldNotAllowed(status)
 
 
 class HoldType(StrEnum):

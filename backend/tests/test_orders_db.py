@@ -22,7 +22,7 @@ from domain.audit import (
     new_request_id,
     update_entries,
 )
-from domain.order_states import NotDeletable
+from domain.order_states import DeletionBlock, DeletionBlocked, NotDeletable
 from tests.test_registers_db import _customer, _insert, _location
 
 pytestmark = pytest.mark.usefixtures("clean_registers")
@@ -1159,6 +1159,67 @@ def test_other_states_are_not_deleted_and_leave_no_mark(
     for order in (open_order, quoted):
         with pytest.raises(NotDeletable), sessions() as session, session.begin():
             delete_order(session, order, changed_by=None)
+    assert _scalar(test_engine, "SELECT count(*) FROM orders") == 2
+    assert _scalar(test_engine, "SELECT count(*) FROM audit_log") == 0
+
+
+def test_the_deletion_mark_keeps_who_created_the_row_and_when(
+    test_engine: Engine, sessions: sessionmaker[Session], customer: uuid.UUID
+) -> None:
+    order = _order(test_engine, customer)
+    with sessions() as session, session.begin():
+        delete_order(session, order, changed_by=None)
+    with sessions() as session:
+        (row,) = session.query(AuditLog).filter(AuditLog.entity_type == "order")
+    mark = row.old_value
+    assert isinstance(mark, dict)
+    assert {"created_at", "created_by", "updated_at", "updated_by"} <= set(mark)
+    assert mark["created_at"] is not None and mark["created_by"] is None
+
+
+def test_deleting_a_draft_logs_the_references_it_clears(
+    test_engine: Engine, sessions: sessionmaker[Session], customer: uuid.UUID
+) -> None:
+    original = _order(test_engine, customer)
+    both = _order(test_engine, customer, copied_from_order_id=original, caused_by_order_id=original)
+    other = _order(test_engine, customer)
+    copy_of_other = _order(test_engine, customer, copied_from_order_id=other)
+    with sessions() as session, session.begin():
+        request = delete_order(session, original, changed_by=None)
+    rows = _rows(
+        test_engine,
+        "SELECT entity_id, action, field, old_value, new_value, request_id FROM audit_log"
+        " ORDER BY id",
+    )
+    updates = [r for r in rows if r.action == "update"]
+    assert [(r.entity_id, r.field, r.old_value, r.new_value) for r in updates] == [
+        (both, "caused_by_order_id", str(original), None),
+        (both, "copied_from_order_id", str(original), None),
+    ]
+    assert rows[0].action == "update" and rows[-1].action == "delete"  # before the deletion
+    assert {r.request_id for r in rows} == {request}
+    # the cleared references really are cleared; an unrelated reference is untouched
+    assert (
+        _scalar(test_engine, "SELECT copied_from_order_id FROM orders WHERE id = :i", i=both)
+        is None
+    )
+    assert (
+        _scalar(
+            test_engine, "SELECT copied_from_order_id FROM orders WHERE id = :i", i=copy_of_other
+        )
+        == other
+    )
+
+
+def test_deleting_an_order_with_a_split_is_a_domain_error_not_a_database_error(
+    test_engine: Engine, sessions: sessionmaker[Session], customer: uuid.UUID
+) -> None:
+    original = _order(test_engine, customer)
+    _order(test_engine, customer, split_from_order_id=original)
+    with pytest.raises(DeletionBlocked) as error, sessions() as session, session.begin():
+        delete_order(session, original, changed_by=None)
+    assert error.value.blocks == (DeletionBlock.SPLIT_ORDERS,)
+    assert error.value.code == "deletion_blocked" and NotDeletable.code == "not_deletable"
     assert _scalar(test_engine, "SELECT count(*) FROM orders") == 2
     assert _scalar(test_engine, "SELECT count(*) FROM audit_log") == 0
 

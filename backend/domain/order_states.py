@@ -24,6 +24,7 @@ States (the values are stored; the database CHECK follows `OrderStatus`):
 A forbidden transition raises `ForbiddenTransition`, which the API turns into 409.
 """
 
+from collections.abc import Sequence
 from enum import StrEnum
 
 
@@ -62,9 +63,29 @@ class ReasonRequired(ValueError):
 class NotDeletable(ValueError):
     """Only a draft or a quote is deleted (D131, D132); the others are cancelled (API: 409)."""
 
+    code = "not_deletable"
+
     def __init__(self, current: OrderStatus) -> None:
         super().__init__(f"an order in state {current.value} is not deleted: cancel or reject it")
         self.current = current
+
+
+class DeletionBlock(StrEnum):
+    """What still refers to a draft or a quote and so stops its deletion."""
+
+    SPLIT_ORDERS = "split_orders"  # orders split from it (`split_from_order_id`, RESTRICT)
+    HOLDS = "holds"  # holds on it (`holds.order_id`, RESTRICT; none can exist on a draft, D133)
+
+
+class DeletionBlocked(ValueError):
+    """A draft or a quote is deletable by state but something refers to it (API: 409)."""
+
+    code = "deletion_blocked"
+
+    def __init__(self, blocks: Sequence[DeletionBlock]) -> None:
+        names = ", ".join(b.value for b in blocks)
+        super().__init__(f"the order is still referred to by: {names}")
+        self.blocks = tuple(blocks)
 
 
 # States before an order is confirmed or rejected: no order code, not in planning, no capacity
@@ -136,10 +157,21 @@ def is_deletable(status: OrderStatus) -> bool:
     return status in DELETABLE_STATES
 
 
-def ensure_deletable(status: OrderStatus) -> None:
-    """Raise NotDeletable unless the order is a draft or a quote (D131, D132)."""
+def ensure_deletable(status: OrderStatus, *, split_orders: int = 0, holds: int = 0) -> None:
+    """Raise NotDeletable unless the order is a draft or a quote (D131, D132), and
+    DeletionBlocked while orders split from it or holds on it exist (the counts)."""
     if not is_deletable(status):
         raise NotDeletable(status)
+    blocks = [
+        block
+        for block, count in (
+            (DeletionBlock.SPLIT_ORDERS, split_orders),
+            (DeletionBlock.HOLDS, holds),
+        )
+        if count > 0
+    ]
+    if blocks:
+        raise DeletionBlocked(blocks)
 
 
 def is_in_planning(status: OrderStatus) -> bool:

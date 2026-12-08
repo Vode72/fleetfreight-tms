@@ -3,6 +3,8 @@ import pytest
 from domain.order_states import (
     CODE_STATES,
     NO_CODE_STATES,
+    DeletionBlock,
+    DeletionBlocked,
     ForbiddenTransition,
     NotDeletable,
     OrderStatus,
@@ -134,3 +136,14 @@ def test_planning_and_statistics_skip_pre_order_states_d124_d131() -> None:
     assert not is_in_planning(S.CANCELLED) and not is_in_planning(S.DELIVERED)
     assert not counts_in_statistics(S.REJECTED)
     assert counts_in_statistics(S.CANCELLED) and counts_in_statistics(S.INVOICED)
+
+
+def test_deletion_is_blocked_while_something_refers_to_the_order() -> None:
+    ensure_deletable(OrderStatus.DRAFT, split_orders=0, holds=0)
+    with pytest.raises(DeletionBlocked) as error:
+        ensure_deletable(OrderStatus.DRAFT, split_orders=2, holds=1)
+    assert error.value.blocks == (DeletionBlock.SPLIT_ORDERS, DeletionBlock.HOLDS)
+    assert error.value.code == "deletion_blocked"
+    # the state comes first: a confirmed order is not deletable, whatever refers to it
+    with pytest.raises(NotDeletable):
+        ensure_deletable(OrderStatus.OPEN, split_orders=1)
