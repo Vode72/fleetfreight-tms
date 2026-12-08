@@ -23,6 +23,7 @@ from domain.audit import (
     update_entries,
 )
 from domain.order_states import DeletionBlock, DeletionBlocked, NotDeletable
+from domain.order_validation import FindingCode
 from tests.test_registers_db import _customer, _insert, _location
 
 pytestmark = pytest.mark.usefixtures("clean_registers")
@@ -1278,3 +1279,250 @@ def test_customer_order_settings(test_engine: Engine) -> None:
         "Demo Bad Oy",
         default_delivery_time_type="ASAP",
     )
+
+
+# --- orders keep their code and their confirmation (triggers)
+
+
+def _update_order(engine: Engine, order_id: uuid.UUID, sql: str, **params: Any) -> None:
+    with engine.begin() as conn:
+        conn.execute(text(f"UPDATE orders SET {sql} WHERE id = :id"), {"id": order_id, **params})
+
+
+def _refused_update(engine: Engine, order_id: uuid.UUID, match: str, sql: str, **p: Any) -> None:
+    with pytest.raises(IntegrityError, match=match):
+        _update_order(engine, order_id, sql, **p)
+
+
+def test_an_order_gets_its_code_once_and_keeps_it(
+    test_engine: Engine, customer: uuid.UUID, place: uuid.UUID
+) -> None:
+    fields = {
+        k: v
+        for k, v in CONFIRMED.items()
+        if k not in ("status", "order_code", "confirmed_at", "confirmed_snapshot")
+    }
+    draft = _order(
+        test_engine, customer, pickup_location_id=place, delivery_location_id=place, **fields
+    )
+    # draft -> open assigns the code (NULL -> value is allowed, once)
+    _update_order(
+        test_engine,
+        draft,
+        "status = 'open', order_code = 'FF-000501', confirmed_at = now(),"
+        " confirmed_snapshot = '{}'::jsonb",
+    )
+    for sql in (
+        "order_code = 'FF-000502'",
+        "order_code = NULL, status = 'draft', confirmed_at = NULL, confirmed_snapshot = NULL",
+        "order_code = NULL",
+    ):
+        _refused_update(test_engine, draft, "keeps its code FF-000501", sql)
+    assert (
+        _scalar(test_engine, "SELECT order_code FROM orders WHERE id = :i", i=draft) == "FF-000501"
+    )
+    # the same value and the other columns may be saved
+    _update_order(test_engine, draft, "order_code = 'FF-000501', note_internal = 'Demo'")
+
+
+@pytest.mark.parametrize("target", ["draft", "quote", "quoted", "received", "rejected"])
+def test_a_coded_order_cannot_return_to_a_state_without_a_code(
+    test_engine: Engine, customer: uuid.UUID, place: uuid.UUID, target: str
+) -> None:
+    order = _order(test_engine, customer, place, base="open")
+    extra = ", reject_reason = 'Demo'" if target == "rejected" else ""
+    _refused_update(test_engine, order, "state without a code", f"status = :s{extra}", s=target)
+    assert _scalar(test_engine, "SELECT status FROM orders WHERE id = :i", i=order) == "open"
+
+
+def test_a_cancelled_order_keeps_its_code_and_a_quote_may_be_cancelled_with_one_given(
+    test_engine: Engine, customer: uuid.UUID, place: uuid.UUID
+) -> None:
+    order = _order(test_engine, customer, place, base="open")
+    _update_order(test_engine, order, "status = 'cancelled', cancel_reason = 'Demo'")
+    _refused_update(
+        test_engine, order, "state without a code", "status = 'draft', cancel_reason = NULL"
+    )
+
+
+def test_the_confirmation_is_fixed_once_set(
+    test_engine: Engine,
+    customer: uuid.UUID,
+    place: uuid.UUID,
+    add_user: Callable[..., Any],
+) -> None:
+    first = add_user(email=f"confirm-{uuid.uuid4()}@demo.example.com").id
+    second = add_user(email=f"confirm-{uuid.uuid4()}@demo.example.com").id
+    order = _order(test_engine, customer, place, base="open")
+    # confirmed_by was empty: setting it once is fine, changing it is not
+    _update_order(test_engine, order, "confirmed_by = :u", u=first)
+    for sql, params in (
+        ("confirmed_by = :u", {"u": second}),
+        ("confirmed_by = NULL", {}),
+        ("confirmed_at = now()", {}),
+        ("confirmed_snapshot = '{\"x\": 1}'::jsonb", {}),
+    ):
+        _refused_update(test_engine, order, "confirmation of order", sql, **params)
+    _update_order(test_engine, order, "confirmed_by = :u", u=first)  # unchanged value
+    _update_order(test_engine, order, "note_internal = 'Demo', status = 'routed'")
+    assert _scalar(test_engine, "SELECT confirmed_by FROM orders WHERE id = :i", i=order) == first
+
+
+# --- audit_log and orders are never truncated
+
+
+@pytest.mark.parametrize(
+    "statement",
+    [
+        "TRUNCATE audit_log",
+        "TRUNCATE orders CASCADE",
+        # through a CASCADE from another table
+        "TRUNCATE customers CASCADE",
+        "TRUNCATE locations CASCADE",
+        "TRUNCATE users CASCADE",
+    ],
+)
+def test_truncate_of_audit_log_and_orders_is_refused_also_when_empty_or_cascaded(
+    test_engine: Engine, statement: str
+) -> None:
+    with (
+        pytest.raises(IntegrityError, match=r"not allowed|is not truncated"),
+        test_engine.begin() as conn,
+    ):
+        conn.execute(text(statement))
+
+
+def test_truncate_of_other_tables_still_works(test_engine: Engine) -> None:
+    with test_engine.begin() as conn:
+        conn.execute(text("TRUNCATE order_lines, dangerous_goods, temperature_requirements"))
+
+
+def test_the_test_cleanup_passes_the_guards_only_inside_its_own_transaction(
+    test_engine: Engine, customer: uuid.UUID
+) -> None:
+    from tests.conftest import truncate
+
+    _order(test_engine, customer)
+    with test_engine.begin() as conn:
+        truncate(conn, "customers")
+    assert _scalar(test_engine, "SELECT count(*) FROM orders") == 0
+    # the bypass was SET LOCAL: the next transaction is guarded again
+    with pytest.raises(IntegrityError, match="is not truncated"), test_engine.begin() as conn:
+        conn.execute(text("TRUNCATE orders CASCADE"))
+    assert _scalar(test_engine, "SHOW session_replication_role") == "origin"
+
+
+# --- the order code counter only grows
+
+
+def test_the_counter_only_grows_and_is_not_deleted(test_engine: Engine) -> None:
+    _insert_counter(test_engine, "FF", 5)
+    update = "UPDATE order_code_counters SET next_number = :n WHERE series = 'FF'"
+    with test_engine.begin() as conn:
+        conn.execute(text(update), {"n": 5})  # unchanged
+        conn.execute(text(update), {"n": 9})  # up
+    _refused(test_engine, "only grows: 9 -> 8", update, n=8)
+    _refused(test_engine, "only grows: 9 -> 1", update, n=1)
+    _refused(test_engine, "is not deleted", "DELETE FROM order_code_counters")
+    assert _scalar(test_engine, "SELECT next_number FROM order_code_counters") == 9
+
+
+# --- every CHECK is mirrored by the domain (or is state, enum or system managed)
+
+F = FindingCode
+
+# CHECKs that the input values can break: the finding that `validate_for_save` (or, for the
+# required values, `validate_for_confirmation`) gives before the database is reached.
+MIRRORED_BY_FINDINGS: dict[str, FindingCode] = {
+    "ck_orders_load_type_goods": F.LOAD_TYPE_NOT_ALLOWED,
+    "ck_orders_customer_reference_not_blank": F.TEXT_BLANK,
+    "ck_orders_po_number_not_blank": F.TEXT_BLANK,
+    "ck_orders_declared_value": F.DECLARED_VALUE_NEGATIVE,
+    "ck_orders_declared_value_currency": F.DECLARED_VALUE_CURRENCY_INVALID,
+    "ck_orders_declared_value_currency_given": F.DECLARED_VALUE_INCOMPLETE,
+    "ck_orders_caused_by_not_self": F.ORDER_REFERENCES_ITSELF,
+    "ck_orders_copied_from_not_self": F.ORDER_REFERENCES_ITSELF,
+    "ck_orders_split_from_not_self": F.ORDER_REFERENCES_ITSELF,
+    "ck_orders_pickup_window_order": F.PICKUP_LATEST_BEFORE_EARLIEST,
+    "ck_orders_delivery_window_order": F.DELIVERY_LATEST_BEFORE_EARLIEST,
+    "ck_orders_delivery_fix": F.FIX_DAYS_DIFFER,
+    "ck_orders_delivery_termin": F.TERMIN_NEEDS_CLOCK_TIME,
+    "ck_order_lines_quantity": F.LINE_VALUE_NOT_POSITIVE,
+    "ck_order_lines_inner_quantity": F.LINE_VALUE_NOT_POSITIVE,
+    "ck_order_lines_dimensions": F.LINE_VALUE_NOT_POSITIVE,
+    "ck_order_lines_weight": F.LINE_VALUE_NOT_POSITIVE,
+    "ck_order_lines_volume": F.LINE_VALUE_NOT_POSITIVE,
+    "ck_order_lines_declared_ldm": F.LINE_VALUE_NOT_POSITIVE,
+    "ck_order_lines_declared_pallet_places": F.LINE_VALUE_NOT_POSITIVE,
+    "ck_order_lines_description_not_blank": F.TEXT_BLANK,
+    "ck_order_lines_package_type_not_blank": F.TEXT_BLANK,
+    "ck_order_lines_inner_package_type_not_blank": F.TEXT_BLANK,
+    "ck_dangerous_goods_un_number": F.DG_UN_INVALID,
+    "ck_dangerous_goods_hazard_class": F.DG_CLASS_INVALID,
+    "ck_dangerous_goods_packing_group": F.DG_PACKING_GROUP_INVALID,
+    "ck_dangerous_goods_transport_category": F.DG_CATEGORY_INVALID,
+    "ck_dangerous_goods_quantity": F.DG_QUANTITY_NOT_POSITIVE,
+    "ck_dangerous_goods_package_count": F.DG_PACKAGES_NOT_POSITIVE,
+    "ck_dangerous_goods_lq_eq": F.DG_LIMITED_AND_EXCEPTED,
+    "ck_dangerous_goods_quantity_unit": F.DG_UNIT_INVALID,
+    "ck_dangerous_goods_subsidiary_hazards": F.DG_SUBSIDIARY_HAZARD_INVALID,
+    "ck_dangerous_goods_name_not_blank": F.TEXT_BLANK,
+    "ck_dangerous_goods_package_type_not_blank": F.TEXT_BLANK,
+    "ck_dangerous_goods_tunnel_code_not_blank": F.TEXT_BLANK,
+    "ck_temperature_requirements_any_value": F.TEMPERATURE_EMPTY,
+    "ck_temperature_requirements_min_max": F.TEMPERATURE_MIN_ABOVE_MAX,
+    "ck_temperature_requirements_setpoint_in_range": F.TEMPERATURE_SETPOINT_OUTSIDE_RANGE,
+    "ck_temperature_requirements_tolerance": F.TEMPERATURE_TOLERANCE_NEGATIVE,
+    # required from state open on: the confirmation's findings
+    "ck_orders_load_type_required": F.MISSING_LOAD_TYPE,
+    "ck_orders_confirmed_pickup": F.MISSING_PICKUP_LOCATION,
+    "ck_orders_confirmed_delivery": F.MISSING_DELIVERY_LOCATION,
+}
+
+# CHECKs the input cannot break: an enum value (the input is typed with the enum), a value the
+# state machine or the service sets (code, confirmation, reasons, line numbers), a time that only
+# exists inside a window bound (a TimeBound always has its date).
+NOT_REACHABLE_FROM_INPUT: frozenset[str] = frozenset(
+    {
+        "ck_orders_status",
+        "ck_orders_order_type",
+        "ck_orders_load_type",
+        "ck_orders_source",
+        "ck_orders_freight_terms",
+        "ck_orders_incoterms",
+        "ck_orders_goods_category",
+        "ck_orders_high_value_category",
+        "ck_orders_payer_source",
+        "ck_orders_pickup_instruction_visibility",
+        "ck_orders_delivery_instruction_visibility",
+        "ck_orders_delivery_time_type",
+        "ck_order_lines_pallet_type",
+        "ck_orders_order_code_format",
+        "ck_orders_order_code_state",
+        "ck_orders_confirmed_at_state",
+        "ck_orders_confirmed_snapshot",
+        "ck_orders_cancel_reason",
+        "ck_orders_reject_reason",
+        "ck_orders_pickup_time_needs_date",
+        "ck_orders_delivery_time_needs_date",
+        "ck_order_lines_line_no",
+    }
+)
+
+MIRRORED_TABLES = ("orders", "order_lines", "dangerous_goods", "temperature_requirements")
+
+
+def test_every_check_is_mirrored_by_a_finding_or_cannot_be_reached_from_input(
+    test_engine: Engine,
+) -> None:
+    rows = _rows(
+        test_engine,
+        "SELECT conname FROM pg_constraint WHERE contype = 'c'"
+        " AND conrelid::regclass::text = ANY(:tables)",
+        tables=list(MIRRORED_TABLES),
+    )
+    checks = {r.conname for r in rows}
+    assert checks == set(MIRRORED_BY_FINDINGS) | NOT_REACHABLE_FROM_INPUT, (
+        "a CHECK was added or removed: mirror it in validate_for_save or list it as unreachable"
+    )
+    assert not set(MIRRORED_BY_FINDINGS) & NOT_REACHABLE_FROM_INPUT
