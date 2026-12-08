@@ -3704,6 +3704,8 @@ ORDERS: tuple[_OrderSpec, ...] = (
         state=OrderStatus.OPEN,
         pickup="Demo Kemia Plant Site",
         delivery="Demo Konepaja Oy \u2013 Kuopio Workshop Site",
+        # Collect freight: the consignee pays (D130, D133), so it must be on the order.
+        consignee="Demo Konepaja Oy",
         pickup_day=2,
         pickup_times=(time(7, 0), time(11, 0)),
         delivery_day=3,

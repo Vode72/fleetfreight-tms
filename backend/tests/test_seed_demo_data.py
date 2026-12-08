@@ -1913,6 +1913,16 @@ def test_the_demo_example_order_computes_as_in_d130(test_engine: Engine) -> None
     ) == [("Demo Paper Oy", "Demo Papier GmbH", "Demo Paper Oy")]
 
 
+def test_the_collect_demo_order_is_paid_by_its_consignee(test_engine: Engine) -> None:
+    """D133: collect freight is paid by the consignee, so the order must have one."""
+    _run(test_engine)
+    assert _rows(
+        test_engine,
+        "SELECT p.name, o.freight_terms FROM orders o JOIN customers p ON p.id = o.payer_customer_id"
+        " WHERE o.customer_reference = 'DEMO-REF-1003'",
+    ) == [("Demo Konepaja Oy", "collect")]
+
+
 def test_the_adr_and_thermo_orders_have_their_rows(test_engine: Engine) -> None:
     _run(test_engine)
     adr = _rows(
