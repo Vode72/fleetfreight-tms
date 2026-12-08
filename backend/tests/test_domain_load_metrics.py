@@ -48,6 +48,23 @@ def test_odd_stackable_quantity_rounds_places_up() -> None:
     assert line_pallet_places(eur(5, stackable=True)) == 3
 
 
+def test_d133_three_stackable_eur_pallets_are_two_places_and_0_8_ldm() -> None:
+    line = eur(3, stackable=True)
+    assert line_pallet_places(line) == 2
+    assert line_ldm(line) == D("0.8")  # not 3 x 0.4 / 2 = 0.6
+
+
+def test_stackable_ldm_from_dimensions_uses_floor_places() -> None:
+    # 1.2 x 1.2 m packages, 3 stackable: 2 floor places x 0.6 LDM
+    line = LineLoad(quantity=3, length_cm=120, width_cm=120, stackable=True)
+    assert line_ldm(line) == D("1.2")
+
+
+def test_declared_ldm_is_not_halved_when_stackable() -> None:
+    line = LineLoad(declared_ldm=D("3.5"), quantity=4, pallet_type=PalletType.EUR, stackable=True)
+    assert line_ldm(line) == D("3.5")
+
+
 def test_fin_pallet_is_half_a_loading_metre() -> None:
     line = LineLoad(quantity=4, pallet_type=PalletType.FIN)
     assert line_ldm(line) == D("2")  # 1.2 x 1.0 / 2.4 = 0.5 each

@@ -11,11 +11,12 @@ the dimensions are per package in centimetres):
 
 - LDM: a declared LDM overrides the computed value (e.g. an FTL without dimensions). Otherwise
   quantity x length x width / 2.4 m from the dimensions, else the standard footprint of the
-  pallet type (EUR 1.2 x 0.8 m = 0.4 LDM, FIN 1.2 x 1.0 m = 0.5 LDM). A stackable line takes
-  half of the computed floor space; a declared LDM is taken as it is.
+  pallet type (EUR 1.2 x 0.8 m = 0.4 LDM, FIN 1.2 x 1.0 m = 0.5 LDM). A stackable line (D133)
+  stacks two high: floor places = ceil(quantity / 2), so 3 stackable EUR pallets take 2 places =
+  0.8 LDM. A declared LDM is taken as it is, never halved.
 - Volume: the line's `volume_m3` (a line total), else quantity x length x width x height.
 - Pallet places: declared places override; otherwise one place per EUR or FIN pallet (OTHER has
-  no standard place), halved and rounded up for a stackable line.
+  no standard place); a stackable line takes ceil(quantity / 2) places (D133).
 - Chargeable weight (rahdituspaino) is the greatest of the actual weight, LDM x factor,
   m3 x factor and places x factor (D132). The values that cannot be computed are left out.
 
@@ -101,6 +102,11 @@ class LineLoad:
             raise ValueError("declared_pallet_places must be positive")
 
 
+def _floor_places(quantity: int, stackable: bool) -> int:
+    """Floor places of `quantity` packages: a stackable line stacks two high, rounded up (D133)."""
+    return math.ceil(quantity / 2) if stackable else quantity
+
+
 def line_ldm(line: LineLoad) -> Decimal | None:
     """Loading metres of a line, unrounded; None without a declaration or a known footprint."""
     if line.declared_ldm is not None:
@@ -115,8 +121,7 @@ def line_ldm(line: LineLoad) -> Decimal | None:
         floor_ldm = length * width / LDM_WIDTH_M
     else:
         return None
-    ldm = floor_ldm * line.quantity
-    return ldm / 2 if line.stackable else ldm
+    return floor_ldm * _floor_places(line.quantity, line.stackable)
 
 
 def line_volume_m3(line: LineLoad) -> Decimal | None:
@@ -138,7 +143,7 @@ def line_pallet_places(line: LineLoad) -> int | None:
         return line.declared_pallet_places
     if line.quantity is None or line.pallet_type not in PALLET_FOOTPRINT_M:
         return None
-    return math.ceil(line.quantity / 2) if line.stackable else line.quantity
+    return _floor_places(line.quantity, line.stackable)
 
 
 @dataclass(frozen=True)
