@@ -8,7 +8,7 @@ from alembic.config import Config
 from argon2 import PasswordHasher
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
-from sqlalchemy import Engine, create_engine, text
+from sqlalchemy import Connection, Engine, create_engine, text
 from sqlalchemy.engine import make_url
 from sqlalchemy.orm import Session, sessionmaker
 
@@ -44,6 +44,22 @@ def _ensure_database(url: str) -> None:
         if not exists:
             conn.execute(text(f'CREATE DATABASE "{parsed.database}"'))
     admin.dispose()
+
+
+def truncate(conn: Connection, tables: str) -> None:
+    """TRUNCATE ... CASCADE for test cleanup, past the TRUNCATE guards of `audit_log` and `orders`.
+
+    Those statement triggers refuse any TRUNCATE that reaches the two tables, also through a
+    CASCADE from `users`, `customers` or `locations`. The cleanup runs in a transaction with
+    `SET LOCAL session_replication_role = replica`, which skips ordinary triggers. It is the
+    narrowest bypass: it needs a superuser (the test database's owner is one, in CI and in the
+    Docker setup), lasts only until the transaction ends, cannot leak to other connections and,
+    unlike `ALTER TABLE ... DISABLE TRIGGER`, takes no table lock and leaves the schema alone.
+    The test database name must end with `_test` (`_test_url`), so this never touches a
+    development database. Call it only on a connection inside `engine.begin()`.
+    """
+    conn.execute(text("SET LOCAL session_replication_role = replica"))
+    conn.execute(text(f"TRUNCATE {tables} CASCADE"))
 
 
 def _migrate(engine: Engine) -> None:
@@ -96,7 +112,7 @@ def make_app(test_engine: Engine) -> Iterator[Callable[..., FastAPI]]:
             yield session
 
     with test_engine.begin() as conn:
-        conn.execute(text("TRUNCATE users CASCADE"))
+        truncate(conn, "users")
 
     def build(**settings: object) -> FastAPI:
         application = create_app(make_settings(**settings))
@@ -142,7 +158,8 @@ def add_user(test_engine: Engine) -> Callable[..., User]:
 
 
 REGISTER_TABLES = (
-    "risk_areas, cargo_crime_counts, cargo_crime_reports, routing_preferences, ltl_linehauls,"
+    "audit_log, order_code_counters, risk_areas, cargo_crime_counts, cargo_crime_reports,"
+    " routing_preferences, ltl_linehauls,"
     " line_departure_calls, line_departures, line_schedule_calls, line_schedules,"
     " line_route_stops, line_routes, vessel_adr_classes, vessels, line_operators,"
     " equipment_qualifications, compartments, reefer_evaporators, reefer_units, load_units,"
@@ -155,7 +172,7 @@ REGISTER_TABLES = (
 def clean_registers(test_engine: Engine) -> Iterator[None]:
     """Empty the register and fleet tables (2B-1, 2B-2); the shared test database is reused."""
     with test_engine.begin() as conn:
-        conn.execute(text(f"TRUNCATE {REGISTER_TABLES} CASCADE"))
+        truncate(conn, REGISTER_TABLES)
     yield
 
 
@@ -168,5 +185,5 @@ REFERENCE_TABLES = (
 def clean_reference(test_engine: Engine) -> Iterator[None]:
     """Empty the reference data tables (2B-3a); the shared test database is reused."""
     with test_engine.begin() as conn:
-        conn.execute(text(f"TRUNCATE {REFERENCE_TABLES} CASCADE"))
+        truncate(conn, REFERENCE_TABLES)
     yield

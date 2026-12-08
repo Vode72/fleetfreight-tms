@@ -1,0 +1,669 @@
+"""Order validation: blocking and warning findings with stable codes (D130, D135). Pure domain
+module.
+
+The system checks and suggests; the dispatcher decides (rule 8). Every finding has a stable
+`FindingCode`, a severity and a path to the field, and no text: the frontend translates the code
+(D34), so there is one validation logic and it lives here.
+
+Two levels:
+
+- `validate_for_save`: structural contradictions. They mirror every database CHECK constraint
+  that the input values can break (Latest before Earliest, FIX and Termin structure, load type on
+  a non-goods order, blank texts, the declared value, line values, a dangerous goods row's shape,
+  a temperature range), so that the database never has to refuse a save with an
+  IntegrityError, and add the one rule the database cannot hold: a clock time that does not
+  exist at the location because of the daylight saving change (D80). An incomplete draft passes:
+  missing values are not contradictions. The constraints that follow the state (order code,
+  confirmation time, reasons) belong to the state machine and the confirmation.
+- `validate_for_confirmation`: the save findings, the required information (D130) and the
+  warnings. Blocking findings stop the confirmation (draft/quote/received -> open); warnings do
+  not.
+
+Blocking at confirmation: a missing required value, delivery before pickup (each window in its
+own place's time zone), a dangerous goods line without its required data, and ADR class 1, which
+is not carried (D110). Warnings: the lines exceed the load type (suggest changing it, D40), a
+place that needs an appointment (D120), time, temperature, reference or email written in free
+text (T25), odour-spreading goods (D110), the same customer and reference already open, an
+active hold of the customer or the order (D117), an expired quote, a payer suggestion that needs
+checking (D136: fallback to the orderer, Incoterms leg), a dangerous goods line without packing
+group (not for the classes that have none, ADR 2.1.1.3) or tunnel code, and dangerous goods on
+a food order (D110, D136).
+"""
+
+import re
+import uuid
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass, field
+from datetime import date
+from decimal import Decimal
+from enum import StrEnum
+from zoneinfo import ZoneInfo
+
+from domain.free_text_hints import HintKind, scan_free_text
+from domain.holds import EffectiveHold, HoldOrigin
+from domain.load_metrics import (
+    LineLoad,
+    LoadFactors,
+    LoadTypeLimits,
+    compute_metrics,
+    non_positive_fields,
+    suggest_load_type,
+)
+from domain.order_states import OrderStatus
+from domain.orders import (
+    CURRENCY_PATTERN,
+    TRANSPORT_CATEGORIES,
+    DangerousQuantityUnit,
+    GoodsCategory,
+    LoadType,
+    OrderType,
+    PackingGroup,
+    is_valid_adr_class,
+    is_valid_un_number,
+)
+from domain.payer import PayerNote, PayerWarning
+from domain.time_types import (
+    DeliveryTimeProblem,
+    TimeBound,
+    TimeType,
+    TimeWindow,
+    delivery_precedes_pickup,
+    delivery_time_problem,
+    skipped_clock_times,
+)
+
+
+class Severity(StrEnum):
+    BLOCKING = "blocking"
+    WARNING = "warning"
+
+
+class FindingCode(StrEnum):
+    # --- structure (save)
+    PICKUP_LATEST_BEFORE_EARLIEST = "pickup_latest_before_earliest"
+    DELIVERY_LATEST_BEFORE_EARLIEST = "delivery_latest_before_earliest"
+    FIX_DAYS_DIFFER = "fix_days_differ"
+    FIX_CLOCK_TIME_MISMATCH = "fix_clock_time_mismatch"
+    TERMIN_NEEDS_CLOCK_TIME = "termin_needs_clock_time"
+    PICKUP_TIME_SKIPPED_BY_DST = "pickup_time_skipped_by_dst"
+    DELIVERY_TIME_SKIPPED_BY_DST = "delivery_time_skipped_by_dst"
+    TEMPERATURE_EMPTY = "temperature_empty"
+    TEMPERATURE_MIN_ABOVE_MAX = "temperature_min_above_max"
+    TEMPERATURE_SETPOINT_OUTSIDE_RANGE = "temperature_setpoint_outside_range"
+    DG_UN_INVALID = "dg_un_invalid"
+    DG_CLASS_INVALID = "dg_class_invalid"
+    DG_PACKING_GROUP_INVALID = "dg_packing_group_invalid"
+    DG_CATEGORY_INVALID = "dg_category_invalid"
+    DG_QUANTITY_NOT_POSITIVE = "dg_quantity_not_positive"
+    DG_PACKAGES_NOT_POSITIVE = "dg_packages_not_positive"
+    DG_LIMITED_AND_EXCEPTED = "dg_limited_and_excepted"
+    DG_UNIT_INVALID = "dg_unit_invalid"
+    DG_SUBSIDIARY_HAZARD_INVALID = "dg_subsidiary_hazard_invalid"
+    TEMPERATURE_TOLERANCE_NEGATIVE = "temperature_tolerance_negative"
+    LOAD_TYPE_NOT_ALLOWED = "load_type_not_allowed"
+    ORDER_REFERENCES_ITSELF = "order_references_itself"
+    # A text that is given but empty or only spaces (path names the field).
+    TEXT_BLANK = "text_blank"
+    # A line value that is given but not positive (path names the field).
+    LINE_VALUE_NOT_POSITIVE = "line_value_not_positive"
+    DECLARED_VALUE_CURRENCY_INVALID = "declared_value_currency_invalid"
+    DECLARED_VALUE_NEGATIVE = "declared_value_negative"
+    DECLARED_VALUE_INCOMPLETE = "declared_value_incomplete"
+    # --- required at confirmation
+    MISSING_LOAD_TYPE = "missing_load_type"
+    MISSING_PICKUP_LOCATION = "missing_pickup_location"
+    MISSING_PICKUP_EARLIEST = "missing_pickup_earliest"
+    MISSING_PICKUP_LATEST = "missing_pickup_latest"
+    MISSING_DELIVERY_LOCATION = "missing_delivery_location"
+    MISSING_DELIVERY_EARLIEST = "missing_delivery_earliest"
+    MISSING_DELIVERY_LATEST = "missing_delivery_latest"
+    MISSING_DELIVERY_TIME_TYPE = "missing_delivery_time_type"
+    NO_GOODS_LINES = "no_goods_lines"
+    MISSING_PAYER = "missing_payer"
+    MISSING_PO_NUMBER = "missing_po_number"
+    DELIVERY_BEFORE_PICKUP = "delivery_before_pickup"
+    DG_UN_MISSING = "dg_un_missing"
+    DG_NAME_MISSING = "dg_name_missing"
+    DG_CLASS_MISSING = "dg_class_missing"
+    DG_PACKAGES_MISSING = "dg_packages_missing"
+    DG_QUANTITY_MISSING = "dg_quantity_missing"
+    DG_CATEGORY_MISSING = "dg_category_missing"
+    DG_CLASS_1_NOT_CARRIED = "dg_class_1_not_carried"
+    # --- warnings
+    LOAD_EXCEEDS_LOAD_TYPE = "load_exceeds_load_type"
+    PICKUP_BOOKING_REQUIRED = "pickup_booking_required"
+    DELIVERY_BOOKING_REQUIRED = "delivery_booking_required"
+    FREE_TEXT_TEMPERATURE = "free_text_temperature"
+    FREE_TEXT_APPOINTMENT = "free_text_appointment"
+    FREE_TEXT_REFERENCE = "free_text_reference"
+    FREE_TEXT_EMAIL = "free_text_email"
+    ODOUR_EMITTING_GOODS = "odour_emitting_goods"
+    DUPLICATE_OPEN_ORDER = "duplicate_open_order"
+    CUSTOMER_HOLD_ACTIVE = "customer_hold_active"
+    ORDER_HOLD_ACTIVE = "order_hold_active"
+    QUOTE_EXPIRED = "quote_expired"
+    DG_PACKING_GROUP_MISSING = "dg_packing_group_missing"
+    DG_TUNNEL_CODE_MISSING = "dg_tunnel_code_missing"
+    ADR_WITH_FOOD = "adr_with_food"
+    PAYER_FALLBACK = "payer_fallback"
+    PAYER_INCOTERMS_CHECK_LEG = "payer_incoterms_check_leg"
+
+
+_WARNINGS = frozenset(
+    {
+        FindingCode.LOAD_EXCEEDS_LOAD_TYPE,
+        FindingCode.PICKUP_BOOKING_REQUIRED,
+        FindingCode.DELIVERY_BOOKING_REQUIRED,
+        FindingCode.FREE_TEXT_TEMPERATURE,
+        FindingCode.FREE_TEXT_APPOINTMENT,
+        FindingCode.FREE_TEXT_REFERENCE,
+        FindingCode.FREE_TEXT_EMAIL,
+        FindingCode.ODOUR_EMITTING_GOODS,
+        FindingCode.DUPLICATE_OPEN_ORDER,
+        FindingCode.CUSTOMER_HOLD_ACTIVE,
+        FindingCode.ORDER_HOLD_ACTIVE,
+        FindingCode.QUOTE_EXPIRED,
+        FindingCode.DG_PACKING_GROUP_MISSING,
+        FindingCode.DG_TUNNEL_CODE_MISSING,
+        FindingCode.ADR_WITH_FOOD,
+        FindingCode.PAYER_FALLBACK,
+        FindingCode.PAYER_INCOTERMS_CHECK_LEG,
+    }
+)
+
+SEVERITY: dict[FindingCode, Severity] = {
+    code: Severity.WARNING if code in _WARNINGS else Severity.BLOCKING for code in FindingCode
+}
+
+
+@dataclass(frozen=True)
+class Finding:
+    code: FindingCode
+    # Path to the field or row, e.g. `delivery`, `lines[0]` or `dangerous_goods[1].un_number`.
+    path: str | None = None
+    # Extra value for the message, e.g. the suggested load type.
+    detail: str | None = None
+
+    @property
+    def severity(self) -> Severity:
+        return SEVERITY[self.code]
+
+
+@dataclass(frozen=True)
+class Place:
+    """What validation needs to know about a pickup or delivery place."""
+
+    selected: bool = False
+    timezone: ZoneInfo | None = None
+    # `locations.booking_required` (D120).
+    booking_required: bool = False
+
+
+@dataclass(frozen=True)
+class Window:
+    """Earliest and Latest as entered; either may be missing in a draft."""
+
+    earliest: TimeBound | None = None
+    latest: TimeBound | None = None
+
+    def complete(self) -> TimeWindow | None:
+        """The window as a `TimeWindow`, or None when a bound is missing or Latest < Earliest."""
+        if self.earliest is None or self.latest is None:
+            return None
+        try:
+            return TimeWindow(self.earliest, self.latest)
+        except ValueError:
+            return None
+
+    def inverted(self) -> bool:
+        return (
+            self.earliest is not None
+            and self.latest is not None
+            and self.latest.sort_key(end_of_day=True) < self.earliest.sort_key(end_of_day=False)
+        )
+
+
+@dataclass(frozen=True)
+class LineInput:
+    load: LineLoad = field(default_factory=LineLoad)
+    description: str | None = None
+    package_type: str | None = None
+    inner_quantity: int | None = None
+    inner_package_type: str | None = None
+    odour_emitting: bool = False
+    odour_sensitive: bool = False
+
+
+@dataclass(frozen=True)
+class DangerousGoodInput:
+    un_number: str | None = None
+    proper_shipping_name: str | None = None
+    hazard_class: str | None = None
+    packing_group: str | None = None
+    package_count: int | None = None
+    package_type: str | None = None
+    quantity: Decimal | None = None
+    quantity_unit: str | None = None
+    transport_category: int | None = None
+    tunnel_code: str | None = None
+    subsidiary_hazards: Sequence[str] = ()
+    limited_quantity: bool = False
+    excepted_quantity: bool = False
+
+
+@dataclass(frozen=True)
+class TemperatureInput:
+    setpoint_c: Decimal | None = None
+    min_c: Decimal | None = None
+    max_c: Decimal | None = None
+    tolerance_min: int | None = None
+
+
+@dataclass(frozen=True)
+class OrderInput:
+    """The order as validation reads it: plain values, no database rows."""
+
+    status: OrderStatus = OrderStatus.DRAFT
+    order_type: OrderType = OrderType.GOODS
+    load_type: LoadType | None = None
+    pickup_place: Place = field(default_factory=Place)
+    delivery_place: Place = field(default_factory=Place)
+    pickup: Window = field(default_factory=Window)
+    delivery: Window = field(default_factory=Window)
+    delivery_time_type: TimeType | None = None
+    payer_set: bool = False
+    po_number: str | None = None
+    customer_po_required: bool = False
+    customer_reference: str | None = None
+    goods_category: GoodsCategory | None = None
+    # The order's own id (None for a new order) and the orders it points at.
+    order_id: uuid.UUID | None = None
+    caused_by_order_id: uuid.UUID | None = None
+    copied_from_order_id: uuid.UUID | None = None
+    split_from_order_id: uuid.UUID | None = None
+    declared_value_cents: int | None = None
+    declared_value_currency: str | None = None
+    lines: Sequence[LineInput] = ()
+    dangerous_goods: Sequence[DangerousGoodInput] = ()
+    temperature: TemperatureInput | None = None
+    # Free text fields by path (notes, instructions, line descriptions) for the T25 hints.
+    texts: Mapping[str, str | None] = field(default_factory=dict)
+    quote_valid_until: date | None = None
+    # Another open order of the same customer with the same reference (looked up by the service).
+    duplicate_open_order: bool = False
+    holds: Sequence[EffectiveHold] = ()
+    # The notes of the payer suggestion (`PayerSuggestion.notes`), given only while the stored
+    # payer is derived: a manually chosen payer needs no warning (D136).
+    payer_notes: Sequence[PayerNote] = ()
+
+
+def has_blocking(findings: Sequence[Finding]) -> bool:
+    return any(f.severity is Severity.BLOCKING for f in findings)
+
+
+def blocking_findings(findings: Sequence[Finding]) -> list[Finding]:
+    return [f for f in findings if f.severity is Severity.BLOCKING]
+
+
+def warning_findings(findings: Sequence[Finding]) -> list[Finding]:
+    return [f for f in findings if f.severity is Severity.WARNING]
+
+
+def _blank(value: str | None) -> bool:
+    return value is None or not value.strip()
+
+
+def _given_but_blank(value: str | None) -> bool:
+    """A text that is present but has no content: what the not-blank CHECKs refuse."""
+    return value is not None and not value.strip()
+
+
+# ADR 2.1.1.3: these classes have no packing groups, so a missing one is no omission (D136).
+CLASSES_WITHOUT_PACKING_GROUP = frozenset({"2", "5.2", "6.2", "7"})
+# ADR 2.1.1.3 also leaves out the self-reactive substances of Class 4.1: the generic entries
+# UN 3221-3240 (self-reactive liquid or solid, types B-F, with and without temperature control).
+SELF_REACTIVE_UN_NUMBERS = frozenset(str(number) for number in range(3221, 3241))
+# Goods that ADR 7.5.4 and D110 keep apart from dangerous goods: food, feed and medicine (D136).
+CARE_GOODS = frozenset({GoodsCategory.FOOD, GoodsCategory.FEED, GoodsCategory.MEDICINE})
+
+
+def needs_packing_group(hazard_class: str | None, un_number: str | None) -> bool:
+    """Whether ADR 2.1.1.3 assigns a packing group to the substance on the row."""
+    if hazard_class in CLASSES_WITHOUT_PACKING_GROUP:
+        return False
+    return not (hazard_class == "4.1" and un_number in SELF_REACTIVE_UN_NUMBERS)
+
+
+# --- save: structure -------------------------------------------------------------------------
+
+
+def _window_findings(
+    prefix: str,
+    window: Window,
+    place: Place,
+    inverted: FindingCode,
+    skipped: FindingCode,
+) -> list[Finding]:
+    findings = []
+    if window.inverted():
+        findings.append(Finding(inverted, prefix))
+    if place.timezone is not None and any(
+        skipped_clock_times(TimeWindow(bound, bound), place.timezone)
+        for bound in (window.earliest, window.latest)
+        if bound is not None
+    ):
+        findings.append(Finding(skipped, prefix))
+    return findings
+
+
+_PROBLEM_CODES = {
+    DeliveryTimeProblem.FIX_DAYS_DIFFER: FindingCode.FIX_DAYS_DIFFER,
+    DeliveryTimeProblem.FIX_CLOCK_TIME_MISMATCH: FindingCode.FIX_CLOCK_TIME_MISMATCH,
+    DeliveryTimeProblem.TERMIN_NEEDS_CLOCK_TIME: FindingCode.TERMIN_NEEDS_CLOCK_TIME,
+}
+
+
+def _temperature_findings(temperature: TemperatureInput) -> list[Finding]:
+    path = "temperature"
+    given = [
+        v for v in (temperature.setpoint_c, temperature.min_c, temperature.max_c) if v is not None
+    ]
+    if not given:
+        return [Finding(FindingCode.TEMPERATURE_EMPTY, path)]
+    findings = []
+    low, high, setpoint = temperature.min_c, temperature.max_c, temperature.setpoint_c
+    if low is not None and high is not None and low > high:
+        findings.append(Finding(FindingCode.TEMPERATURE_MIN_ABOVE_MAX, path))
+    if setpoint is not None and (
+        (low is not None and setpoint < low) or (high is not None and setpoint > high)
+    ):
+        findings.append(Finding(FindingCode.TEMPERATURE_SETPOINT_OUTSIDE_RANGE, path))
+    if temperature.tolerance_min is not None and temperature.tolerance_min < 0:
+        findings.append(Finding(FindingCode.TEMPERATURE_TOLERANCE_NEGATIVE, path))
+    return findings
+
+
+def _dg_shape_findings(index: int, dg: DangerousGoodInput) -> list[Finding]:
+    base = f"dangerous_goods[{index}]"
+    findings = []
+    if dg.un_number is not None and not is_valid_un_number(dg.un_number):
+        findings.append(Finding(FindingCode.DG_UN_INVALID, f"{base}.un_number"))
+    if dg.hazard_class is not None and not is_valid_adr_class(dg.hazard_class):
+        findings.append(Finding(FindingCode.DG_CLASS_INVALID, f"{base}.hazard_class"))
+    if dg.packing_group is not None and dg.packing_group not in {g.value for g in PackingGroup}:
+        findings.append(Finding(FindingCode.DG_PACKING_GROUP_INVALID, f"{base}.packing_group"))
+    if dg.transport_category is not None and dg.transport_category not in TRANSPORT_CATEGORIES:
+        findings.append(Finding(FindingCode.DG_CATEGORY_INVALID, f"{base}.transport_category"))
+    if dg.quantity is not None and dg.quantity <= 0:
+        findings.append(Finding(FindingCode.DG_QUANTITY_NOT_POSITIVE, f"{base}.quantity"))
+    if dg.package_count is not None and dg.package_count <= 0:
+        findings.append(Finding(FindingCode.DG_PACKAGES_NOT_POSITIVE, f"{base}.package_count"))
+    if dg.limited_quantity and dg.excepted_quantity:
+        findings.append(Finding(FindingCode.DG_LIMITED_AND_EXCEPTED, base))
+    if dg.quantity_unit is not None and dg.quantity_unit not in {
+        u.value for u in DangerousQuantityUnit
+    }:
+        findings.append(Finding(FindingCode.DG_UNIT_INVALID, f"{base}.quantity_unit"))
+    for hazard in dg.subsidiary_hazards:
+        if not is_valid_adr_class(hazard):
+            findings.append(
+                Finding(
+                    FindingCode.DG_SUBSIDIARY_HAZARD_INVALID, f"{base}.subsidiary_hazards", hazard
+                )
+            )
+    for name in ("proper_shipping_name", "package_type", "tunnel_code"):
+        if _given_but_blank(getattr(dg, name)):
+            findings.append(Finding(FindingCode.TEXT_BLANK, f"{base}.{name}"))
+    return findings
+
+
+def _line_findings(index: int, line: LineInput) -> list[Finding]:
+    base = f"lines[{index}]"
+    findings = [
+        Finding(FindingCode.LINE_VALUE_NOT_POSITIVE, f"{base}.{name}")
+        for name in non_positive_fields(line.load)
+    ]
+    if line.inner_quantity is not None and line.inner_quantity <= 0:
+        findings.append(Finding(FindingCode.LINE_VALUE_NOT_POSITIVE, f"{base}.inner_quantity"))
+    for name in ("description", "package_type", "inner_package_type"):
+        if _given_but_blank(getattr(line, name)):
+            findings.append(Finding(FindingCode.TEXT_BLANK, f"{base}.{name}"))
+    return findings
+
+
+def _order_field_findings(order: OrderInput) -> list[Finding]:
+    findings = []
+    if order.load_type is not None and order.order_type is not OrderType.GOODS:
+        findings.append(Finding(FindingCode.LOAD_TYPE_NOT_ALLOWED, "load_type"))
+    for name in ("customer_reference", "po_number"):
+        if _given_but_blank(getattr(order, name)):
+            findings.append(Finding(FindingCode.TEXT_BLANK, name))
+    if order.order_id is not None:
+        for name in ("caused_by_order_id", "copied_from_order_id", "split_from_order_id"):
+            if getattr(order, name) == order.order_id:
+                findings.append(Finding(FindingCode.ORDER_REFERENCES_ITSELF, name))
+    currency, cents = order.declared_value_currency, order.declared_value_cents
+    if currency is not None and re.fullmatch(CURRENCY_PATTERN, currency) is None:
+        findings.append(
+            Finding(FindingCode.DECLARED_VALUE_CURRENCY_INVALID, "declared_value_currency")
+        )
+    if cents is not None and cents < 0:
+        findings.append(Finding(FindingCode.DECLARED_VALUE_NEGATIVE, "declared_value_cents"))
+    if (cents is None) != (currency is None):
+        findings.append(Finding(FindingCode.DECLARED_VALUE_INCOMPLETE, "declared_value_cents"))
+    return findings
+
+
+def validate_for_save(order: OrderInput) -> list[Finding]:
+    """Contradictions that stop even a draft from being saved. Incomplete is not contradictory."""
+    findings = _window_findings(
+        "pickup",
+        order.pickup,
+        order.pickup_place,
+        FindingCode.PICKUP_LATEST_BEFORE_EARLIEST,
+        FindingCode.PICKUP_TIME_SKIPPED_BY_DST,
+    )
+    findings += _window_findings(
+        "delivery",
+        order.delivery,
+        order.delivery_place,
+        FindingCode.DELIVERY_LATEST_BEFORE_EARLIEST,
+        FindingCode.DELIVERY_TIME_SKIPPED_BY_DST,
+    )
+    if (
+        order.delivery_time_type is not None
+        and order.delivery.earliest is not None
+        and order.delivery.latest is not None
+    ):
+        problem = delivery_time_problem(
+            order.delivery_time_type, order.delivery.earliest, order.delivery.latest
+        )
+        if problem is not None:
+            findings.append(Finding(_PROBLEM_CODES[problem], "delivery"))
+    if order.temperature is not None:
+        findings += _temperature_findings(order.temperature)
+    findings += _order_field_findings(order)
+    for index, line in enumerate(order.lines):
+        findings += _line_findings(index, line)
+    for index, dg in enumerate(order.dangerous_goods):
+        findings += _dg_shape_findings(index, dg)
+    return findings
+
+
+# --- confirmation: required information ------------------------------------------------------
+
+
+def _window_required(
+    prefix: str, window: Window, place: Place, codes: tuple[FindingCode, FindingCode, FindingCode]
+) -> list[Finding]:
+    location, earliest, latest = codes
+    findings = []
+    if not place.selected:
+        findings.append(Finding(location, prefix))
+    if window.earliest is None:
+        findings.append(Finding(earliest, f"{prefix}.earliest"))
+    if window.latest is None:
+        findings.append(Finding(latest, f"{prefix}.latest"))
+    return findings
+
+
+def _dg_required_findings(index: int, dg: DangerousGoodInput) -> list[Finding]:
+    base = f"dangerous_goods[{index}]"
+    findings = []
+    if _blank(dg.un_number):
+        findings.append(Finding(FindingCode.DG_UN_MISSING, f"{base}.un_number"))
+    if _blank(dg.proper_shipping_name):
+        findings.append(Finding(FindingCode.DG_NAME_MISSING, f"{base}.proper_shipping_name"))
+    if _blank(dg.hazard_class):
+        findings.append(Finding(FindingCode.DG_CLASS_MISSING, f"{base}.hazard_class"))
+    elif dg.hazard_class == "1":
+        # D110: explosives are not carried.
+        findings.append(Finding(FindingCode.DG_CLASS_1_NOT_CARRIED, f"{base}.hazard_class"))
+    if dg.package_count is None or _blank(dg.package_type):
+        findings.append(Finding(FindingCode.DG_PACKAGES_MISSING, base))
+    if dg.quantity is None or _blank(dg.quantity_unit):
+        findings.append(Finding(FindingCode.DG_QUANTITY_MISSING, base))
+    exempt = dg.limited_quantity or dg.excepted_quantity
+    if dg.transport_category is None and not exempt:
+        findings.append(Finding(FindingCode.DG_CATEGORY_MISSING, f"{base}.transport_category"))
+    if dg.packing_group is None and needs_packing_group(dg.hazard_class, dg.un_number):
+        findings.append(Finding(FindingCode.DG_PACKING_GROUP_MISSING, f"{base}.packing_group"))
+    if _blank(dg.tunnel_code):
+        findings.append(Finding(FindingCode.DG_TUNNEL_CODE_MISSING, f"{base}.tunnel_code"))
+    return findings
+
+
+_LOAD_TYPE_RANK = {LoadType.LTL: 0, LoadType.PTL: 1, LoadType.FTL: 2}
+
+
+def _free_text_findings(order: OrderInput) -> list[Finding]:
+    """T25: one warning per kind, at the first field that has the hint."""
+    findings: list[Finding] = []
+    seen: set[HintKind] = set()
+    has_reference = not _blank(order.customer_reference) or not _blank(order.po_number)
+    for path, text in order.texts.items():
+        for hint in scan_free_text(text):
+            if hint.kind in seen:
+                continue
+            if hint.kind is HintKind.TEMPERATURE and order.temperature is not None:
+                continue
+            if hint.kind is HintKind.REFERENCE and has_reference:
+                continue
+            seen.add(hint.kind)
+            code = {
+                HintKind.TEMPERATURE: FindingCode.FREE_TEXT_TEMPERATURE,
+                HintKind.APPOINTMENT: FindingCode.FREE_TEXT_APPOINTMENT,
+                HintKind.REFERENCE: FindingCode.FREE_TEXT_REFERENCE,
+                HintKind.EMAIL: FindingCode.FREE_TEXT_EMAIL,
+            }[hint.kind]
+            findings.append(Finding(code, path, hint.excerpt))
+    return findings
+
+
+def validate_for_confirmation(
+    order: OrderInput,
+    *,
+    today: date,
+    limits: LoadTypeLimits | None = None,
+    factors: LoadFactors | None = None,
+) -> list[Finding]:
+    """Everything to show before an order is confirmed: blocking findings stop it, warnings
+    leave the decision to the dispatcher. `today` is the date at the user's location (the quote
+    validity is a date)."""
+    findings = validate_for_save(order)
+    is_goods = order.order_type is OrderType.GOODS
+
+    # --- required information (D130)
+    if is_goods and order.load_type is None:
+        findings.append(Finding(FindingCode.MISSING_LOAD_TYPE, "load_type"))
+    findings += _window_required(
+        "pickup",
+        order.pickup,
+        order.pickup_place,
+        (
+            FindingCode.MISSING_PICKUP_LOCATION,
+            FindingCode.MISSING_PICKUP_EARLIEST,
+            FindingCode.MISSING_PICKUP_LATEST,
+        ),
+    )
+    findings += _window_required(
+        "delivery",
+        order.delivery,
+        order.delivery_place,
+        (
+            FindingCode.MISSING_DELIVERY_LOCATION,
+            FindingCode.MISSING_DELIVERY_EARLIEST,
+            FindingCode.MISSING_DELIVERY_LATEST,
+        ),
+    )
+    if order.delivery_time_type is None:
+        findings.append(Finding(FindingCode.MISSING_DELIVERY_TIME_TYPE, "delivery_time_type"))
+    if is_goods and not order.lines:
+        findings.append(Finding(FindingCode.NO_GOODS_LINES, "lines"))
+    if not order.payer_set:
+        findings.append(Finding(FindingCode.MISSING_PAYER, "payer_customer_id"))
+    if order.customer_po_required and _blank(order.po_number):
+        findings.append(Finding(FindingCode.MISSING_PO_NUMBER, "po_number"))
+
+    # --- delivery before pickup, each window in its own place's time zone (not a CHECK)
+    pickup, delivery = order.pickup.complete(), order.delivery.complete()
+    pickup_tz, delivery_tz = order.pickup_place.timezone, order.delivery_place.timezone
+    if (
+        pickup is not None
+        and delivery is not None
+        and pickup_tz is not None
+        and delivery_tz is not None
+        and not skipped_clock_times(pickup, pickup_tz)
+        and not skipped_clock_times(delivery, delivery_tz)
+        and delivery_precedes_pickup(pickup, delivery, pickup_tz=pickup_tz, delivery_tz=delivery_tz)
+    ):
+        findings.append(Finding(FindingCode.DELIVERY_BEFORE_PICKUP, "delivery"))
+
+    # --- dangerous goods
+    for index, dg in enumerate(order.dangerous_goods):
+        findings += _dg_required_findings(index, dg)
+
+    # --- warnings
+    if is_goods and order.load_type is not None and order.lines:
+        metrics = compute_metrics([line.load for line in order.lines], factors)
+        suggestion = suggest_load_type(metrics.ldm, metrics.actual_weight_kg, limits)
+        if (
+            suggestion is not None
+            and _LOAD_TYPE_RANK[suggestion] > _LOAD_TYPE_RANK[order.load_type]
+        ):
+            findings.append(
+                Finding(FindingCode.LOAD_EXCEEDS_LOAD_TYPE, "load_type", suggestion.value)
+            )
+    if order.pickup_place.booking_required:
+        findings.append(Finding(FindingCode.PICKUP_BOOKING_REQUIRED, "pickup"))
+    if order.delivery_place.booking_required:
+        findings.append(Finding(FindingCode.DELIVERY_BOOKING_REQUIRED, "delivery"))
+    findings += _free_text_findings(order)
+    if any(line.odour_emitting for line in order.lines):
+        findings.append(Finding(FindingCode.ODOUR_EMITTING_GOODS, "lines"))
+    if order.dangerous_goods and order.goods_category in CARE_GOODS:
+        findings.append(Finding(FindingCode.ADR_WITH_FOOD, "goods_category"))
+    payer_codes = {
+        PayerWarning.FALLBACK: FindingCode.PAYER_FALLBACK,
+        PayerWarning.INCOTERMS_CHECK_LEG: FindingCode.PAYER_INCOTERMS_CHECK_LEG,
+    }
+    for note in order.payer_notes:
+        findings.append(Finding(payer_codes[note.warning], "payer_customer_id", note.detail))
+    if order.duplicate_open_order:
+        findings.append(Finding(FindingCode.DUPLICATE_OPEN_ORDER, "customer_reference"))
+    for effective in order.holds:
+        if not effective.hold.is_active:
+            continue
+        code = (
+            FindingCode.ORDER_HOLD_ACTIVE
+            if effective.origin is HoldOrigin.ORDER
+            else FindingCode.CUSTOMER_HOLD_ACTIVE
+        )
+        findings.append(Finding(code, None, effective.hold.category.value))
+    if (
+        order.status in (OrderStatus.QUOTE, OrderStatus.QUOTED)
+        and order.quote_valid_until is not None
+        and order.quote_valid_until < today
+    ):
+        findings.append(Finding(FindingCode.QUOTE_EXPIRED, "quote_valid_until"))
+    return findings

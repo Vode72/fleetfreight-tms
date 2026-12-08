@@ -11,6 +11,7 @@ from alembic.config import Config
 from sqlalchemy import Engine, text
 from sqlalchemy.exc import IntegrityError
 
+from tests.conftest import truncate
 from tests.test_registers_db import _carrier, _customer, _driver, _insert, _location, _own_carrier
 
 pytestmark = pytest.mark.usefixtures("clean_registers")
@@ -46,7 +47,8 @@ def test_new_rows_are_active_and_archiving_keeps_the_row(test_engine: Engine) ->
 
 
 def test_every_register_foreign_key_is_restrict(test_engine: Engine) -> None:
-    """D72: no register foreign key cascades or sets null (sessions -> users is not a register)."""
+    """D72: no register foreign key cascades or sets null (sessions -> users is not a register;
+    the order-internal exceptions are listed below)."""
     with test_engine.connect() as conn:
         rows = conn.execute(
             text(
@@ -64,7 +66,17 @@ def test_every_register_foreign_key_is_restrict(test_engine: Engine) -> None:
     }
     assert {r.conname for r in rows} == modelled  # none missing from the model, none extra
     assert len(rows) >= 15
-    assert {r.conname: r.confdeltype for r in rows if r.confdeltype != "r"} == {}
+    # The only exceptions are order-internal (2C-1a), not register rows: the child rows of an order
+    # go with their draft (c), a deleted draft clears the copy and cause references to it (n, D131)
+    # and the line of a dangerous goods row is checked at the end of the statement (a).
+    assert {r.conname: r.confdeltype for r in rows if r.confdeltype != "r"} == {
+        "fk_order_lines_order_id": "c",
+        "fk_dangerous_goods_order_id": "c",
+        "fk_temperature_requirements_order_id": "c",
+        "fk_dangerous_goods_order_line": "a",
+        "fk_orders_caused_by_order_id": "n",
+        "fk_orders_copied_from_order_id": "n",
+    }
 
 
 def test_referenced_rows_cannot_be_deleted(test_engine: Engine) -> None:
@@ -190,9 +202,7 @@ def test_upgrade_links_an_existing_own_carrier_and_downgrade_restores_it(
         assert [tuple(r) for r in own] == [("Demo Own Oy", "FI", "DEMO-FI-1")]
     finally:
         with test_engine.begin() as conn:
-            conn.execute(
-                text("TRUNCATE driver_qualifications, drivers, carriers, customers CASCADE")
-            )
+            truncate(conn, "driver_qualifications, drivers, carriers, customers")
         command.upgrade(cfg, "head")  # leave the shared test database migrated
 
 
@@ -210,7 +220,7 @@ def test_upgrade_refuses_an_own_carrier_without_an_own_company(test_engine: Engi
             command.upgrade(cfg, "f0c09cb23c9d")
     finally:
         with test_engine.begin() as conn:
-            conn.execute(text("TRUNCATE carriers CASCADE"))
+            truncate(conn, "carriers")
         command.upgrade(cfg, "head")
 
 

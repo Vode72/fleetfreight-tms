@@ -14,6 +14,7 @@ from sqlalchemy import (
     DateTime,
     ForeignKey,
     ForeignKeyConstraint,
+    Identity,
     Index,
     Integer,
     Numeric,
@@ -29,6 +30,7 @@ from sqlalchemy.dialects.postgresql import ARRAY, JSONB, UUID, ExcludeConstraint
 from sqlalchemy.orm import Mapped, mapped_column
 
 from db.session import Base
+from domain.audit import AuditAction, AuditEntityType
 from domain.carrier_rates import CarrierAgreement
 from domain.equipment import (
     LOAD_UNIT_ONLY_QUALIFICATIONS,
@@ -42,6 +44,7 @@ from domain.equipment import (
     PowerSource,
     TruckType,
 )
+from domain.holds import HoldCategory, HoldSource, HoldType
 from domain.insurance import InsuranceType
 from domain.lines import (
     ADR_CLASSES,
@@ -59,6 +62,25 @@ from domain.locations import (
     ParkingService,
     WashGrade,
     WashScope,
+)
+from domain.order_codes import ORDER_CODE_PATTERN
+from domain.order_states import CONFIRMED_STATES, NO_CODE_STATES, OrderStatus
+from domain.orders import (
+    CURRENCY_PATTERN,
+    TRANSPORT_CATEGORIES,
+    UN_NUMBER_PATTERN,
+    DangerousQuantityUnit,
+    FreightTerms,
+    GoodsCategory,
+    HighValueCategory,
+    Incoterm,
+    InstructionVisibility,
+    LoadType,
+    OrderSource,
+    OrderType,
+    PackingGroup,
+    PalletType,
+    PayerSource,
 )
 from domain.parties import (
     EORI_PATTERN,
@@ -85,6 +107,7 @@ from domain.restrictions import (
 )
 from domain.risks import DEMO_WAIT_NOTE, RISK_LEVELS, RiskSourceType, WaitDirection, WaitSourceType
 from domain.routing import OnwardMode
+from domain.time_types import TimeType
 
 
 def in_list(column: str, values: type[StrEnum]) -> str:
@@ -248,6 +271,10 @@ class Customer(Base):
         ),
         CheckConstraint(_matches("vat_id", VAT_ID_PATTERN), name="ck_customers_vat_id"),
         CheckConstraint(_matches("eori", EORI_PATTERN), name="ck_customers_eori"),
+        CheckConstraint(
+            in_list("default_delivery_time_type", TimeType),
+            name="ck_customers_default_delivery_time_type",
+        ),
         # At most one own company: a unique index over the rows of that type only.
         Index(
             "uq_customers_one_own_company",
@@ -284,6 +311,12 @@ class Customer(Base):
     # D121: internal note and a note printed on documents.
     note_internal: Mapped[str | None] = mapped_column(Text)
     note_documents: Mapped[str | None] = mapped_column(Text)
+    # D80: the delivery time type that new orders of this customer start with; NULL = none.
+    default_delivery_time_type: Mapped[str | None] = mapped_column(String(20))
+    # D130 (T60): every order of this customer needs a PO number to be confirmed.
+    po_required: Mapped[bool] = mapped_column(Boolean, server_default=text("false"))
+    # D130 (T11): an occasional customer, not a regular one.
+    is_occasional: Mapped[bool] = mapped_column(Boolean, server_default=text("false"))
     archived_at: Mapped[datetime | None] = _archived_at()
     created_at: Mapped[datetime] = _created_at()
     updated_at: Mapped[datetime] = _updated_at()
@@ -2549,3 +2582,626 @@ class LtlLinehaul(Base):
     note: Mapped[str | None] = mapped_column(Text)
     created_at: Mapped[datetime] = _created_at()
     updated_at: Mapped[datetime] = _updated_at()
+
+
+# --- Orders (2C-1a: D22, D36, D37, D40, D44, D54, D80, D116, D117, D121-D125, D129-D135).
+# No API yet. Triggers (append-only audit_log, immutable holds, draft-only deletion and fixed
+# order code and confirmation of orders, no TRUNCATE of audit_log and orders, a grow-only code
+# counter, no order hold on a draft or a quote) are in the migration; the models cannot express
+# them.
+
+_CONFIRMED_SQL = _sql_list([s.value for s in CONFIRMED_STATES])
+_NO_CODE_SQL = _sql_list([s.value for s in NO_CODE_STATES])
+_ADR_CLASSES_SQL = _sql_list(ADR_CLASSES)
+
+
+def _window_checks(prefix: str) -> tuple[CheckConstraint, ...]:
+    """Pickup and delivery windows: a time needs its date, and Latest is not before Earliest.
+
+    The window is in the place's local time (D80): a day and an optional clock time, so the
+    time columns are `time` without a zone. A date alone reads as 00:00 for Earliest and the end
+    of the day for Latest (`TimeBound.sort_key`). "Delivery before pickup" is not a CHECK: each
+    window has its own time zone (order_validation).
+    """
+    return (
+        CheckConstraint(
+            f"({prefix}_earliest_time IS NULL OR {prefix}_earliest_date IS NOT NULL)"
+            f" AND ({prefix}_latest_time IS NULL OR {prefix}_latest_date IS NOT NULL)",
+            name=f"ck_orders_{prefix}_time_needs_date",
+        ),
+        CheckConstraint(
+            f"({prefix}_earliest_date, coalesce({prefix}_earliest_time, TIME '00:00'))"
+            f" <= ({prefix}_latest_date, coalesce({prefix}_latest_time, TIME '23:59:59.999999'))",
+            name=f"ck_orders_{prefix}_window_order",
+        ),
+    )
+
+
+class Order(Base):
+    """An order (D54): every drive is an order. Chain, code and required fields: domain.order_*.
+
+    A draft may be incomplete: only the customer is required, and the shape CHECKs apply to the
+    values that are given. From `open` on (CONFIRMED_STATES) the order code, both places, both
+    windows and the delivery time type are required, and a goods order has a load type; the other
+    confirmation rules (payer, PO, goods lines) are in `domain.order_validation`. A draft and a
+    quote are the only orders that may be deleted (trigger). Windows are local times of the place:
+    a date and an optional clock time (D80).
+    """
+
+    __tablename__ = "orders"
+    __table_args__ = (
+        UniqueConstraint("order_code", name="uq_orders_order_code"),
+        CheckConstraint(in_list("status", OrderStatus), name="ck_orders_status"),
+        CheckConstraint(in_list("order_type", OrderType), name="ck_orders_order_type"),
+        CheckConstraint(in_list("load_type", LoadType), name="ck_orders_load_type"),
+        CheckConstraint(in_list("source", OrderSource), name="ck_orders_source"),
+        CheckConstraint(in_list("freight_terms", FreightTerms), name="ck_orders_freight_terms"),
+        CheckConstraint(in_list("incoterms", Incoterm), name="ck_orders_incoterms"),
+        CheckConstraint(in_list("goods_category", GoodsCategory), name="ck_orders_goods_category"),
+        CheckConstraint(
+            in_list("high_value_category", HighValueCategory), name="ck_orders_high_value_category"
+        ),
+        CheckConstraint(in_list("payer_source", PayerSource), name="ck_orders_payer_source"),
+        CheckConstraint(
+            in_list("pickup_instruction_visibility", InstructionVisibility),
+            name="ck_orders_pickup_instruction_visibility",
+        ),
+        CheckConstraint(
+            in_list("delivery_instruction_visibility", InstructionVisibility),
+            name="ck_orders_delivery_instruction_visibility",
+        ),
+        CheckConstraint(
+            in_list("delivery_time_type", TimeType), name="ck_orders_delivery_time_type"
+        ),
+        # D130: the code exists exactly in the states that had one: not in draft, quote, quoted,
+        # received and rejected, in all the others (a cancelled order included).
+        CheckConstraint(
+            _matches("order_code", ORDER_CODE_PATTERN), name="ck_orders_order_code_format"
+        ),
+        CheckConstraint(
+            f"(order_code IS NULL) = (status IN ({_NO_CODE_SQL}))",
+            name="ck_orders_order_code_state",
+        ),
+        # D54: only a goods order has a load type; a confirmed goods order must have one.
+        CheckConstraint(
+            "load_type IS NULL OR order_type = 'goods'", name="ck_orders_load_type_goods"
+        ),
+        CheckConstraint(
+            f"order_type <> 'goods' OR load_type IS NOT NULL OR status NOT IN ({_CONFIRMED_SQL})",
+            name="ck_orders_load_type_required",
+        ),
+        *_window_checks("pickup"),
+        *_window_checks("delivery"),
+        # D80, D82: the structure of the delivery window for its time type, as in
+        # domain.time_types.DeliveryTime. Applied once both days are given.
+        CheckConstraint(
+            "delivery_time_type IS DISTINCT FROM 'FIX' OR delivery_earliest_date IS NULL"
+            " OR delivery_latest_date IS NULL"
+            " OR (delivery_earliest_date = delivery_latest_date"
+            " AND (delivery_earliest_time IS NULL) = (delivery_latest_time IS NULL))",
+            name="ck_orders_delivery_fix",
+        ),
+        CheckConstraint(
+            "delivery_time_type IS DISTINCT FROM 'TERMIN' OR delivery_latest_date IS NULL"
+            " OR delivery_latest_time IS NOT NULL",
+            name="ck_orders_delivery_termin",
+        ),
+        # D130: from open on, the places, the windows and the delivery time type are required.
+        CheckConstraint(
+            f"status NOT IN ({_CONFIRMED_SQL}) OR (pickup_location_id IS NOT NULL"
+            " AND pickup_earliest_date IS NOT NULL AND pickup_latest_date IS NOT NULL)",
+            name="ck_orders_confirmed_pickup",
+        ),
+        CheckConstraint(
+            f"status NOT IN ({_CONFIRMED_SQL}) OR (delivery_location_id IS NOT NULL"
+            " AND delivery_earliest_date IS NOT NULL AND delivery_latest_date IS NOT NULL"
+            " AND delivery_time_type IS NOT NULL)",
+            name="ck_orders_confirmed_delivery",
+        ),
+        CheckConstraint(
+            "declared_value_cents IS NULL OR declared_value_cents >= 0",
+            name="ck_orders_declared_value",
+        ),
+        CheckConstraint(
+            "(declared_value_cents IS NULL) = (declared_value_currency IS NULL)",
+            name="ck_orders_declared_value_currency_given",
+        ),
+        CheckConstraint(
+            _matches("declared_value_currency", CURRENCY_PATTERN),
+            name="ck_orders_declared_value_currency",
+        ),
+        # D50, D124: a reason exactly in the state that needs it, and never blank.
+        CheckConstraint(
+            "(status = 'cancelled') = (cancel_reason IS NOT NULL)"
+            " AND (cancel_reason IS NULL OR btrim(cancel_reason) <> '')",
+            name="ck_orders_cancel_reason",
+        ),
+        CheckConstraint(
+            "(status = 'rejected') = (reject_reason IS NOT NULL)"
+            " AND (reject_reason IS NULL OR btrim(reject_reason) <> '')",
+            name="ck_orders_reject_reason",
+        ),
+        # D130: the confirmation time and its snapshot exist from confirmation on.
+        CheckConstraint(
+            f"(confirmed_at IS NOT NULL) = (status IN ({_CONFIRMED_SQL}))",
+            name="ck_orders_confirmed_at_state",
+        ),
+        CheckConstraint(
+            "(confirmed_at IS NULL) = (confirmed_snapshot IS NULL)",
+            name="ck_orders_confirmed_snapshot",
+        ),
+        CheckConstraint(
+            "caused_by_order_id IS NULL OR caused_by_order_id <> id",
+            name="ck_orders_caused_by_not_self",
+        ),
+        CheckConstraint(
+            "copied_from_order_id IS NULL OR copied_from_order_id <> id",
+            name="ck_orders_copied_from_not_self",
+        ),
+        CheckConstraint(
+            "split_from_order_id IS NULL OR split_from_order_id <> id",
+            name="ck_orders_split_from_not_self",
+        ),
+        CheckConstraint(
+            _not_blank("customer_reference"), name="ck_orders_customer_reference_not_blank"
+        ),
+        CheckConstraint(_not_blank("po_number"), name="ck_orders_po_number_not_blank"),
+        Index("ix_orders_status", "status"),
+        Index("ix_orders_customer_id", "customer_id"),
+        Index("ix_orders_customer_reference", "customer_id", "customer_reference"),
+        Index("ix_orders_contact_id", "contact_id"),
+        Index("ix_orders_payer_customer_id", "payer_customer_id"),
+        Index("ix_orders_shipper_customer_id", "shipper_customer_id"),
+        Index("ix_orders_consignee_customer_id", "consignee_customer_id"),
+        Index("ix_orders_pickup_location_id", "pickup_location_id"),
+        Index("ix_orders_delivery_location_id", "delivery_location_id"),
+        Index("ix_orders_pickup_earliest_date", "pickup_earliest_date"),
+        Index("ix_orders_caused_by_order_id", "caused_by_order_id"),
+        Index("ix_orders_copied_from_order_id", "copied_from_order_id"),
+        Index("ix_orders_split_from_order_id", "split_from_order_id"),
+    )
+
+    id: Mapped[uuid.UUID] = _uuid_pk()
+    # NULL until the order is confirmed or a quote or received order is accepted (D130, D124).
+    order_code: Mapped[str | None] = mapped_column(String(20))
+    status: Mapped[str] = mapped_column(String(20), server_default=OrderStatus.DRAFT.value)
+    order_type: Mapped[str] = mapped_column(String(20), server_default=OrderType.GOODS.value)
+    # FTL / PTL / LTL; only goods orders (D54); the system suggests, the dispatcher decides.
+    load_type: Mapped[str | None] = mapped_column(String(3))
+    source: Mapped[str] = mapped_column(String(10), server_default=OrderSource.MANUAL.value)
+    # D124: how long a quote (or quoted) order is valid; an expired one is only a warning.
+    quote_valid_until: Mapped[date | None] = mapped_column(Date)
+    # The ordering customer: the only required value of a draft (D131).
+    customer_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), _fk("customers.id", "fk_orders_customer_id")
+    )
+    contact_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), _fk("contacts.id", "fk_orders_contact_id")
+    )
+    # D54, D130: the freight payer (a customer, or the own company for an internal order).
+    payer_customer_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), _fk("customers.id", "fk_orders_payer_customer_id")
+    )
+    payer_source: Mapped[str] = mapped_column(String(10), server_default=PayerSource.DERIVED.value)
+    # T8: the shipper and the consignee as parties, apart from the pickup and delivery places.
+    shipper_customer_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), _fk("customers.id", "fk_orders_shipper_customer_id")
+    )
+    consignee_customer_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), _fk("customers.id", "fk_orders_consignee_customer_id")
+    )
+    pickup_location_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), _fk("locations.id", "fk_orders_pickup_location_id")
+    )
+    delivery_location_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), _fk("locations.id", "fk_orders_delivery_location_id")
+    )
+    # Pickup and delivery windows (D80): Earliest and Latest as a day and an optional clock time,
+    # local time at the place. Pickup is a recommendation; delivery's time type says what binds.
+    pickup_earliest_date: Mapped[date | None] = mapped_column(Date)
+    pickup_earliest_time: Mapped[time | None] = mapped_column(Time)
+    pickup_latest_date: Mapped[date | None] = mapped_column(Date)
+    pickup_latest_time: Mapped[time | None] = mapped_column(Time)
+    delivery_earliest_date: Mapped[date | None] = mapped_column(Date)
+    delivery_earliest_time: Mapped[time | None] = mapped_column(Time)
+    delivery_latest_date: Mapped[date | None] = mapped_column(Date)
+    delivery_latest_time: Mapped[time | None] = mapped_column(Time)
+    delivery_time_type: Mapped[str | None] = mapped_column(String(20))
+    customer_reference: Mapped[str | None] = mapped_column(String(100))
+    po_number: Mapped[str | None] = mapped_column(String(100))
+    freight_terms: Mapped[str | None] = mapped_column(String(10))
+    incoterms: Mapped[str | None] = mapped_column(String(3))
+    goods_category: Mapped[str | None] = mapped_column(String(20))
+    # D135: a high-risk goods group (D121); goods_category stays, e.g. alcohol is also food.
+    high_value_category: Mapped[str | None] = mapped_column(String(20))
+    # D36, D135: requirements for the load unit, named like the load_units columns.
+    tail_lift: Mapped[bool] = mapped_column(Boolean, server_default=text("false"))
+    xl_certified: Mapped[bool] = mapped_column(Boolean, server_default=text("false"))
+    coil_well: Mapped[bool] = mapped_column(Boolean, server_default=text("false"))
+    tir_cable: Mapped[bool] = mapped_column(Boolean, server_default=text("false"))
+    top_loading: Mapped[bool] = mapped_column(Boolean, server_default=text("false"))
+    # The customs flag (D48); the customs declarations come later.
+    customs_required: Mapped[bool] = mapped_column(Boolean, server_default=text("false"))
+    # D121: the declared value of the goods and its currency (both or neither).
+    declared_value_cents: Mapped[int | None] = mapped_column(BigInteger)
+    declared_value_currency: Mapped[str | None] = mapped_column(String(3))
+    note_internal: Mapped[str | None] = mapped_column(Text)
+    # For the transport order and the driver's instructions (D99).
+    note_carrier: Mapped[str | None] = mapped_column(Text)
+    # For the freight exchange (I51; used later).
+    note_freight_exchange: Mapped[str | None] = mapped_column(Text)
+    pickup_instruction: Mapped[str | None] = mapped_column(Text)
+    pickup_instruction_visibility: Mapped[str] = mapped_column(
+        String(10), server_default=InstructionVisibility.INTERNAL.value
+    )
+    delivery_instruction: Mapped[str | None] = mapped_column(Text)
+    delivery_instruction_visibility: Mapped[str] = mapped_column(
+        String(10), server_default=InstructionVisibility.INTERNAL.value
+    )
+    # D54: the order that caused this one (a wash caused by the previous load). A deleted draft
+    # clears the references to it (D131).
+    caused_by_order_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("orders.id", ondelete="SET NULL", name="fk_orders_caused_by_order_id"),
+    )
+    copied_from_order_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("orders.id", ondelete="SET NULL", name="fk_orders_copied_from_order_id"),
+    )
+    # D22, D135: a partly handled order is split in two and both parts point at the original;
+    # the original is never deleted (the logic comes in 2C-2).
+    split_from_order_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), _fk("orders.id", "fk_orders_split_from_order_id")
+    )
+    # D130: when, by whom and with which original values the order was confirmed.
+    confirmed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    confirmed_by: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), _fk("users.id", "fk_orders_confirmed_by")
+    )
+    confirmed_snapshot: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
+    cancel_reason: Mapped[str | None] = mapped_column(Text)
+    reject_reason: Mapped[str | None] = mapped_column(Text)
+    # D116 audit columns.
+    created_by: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), _fk("users.id", "fk_orders_created_by")
+    )
+    updated_by: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), _fk("users.id", "fk_orders_updated_by")
+    )
+    created_at: Mapped[datetime] = _created_at()
+    updated_at: Mapped[datetime] = _updated_at()
+
+
+def _cascade_fk(column: str, name: str) -> ForeignKey:
+    """A child row of an order goes with its order (only a draft or a quote is ever deleted)."""
+    return ForeignKey(column, ondelete="CASCADE", name=name)
+
+
+class OrderLine(Base):
+    """A goods line (D130, D135). Every value is optional so that a draft may be incomplete.
+
+    `weight_kg` is the gross weight of the whole line; the dimensions are per package, in
+    centimetres. `volume_m3`, `declared_ldm` and `declared_pallet_places` are line totals; the
+    declared values override the ones computed from the dimensions (domain.load_metrics).
+    """
+
+    __tablename__ = "order_lines"
+    __table_args__ = (
+        UniqueConstraint("order_id", "line_no", name="uq_order_lines_order_line_no"),
+        # Target of the composite foreign key that ties a dangerous goods row to its own order.
+        UniqueConstraint("order_id", "id", name="uq_order_lines_order_id_id"),
+        CheckConstraint("line_no >= 1", name="ck_order_lines_line_no"),
+        CheckConstraint(in_list("pallet_type", PalletType), name="ck_order_lines_pallet_type"),
+        CheckConstraint("quantity IS NULL OR quantity > 0", name="ck_order_lines_quantity"),
+        CheckConstraint(
+            "inner_quantity IS NULL OR inner_quantity > 0", name="ck_order_lines_inner_quantity"
+        ),
+        CheckConstraint(
+            "(length_cm IS NULL OR length_cm > 0) AND (width_cm IS NULL OR width_cm > 0)"
+            " AND (height_cm IS NULL OR height_cm > 0)",
+            name="ck_order_lines_dimensions",
+        ),
+        CheckConstraint("weight_kg IS NULL OR weight_kg > 0", name="ck_order_lines_weight"),
+        CheckConstraint("volume_m3 IS NULL OR volume_m3 > 0", name="ck_order_lines_volume"),
+        CheckConstraint(
+            "declared_ldm IS NULL OR declared_ldm > 0", name="ck_order_lines_declared_ldm"
+        ),
+        CheckConstraint(
+            "declared_pallet_places IS NULL OR declared_pallet_places > 0",
+            name="ck_order_lines_declared_pallet_places",
+        ),
+        CheckConstraint(_not_blank("description"), name="ck_order_lines_description_not_blank"),
+        CheckConstraint(_not_blank("package_type"), name="ck_order_lines_package_type_not_blank"),
+        CheckConstraint(
+            _not_blank("inner_package_type"), name="ck_order_lines_inner_package_type_not_blank"
+        ),
+    )
+
+    id: Mapped[uuid.UUID] = _uuid_pk()
+    order_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), _cascade_fk("orders.id", "fk_order_lines_order_id")
+    )
+    line_no: Mapped[int] = mapped_column(SmallInteger)
+    description: Mapped[str | None] = mapped_column(Text)
+    # Kind of package (pallet, carton, drum, ...) and how many.
+    package_type: Mapped[str | None] = mapped_column(String(30))
+    quantity: Mapped[int | None] = mapped_column(Integer)
+    # T16: a packages-in-package count and type (e.g. 12 cartons on the pallet).
+    inner_quantity: Mapped[int | None] = mapped_column(Integer)
+    inner_package_type: Mapped[str | None] = mapped_column(String(30))
+    pallet_type: Mapped[str | None] = mapped_column(String(10))
+    length_cm: Mapped[int | None] = mapped_column(Integer, comment="Per package, centimetres")
+    width_cm: Mapped[int | None] = mapped_column(Integer, comment="Per package, centimetres")
+    height_cm: Mapped[int | None] = mapped_column(Integer, comment="Per package, centimetres")
+    weight_kg: Mapped[Decimal | None] = mapped_column(
+        Numeric(10, 2), comment="Gross weight of the whole line, kilograms"
+    )
+    volume_m3: Mapped[Decimal | None] = mapped_column(
+        Numeric(8, 3), comment="Volume of the whole line, cubic metres"
+    )
+    # D135: declared values override the computed ones, e.g. an FTL without dimensions.
+    declared_ldm: Mapped[Decimal | None] = mapped_column(
+        Numeric(5, 2), comment="Loading metres of the whole line; overrides the computed value"
+    )
+    declared_pallet_places: Mapped[int | None] = mapped_column(
+        Integer, comment="Pallet places of the whole line; overrides the computed value"
+    )
+    stackable: Mapped[bool] = mapped_column(Boolean, server_default=text("false"))
+    marks: Mapped[str | None] = mapped_column(Text)
+    # D110: odour-spreading and odour-sensitive goods, per line.
+    odour_emitting: Mapped[bool] = mapped_column(Boolean, server_default=text("false"))
+    odour_sensitive: Mapped[bool] = mapped_column(Boolean, server_default=text("false"))
+    created_at: Mapped[datetime] = _created_at()
+    updated_at: Mapped[datetime] = _updated_at()
+
+
+class DangerousGood(Base):
+    """A dangerous goods row of an order, optionally tied to one of its lines (D44, D46).
+
+    A draft may be incomplete: the UN number and class may be empty, and the shape CHECKs apply to
+    the values that are given. What confirmation requires is in domain.order_validation. Class 1
+    is allowed in the database; D110 stops it at confirmation. The tunnel code is free text.
+    """
+
+    __tablename__ = "dangerous_goods"
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["order_id", "order_line_id"],
+            ["order_lines.order_id", "order_lines.id"],
+            name="fk_dangerous_goods_order_line",
+        ),
+        CheckConstraint(
+            _matches("un_number", UN_NUMBER_PATTERN), name="ck_dangerous_goods_un_number"
+        ),
+        CheckConstraint(
+            f"hazard_class IN ({_ADR_CLASSES_SQL})", name="ck_dangerous_goods_hazard_class"
+        ),
+        CheckConstraint(
+            f"subsidiary_hazards::varchar[] <@ ARRAY[{_ADR_CLASSES_SQL}]::varchar[]",
+            name="ck_dangerous_goods_subsidiary_hazards",
+        ),
+        CheckConstraint(
+            in_list("packing_group", PackingGroup), name="ck_dangerous_goods_packing_group"
+        ),
+        CheckConstraint(
+            f"transport_category IN ({', '.join(str(c) for c in TRANSPORT_CATEGORIES)})",
+            name="ck_dangerous_goods_transport_category",
+        ),
+        CheckConstraint(
+            in_list("quantity_unit", DangerousQuantityUnit), name="ck_dangerous_goods_quantity_unit"
+        ),
+        CheckConstraint("quantity IS NULL OR quantity > 0", name="ck_dangerous_goods_quantity"),
+        CheckConstraint(
+            "package_count IS NULL OR package_count > 0", name="ck_dangerous_goods_package_count"
+        ),
+        # Limited quantity (LQ) and excepted quantity (EQ) are alternative exemptions.
+        CheckConstraint(
+            "NOT (limited_quantity AND excepted_quantity)", name="ck_dangerous_goods_lq_eq"
+        ),
+        CheckConstraint(
+            _not_blank("proper_shipping_name"), name="ck_dangerous_goods_name_not_blank"
+        ),
+        CheckConstraint(
+            _not_blank("package_type"), name="ck_dangerous_goods_package_type_not_blank"
+        ),
+        CheckConstraint(_not_blank("tunnel_code"), name="ck_dangerous_goods_tunnel_code_not_blank"),
+        Index("ix_dangerous_goods_order_id", "order_id"),
+    )
+
+    id: Mapped[uuid.UUID] = _uuid_pk()
+    order_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), _cascade_fk("orders.id", "fk_dangerous_goods_order_id")
+    )
+    order_line_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True))
+    un_number: Mapped[str | None] = mapped_column(String(4))
+    proper_shipping_name: Mapped[str | None] = mapped_column(String(300))
+    hazard_class: Mapped[str | None] = mapped_column(String(3))
+    # Subsidiary hazard classes (the secondary warning labels).
+    subsidiary_hazards: Mapped[list[str]] = mapped_column(
+        ARRAY(String(3)), server_default=text("'{}'::varchar[]")
+    )
+    packing_group: Mapped[str | None] = mapped_column(String(3))
+    package_count: Mapped[int | None] = mapped_column(Integer)
+    package_type: Mapped[str | None] = mapped_column(String(50))
+    quantity: Mapped[Decimal | None] = mapped_column(Numeric(12, 3))
+    quantity_unit: Mapped[str | None] = mapped_column(String(2))
+    # ADR 1.1.3.6 transport category 0-4; empty for limited and excepted quantities.
+    transport_category: Mapped[int | None] = mapped_column(SmallInteger)
+    # Free text, not tied to the tunnel categories (D46).
+    tunnel_code: Mapped[str | None] = mapped_column(String(20))
+    environmentally_hazardous: Mapped[bool] = mapped_column(Boolean, server_default=text("false"))
+    limited_quantity: Mapped[bool] = mapped_column(Boolean, server_default=text("false"))
+    excepted_quantity: Mapped[bool] = mapped_column(Boolean, server_default=text("false"))
+    created_at: Mapped[datetime] = _created_at()
+    updated_at: Mapped[datetime] = _updated_at()
+
+
+class TemperatureRequirement(Base):
+    """The only temperature requirement of an order (D121); no row = no requirement.
+
+    A range, a one-sided limit or only a setpoint; at least one of the three. The setpoint is
+    required only when instructions are sent to a thermo (D99). No plausibility limits: the
+    columns hold what the customer asks.
+    """
+
+    __tablename__ = "temperature_requirements"
+    __table_args__ = (
+        UniqueConstraint("order_id", name="uq_temperature_requirements_order_id"),
+        CheckConstraint(
+            "num_nonnulls(temp_setpoint_c, temp_min_c, temp_max_c) >= 1",
+            name="ck_temperature_requirements_any_value",
+        ),
+        CheckConstraint(
+            "temp_min_c IS NULL OR temp_max_c IS NULL OR temp_min_c <= temp_max_c",
+            name="ck_temperature_requirements_min_max",
+        ),
+        CheckConstraint(
+            "(temp_min_c IS NULL OR temp_setpoint_c IS NULL OR temp_setpoint_c >= temp_min_c)"
+            " AND (temp_max_c IS NULL OR temp_setpoint_c IS NULL OR temp_setpoint_c <= temp_max_c)",
+            name="ck_temperature_requirements_setpoint_in_range",
+        ),
+        CheckConstraint(
+            "temp_tolerance_min IS NULL OR temp_tolerance_min >= 0",
+            name="ck_temperature_requirements_tolerance",
+        ),
+    )
+
+    id: Mapped[uuid.UUID] = _uuid_pk()
+    order_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), _cascade_fk("orders.id", "fk_temperature_requirements_order_id")
+    )
+    temp_setpoint_c: Mapped[Decimal | None] = mapped_column(Numeric(4, 1))
+    temp_min_c: Mapped[Decimal | None] = mapped_column(Numeric(4, 1))
+    temp_max_c: Mapped[Decimal | None] = mapped_column(Numeric(4, 1))
+    # How many minutes a limit may be exceeded before it is a deviation.
+    temp_tolerance_min: Mapped[int | None] = mapped_column(Integer)
+    precool_required: Mapped[bool] = mapped_column(Boolean, server_default=text("false"))
+    gdp: Mapped[bool] = mapped_column(Boolean, server_default=text("false"))
+    created_at: Mapped[datetime] = _created_at()
+    updated_at: Mapped[datetime] = _updated_at()
+
+
+class OrderCodeCounter(Base):
+    """The running number of an order code series (D130).
+
+    The next number is reserved with a row lock inside the confirming transaction
+    (`db/order_codes.py`), so the series has no gaps: a rollback returns the number. A trigger
+    keeps the number from ever decreasing and the row from being deleted.
+    """
+
+    __tablename__ = "order_code_counters"
+    __table_args__ = (
+        CheckConstraint("series ~ '^[A-Z]{2,10}$'", name="ck_order_code_counters_series"),
+        CheckConstraint("next_number >= 1", name="ck_order_code_counters_next_number"),
+    )
+
+    series: Mapped[str] = mapped_column(String(10), primary_key=True)
+    next_number: Mapped[int] = mapped_column(BigInteger, server_default=text("1"))
+    updated_at: Mapped[datetime] = _updated_at()
+
+
+class AuditLog(Base):
+    """Field-level change log (D129). Append-only: triggers refuse UPDATE, DELETE and TRUNCATE.
+
+    The rows are made by `domain.audit` and written in the same transaction as the change.
+    `entity_id` has no foreign key, so the rows outlive a deleted draft (D131). `changed_by` is
+    NULL for a change made by the system. Of old_value / new_value, a JSON null means "no value";
+    SQL NULL means "not applicable" (a create has no old value, a delete no new one).
+    """
+
+    __tablename__ = "audit_log"
+    __table_args__ = (
+        CheckConstraint(in_list("entity_type", AuditEntityType), name="ck_audit_log_entity_type"),
+        CheckConstraint(in_list("action", AuditAction), name="ck_audit_log_action"),
+        CheckConstraint(
+            "(action = 'update' AND field IS NOT NULL AND old_value IS NOT NULL"
+            " AND new_value IS NOT NULL)"
+            " OR (action = 'create' AND field IS NULL AND old_value IS NULL"
+            " AND new_value IS NOT NULL)"
+            " OR (action = 'delete' AND field IS NULL AND old_value IS NOT NULL"
+            " AND new_value IS NULL)",
+            name="ck_audit_log_shape",
+        ),
+        Index("ix_audit_log_entity", "entity_type", "entity_id", "changed_at"),
+        Index("ix_audit_log_request_id", "request_id"),
+    )
+
+    id: Mapped[int] = mapped_column(BigInteger, Identity(), primary_key=True)
+    entity_type: Mapped[str] = mapped_column(String(30))
+    entity_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True))
+    action: Mapped[str] = mapped_column(String(10))
+    field: Mapped[str | None] = mapped_column(String(100))
+    old_value: Mapped[Any | None] = mapped_column(JSONB)
+    new_value: Mapped[Any | None] = mapped_column(JSONB)
+    changed_by: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), _fk("users.id", "fk_audit_log_changed_by")
+    )
+    changed_at: Mapped[datetime] = _created_at()
+    # The changes of one save share a request id.
+    request_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True))
+
+
+class Hold(Base):
+    """A hold (D117, D125): stops planning, execution or invoicing until released with a reason.
+
+    Exactly one target: customer, carrier or order (trip and job come in 2C-2, invoice in 2C-3,
+    with this CHECK widened). A hold is never deleted or edited, only released (trigger): the
+    `released_*` columns and the comment may change once. The system may set a hold but never
+    releases one (rule 8). Inheritance to orders is computed (domain.holds), not stored.
+    """
+
+    __tablename__ = "holds"
+    __table_args__ = (
+        CheckConstraint(
+            "num_nonnulls(customer_id, carrier_id, order_id) = 1", name="ck_holds_one_target"
+        ),
+        CheckConstraint(in_list("hold_type", HoldType), name="ck_holds_hold_type"),
+        CheckConstraint(in_list("category", HoldCategory), name="ck_holds_category"),
+        CheckConstraint(in_list("source", HoldSource), name="ck_holds_source"),
+        CheckConstraint("btrim(reason) <> ''", name="ck_holds_reason_not_blank"),
+        # A hand-made hold names the person who set it.
+        CheckConstraint(
+            "source <> 'manual' OR created_by IS NOT NULL", name="ck_holds_manual_creator"
+        ),
+        # A release is complete (person, time, reason) or absent.
+        CheckConstraint(
+            "(released_at IS NULL) = (released_by IS NULL)"
+            " AND (released_at IS NULL) = (release_reason IS NULL)",
+            name="ck_holds_release_complete",
+        ),
+        CheckConstraint(
+            "release_reason IS NULL OR btrim(release_reason) <> ''",
+            name="ck_holds_release_reason_not_blank",
+        ),
+        Index("ix_holds_customer_id", "customer_id"),
+        Index("ix_holds_carrier_id", "carrier_id"),
+        Index("ix_holds_order_id", "order_id"),
+    )
+
+    id: Mapped[uuid.UUID] = _uuid_pk()
+    customer_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), _fk("customers.id", "fk_holds_customer_id")
+    )
+    carrier_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), _fk("carriers.id", "fk_holds_carrier_id")
+    )
+    order_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), _fk("orders.id", "fk_holds_order_id")
+    )
+    hold_type: Mapped[str] = mapped_column(String(10))
+    category: Mapped[str] = mapped_column(String(20))
+    reason: Mapped[str] = mapped_column(Text)
+    source: Mapped[str] = mapped_column(String(20), server_default=HoldSource.MANUAL.value)
+    # The row that caused a system hold (a deviation or a customs event); no foreign key, since
+    # those tables come later and differ per source.
+    source_ref: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True))
+    created_by: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), _fk("users.id", "fk_holds_created_by")
+    )
+    created_at: Mapped[datetime] = _created_at()
+    released_by: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), _fk("users.id", "fk_holds_released_by")
+    )
+    released_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    release_reason: Mapped[str | None] = mapped_column(Text)
+    comment: Mapped[str | None] = mapped_column(Text)

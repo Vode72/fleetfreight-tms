@@ -8,12 +8,17 @@ from domain.time_types import (
     PRIORITY,
     CheckLevel,
     DeliveryTime,
+    DeliveryTimeProblem,
     TimeBound,
     TimeCheckReason,
     TimeType,
     TimeWindow,
+    delivery_precedes_pickup,
+    delivery_time_problem,
     evaluate,
     priority,
+    skipped_clock_times,
+    validate_window_in_zone,
 )
 
 HEL = ZoneInfo("Europe/Helsinki")
@@ -597,3 +602,69 @@ def test_handling_duration_only_affects_termin(delivery: DeliveryTime) -> None:
     without = evaluate(delivery, arrival, HEL)
     with_duration = evaluate(delivery, arrival, HEL, handling_duration=timedelta(hours=3))
     assert with_duration == without
+
+
+# --- saving an order (2C-1a): structure problems and skipped clock times --------------------
+
+
+def test_delivery_time_problems_match_the_constructor_errors() -> None:
+    day, other = day_bound(12, 12), day_bound(13, 12)
+    timed = bound(10, 0, 12, 12)
+    assert delivery_time_problem(TimeType.FIX, day, other) is DeliveryTimeProblem.FIX_DAYS_DIFFER
+    assert (
+        delivery_time_problem(TimeType.FIX, timed, day_bound(12, 12))
+        is DeliveryTimeProblem.FIX_CLOCK_TIME_MISMATCH
+    )
+    assert (
+        delivery_time_problem(TimeType.TERMIN, day, day_bound(12, 12))
+        is DeliveryTimeProblem.TERMIN_NEEDS_CLOCK_TIME
+    )
+    assert delivery_time_problem(TimeType.FIX, day, day) is None
+    assert delivery_time_problem(TimeType.FIX, timed, timed) is None
+    assert delivery_time_problem(TimeType.TERMIN, day, timed) is None
+    assert delivery_time_problem(TimeType.ETA, day, other) is None
+    assert delivery_time_problem(TimeType.TO_BE_AGREED, day, other) is None
+    with pytest.raises(ValueError, match="same date"):
+        DeliveryTime(TimeType.FIX, TimeWindow(day, other))
+
+
+def test_skipped_clock_times_in_the_places_zone() -> None:
+    gap = TimeBound(date(2026, 3, 29), time(3, 30))
+    window = TimeWindow(gap, TimeBound(date(2026, 3, 29), time(5)))
+    assert skipped_clock_times(window, HEL) == (gap,)
+    assert skipped_clock_times(window, BER) == ()  # Berlin skips 02:00-03:00 instead
+    assert skipped_clock_times(window, ZoneInfo("UTC")) == ()
+    with pytest.raises(ValueError, match="does not exist"):
+        validate_window_in_zone(window, HEL)
+    validate_window_in_zone(window, BER)
+
+
+def test_a_date_only_bound_and_a_repeated_time_are_never_skipped() -> None:
+    date_only = TimeWindow(TimeBound(date(2026, 3, 29)), TimeBound(date(2026, 3, 29)))
+    assert skipped_clock_times(date_only, HEL) == ()
+    repeated = TimeWindow(
+        TimeBound(date(2026, 10, 25), time(3, 30)), TimeBound(date(2026, 10, 25), time(4))
+    )
+    assert skipped_clock_times(repeated, HEL) == ()
+
+
+def test_delivery_precedes_pickup_reads_each_window_in_its_own_zone() -> None:
+    pickup = TimeWindow(bound(9, 0, 11, 12), bound(12, 0, 11, 12))  # Helsinki 09:00 = 07:00 UTC
+    late_enough = TimeWindow(bound(7, 0, 11, 12), bound(8, 30, 11, 12))  # Berlin 08:30 = 07:30 UTC
+    too_early = TimeWindow(bound(7, 0, 11, 12), bound(7, 30, 11, 12))  # Berlin 07:30 = 06:30 UTC
+    assert not delivery_precedes_pickup(pickup, late_enough, pickup_tz=HEL, delivery_tz=BER)
+    assert delivery_precedes_pickup(pickup, too_early, pickup_tz=HEL, delivery_tz=BER)
+    # Read in one zone, the later of the two would look early too: Helsinki 08:30 < 09:00.
+    assert delivery_precedes_pickup(pickup, late_enough, pickup_tz=HEL, delivery_tz=HEL)
+
+
+def test_delivery_on_the_pickup_day_does_not_precede_it() -> None:
+    day = TimeWindow(day_bound(11, 12), day_bound(11, 12))
+    assert not delivery_precedes_pickup(day, day, pickup_tz=HEL, delivery_tz=BER)
+    # Pickup the next whole day: the delivery day is over before the pickup begins.
+    next_day = TimeWindow(day_bound(12, 12), day_bound(12, 12))
+    assert delivery_precedes_pickup(next_day, day, pickup_tz=HEL, delivery_tz=HEL)
+    # A delivery that ends at a clock time exactly when the pickup starts touches it: fine.
+    pickup = TimeWindow(bound(10, 0, 11, 12), bound(12, 0, 11, 12))
+    touching = TimeWindow(bound(8, 0, 11, 12), bound(10, 0, 11, 12))
+    assert not delivery_precedes_pickup(pickup, touching, pickup_tz=HEL, delivery_tz=HEL)

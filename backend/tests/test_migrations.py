@@ -1,11 +1,23 @@
 from datetime import date
 from pathlib import Path
+from typing import Any
 
 import pytest
 from alembic import command
 from alembic.config import Config
 from sqlalchemy import Engine, inspect, text
 from sqlalchemy.exc import IntegrityError
+
+from tests.conftest import truncate
+
+# The order downgrade refuses while orders, audit rows or holds exist, so every test here starts
+# from an empty set of them.
+ORDER_CLEANUP = "orders, audit_log, holds, order_code_counters, customers"
+
+
+@pytest.fixture(autouse=True)
+def _no_order_data(test_engine: Engine) -> None:
+    _clean_order_data(test_engine)
 
 
 def _config(engine: Engine) -> Config:
@@ -141,7 +153,7 @@ def test_fleet_downgrade_is_possible_with_data(test_engine: Engine) -> None:
     cfg = _config(test_engine)
     command.upgrade(cfg, "head")
     with test_engine.begin() as conn:
-        conn.execute(text("TRUNCATE equipment_qualifications, trucks, carriers CASCADE"))
+        truncate(conn, "equipment_qualifications, trucks, carriers")
     carrier = _carrier(test_engine, "Demo Migration Oy")
     truck = _truck(test_engine, carrier, type="rigid_truck")
     _body(test_engine, carrier, truck)
@@ -154,7 +166,7 @@ def test_fleet_downgrade_is_possible_with_data(test_engine: Engine) -> None:
         assert not FLEET_TABLES & set(inspect(test_engine).get_table_names())
     finally:
         with test_engine.begin() as conn:
-            conn.execute(text("TRUNCATE carriers CASCADE"))
+            truncate(conn, "carriers")
         command.upgrade(cfg, "head")
 
 
@@ -209,7 +221,7 @@ def _at_fleet_tables(engine: Engine) -> Config:
     cfg = _config(engine)
     command.upgrade(cfg, "head")
     with engine.begin() as conn:
-        conn.execute(text("TRUNCATE equipment_qualifications, trucks, carriers CASCADE"))
+        truncate(conn, "equipment_qualifications, trucks, carriers")
     command.downgrade(cfg, "d3ad319be9a8")
     return cfg
 
@@ -268,7 +280,7 @@ def test_evaporator_migration_moves_machines_compartments_and_service(
         assert [tuple(r) for r in restored] == [("front", 1), ("rear", 2)]
     finally:
         with test_engine.begin() as conn:
-            conn.execute(text("TRUNCATE equipment_qualifications, carriers CASCADE"))
+            truncate(conn, "equipment_qualifications, carriers")
         command.upgrade(cfg, "head")
 
 
@@ -295,7 +307,7 @@ def test_evaporator_migration_stops_on_overlapping_service_periods(
             assert "reefer_evaporators" not in inspect(test_engine).get_table_names()
     finally:
         with test_engine.begin() as conn:
-            conn.execute(text("TRUNCATE equipment_qualifications, carriers CASCADE"))
+            truncate(conn, "equipment_qualifications, carriers")
         command.upgrade(cfg, "head")
 
 
@@ -321,7 +333,7 @@ def test_evaporator_migration_stops_when_one_machine_serves_two_compartments(
         assert "reefer_evaporators" not in inspect(test_engine).get_table_names()
     finally:
         with test_engine.begin() as conn:
-            conn.execute(text("TRUNCATE equipment_qualifications, carriers CASCADE"))
+            truncate(conn, "equipment_qualifications, carriers")
         command.upgrade(cfg, "head")
 
 
@@ -376,7 +388,7 @@ def test_evaporator_migration_follows_the_model_code(test_engine: Engine) -> Non
             assert comps == {fb: "front", fd: None}
     finally:
         with test_engine.begin() as conn:
-            conn.execute(text("TRUNCATE equipment_qualifications, carriers CASCADE"))
+            truncate(conn, "equipment_qualifications, carriers")
         command.upgrade(cfg, "head")
 
 
@@ -401,7 +413,7 @@ def test_evaporator_migration_stops_on_an_fs_with_two_machines(test_engine: Engi
             command.upgrade(cfg, "e0f14a4663b6")
     finally:
         with test_engine.begin() as conn:
-            conn.execute(text("TRUNCATE equipment_qualifications, carriers CASCADE"))
+            truncate(conn, "equipment_qualifications, carriers")
         command.upgrade(cfg, "head")
 
 
@@ -691,7 +703,7 @@ def test_downgrade_stops_while_a_special_truck_exists(test_engine: Engine) -> No
     cfg = _config(test_engine)
     command.upgrade(cfg, "head")
     with test_engine.begin() as conn:
-        conn.execute(text("TRUNCATE equipment_qualifications, trucks, carriers CASCADE"))
+        truncate(conn, "equipment_qualifications, trucks, carriers")
     carrier = _carrier(test_engine, "Demo Special Oy")
     _truck(
         test_engine,
@@ -706,7 +718,7 @@ def test_downgrade_stops_while_a_special_truck_exists(test_engine: Engine) -> No
             command.downgrade(cfg, "10744b89c6a5")
     finally:
         with test_engine.begin() as conn:
-            conn.execute(text("TRUNCATE carriers CASCADE"))
+            truncate(conn, "carriers")
         command.upgrade(cfg, "head")
     # After a clean downgrade the old type rules are back.
     command.downgrade(cfg, "10744b89c6a5")
@@ -717,7 +729,7 @@ def test_downgrade_stops_while_a_special_truck_exists(test_engine: Engine) -> No
             _truck(test_engine, carrier, registration="DEMO-SPECIAL-M2", drawbar_hitch=True)
     finally:
         with test_engine.begin() as conn:
-            conn.execute(text("TRUNCATE carriers CASCADE"))
+            truncate(conn, "carriers")
         command.upgrade(cfg, "head")
 
 
@@ -780,7 +792,7 @@ def test_downgrade_stops_while_a_semi_trailer_has_a_tail_lift(test_engine: Engin
     cfg = _config(test_engine)
     command.upgrade(cfg, "head")
     with test_engine.begin() as conn:
-        conn.execute(text("TRUNCATE equipment_qualifications, trucks, carriers CASCADE"))
+        truncate(conn, "equipment_qualifications, trucks, carriers")
     carrier = _carrier(test_engine, "Demo Lift Oy")
     _trailer(test_engine, carrier, registration="DEMO-LIFT-M1", tail_lift=True)
     try:
@@ -788,7 +800,7 @@ def test_downgrade_stops_while_a_semi_trailer_has_a_tail_lift(test_engine: Engin
             command.downgrade(cfg, "d5958f658952")
     finally:
         with test_engine.begin() as conn:
-            conn.execute(text("TRUNCATE carriers CASCADE"))
+            truncate(conn, "carriers")
         command.upgrade(cfg, "head")
     command.downgrade(cfg, "d5958f658952")
     try:
@@ -805,7 +817,7 @@ def test_plug_in_backfill_follows_the_power_source(test_engine: Engine) -> None:
     cfg = _config(test_engine)
     command.upgrade(cfg, "head")
     with test_engine.begin() as conn:
-        conn.execute(text("TRUNCATE equipment_qualifications, trucks, carriers CASCADE"))
+        truncate(conn, "equipment_qualifications, trucks, carriers")
     command.downgrade(cfg, "d5958f658952")
     try:
         carrier = _carrier(test_engine, "Demo Plug Oy")
@@ -834,7 +846,7 @@ def test_plug_in_backfill_follows_the_power_source(test_engine: Engine) -> None:
     finally:
         command.upgrade(cfg, "head")
         with test_engine.begin() as conn:
-            conn.execute(text("TRUNCATE carriers CASCADE"))
+            truncate(conn, "carriers")
 
 
 # --- 2208fb77958d: customer profile, contacts, carrier insurances, routing names (D122-D125)
@@ -846,7 +858,7 @@ def test_supplement_migration_moves_liability_insurance(test_engine: Engine) -> 
     cfg = _config(test_engine)
     command.upgrade(cfg, "head")
     with test_engine.begin() as conn:
-        conn.execute(text("TRUNCATE routing_preferences, customers, carriers, locations CASCADE"))
+        truncate(conn, "routing_preferences, customers, carriers, locations")
     command.downgrade(cfg, "a8a8f66f0125")
     try:
         insured = _carrier(
@@ -953,7 +965,169 @@ def test_supplement_migration_moves_liability_insurance(test_engine: Engine) -> 
         assert [tuple(r) for r in routes] == [("DE", port, None), ("NO", None, crossing)]
     finally:
         with test_engine.begin() as conn:
-            conn.execute(
-                text("TRUNCATE routing_preferences, customers, carriers, locations CASCADE")
-            )
+            truncate(conn, "routing_preferences, customers, carriers, locations")
         command.upgrade(cfg, "head")
+
+
+ORDER_TABLES = {
+    "orders",
+    "order_lines",
+    "dangerous_goods",
+    "temperature_requirements",
+    "order_code_counters",
+    "audit_log",
+    "holds",
+}
+ORDER_FUNCTIONS = {
+    "audit_log_append_only",
+    "audit_log_no_truncate",
+    "orders_delete_guard",
+    "orders_no_truncate",
+    "orders_immutable",
+    "order_code_counters_grow_only",
+    "holds_immutable",
+    "holds_order_state_guard",
+}
+BEFORE_ORDERS = "2208fb77958d"
+
+
+def _functions(engine: Engine) -> set[str]:
+    with engine.connect() as conn:
+        names = conn.execute(text("SELECT proname FROM pg_proc")).scalars()
+        return ORDER_FUNCTIONS & set(names)
+
+
+def test_orders_migration_creates_and_removes_tables_triggers_and_columns(
+    test_engine: Engine,
+) -> None:
+    cfg = _config(test_engine)
+    command.upgrade(cfg, "head")
+    _clean_order_data(test_engine)  # the downgrade below refuses data
+    insp = inspect(test_engine)
+    assert set(insp.get_table_names()) >= ORDER_TABLES
+    assert _functions(test_engine) == ORDER_FUNCTIONS
+    customers = {c["name"] for c in insp.get_columns("customers")}
+    assert {"default_delivery_time_type", "po_required", "is_occasional"} <= customers
+    # every foreign key to a business table is covered by an index (the user columns are not)
+    for table in ORDER_TABLES:
+        covered = {i["column_names"][0] for i in insp.get_indexes(table)} | {
+            u["column_names"][0] for u in insp.get_unique_constraints(table)
+        }
+        covered |= set(insp.get_pk_constraint(table)["constrained_columns"])
+        for fk in insp.get_foreign_keys(table):
+            if fk["referred_table"] != "users":
+                assert fk["constrained_columns"][0] in covered, (table, fk["name"])
+
+    command.downgrade(cfg, BEFORE_ORDERS)
+    assert not ORDER_TABLES & set(inspect(test_engine).get_table_names())
+    assert not _functions(test_engine)
+    customers = {c["name"] for c in inspect(test_engine).get_columns("customers")}
+    assert not {"default_delivery_time_type", "po_required", "is_occasional"} & customers
+
+    command.upgrade(cfg, "head")  # leave the shared test database migrated
+    assert set(inspect(test_engine).get_table_names()) >= ORDER_TABLES
+
+
+def _clean_order_data(engine: Engine) -> None:
+    with engine.begin() as conn:
+        truncate(conn, ORDER_CLEANUP)
+
+
+def _seed_order_rows(engine: Engine) -> tuple[Any, Any]:
+    """A customer and a draft order with a line, a dangerous goods row and a temperature row."""
+    from tests.test_orders_db import _dg, _line, _order, _temp
+    from tests.test_registers_db import _customer
+
+    customer = _customer(engine, "Demo Downgrade Oy")
+    order = _order(engine, customer)
+    _dg(engine, order, order_line_id=_line(engine, order))
+    _temp(engine, order, temp_setpoint_c="4.0")
+    with engine.begin() as conn:
+        conn.execute(text("INSERT INTO order_code_counters (series) VALUES ('FF')"))
+    return customer, order
+
+
+def _refused_downgrade(engine: Engine, cfg: Config, message: str) -> None:
+    with pytest.raises(Exception, match=message):
+        command.downgrade(cfg, BEFORE_ORDERS)
+    # nothing was changed: the order tables are still there
+    assert set(inspect(engine).get_table_names()) >= ORDER_TABLES
+
+
+def test_orders_downgrade_is_possible_with_drafts_and_quotes_only(test_engine: Engine) -> None:
+    """Drafts and quotes with their child rows and the counter go with the tables."""
+    cfg = _config(test_engine)
+    command.upgrade(cfg, "head")
+    _clean_order_data(test_engine)
+    try:
+        customer, _order_id = _seed_order_rows(test_engine)
+        from tests.test_orders_db import _order
+
+        _order(test_engine, customer, status="quote")
+        command.downgrade(cfg, BEFORE_ORDERS)
+        assert not ORDER_TABLES & set(inspect(test_engine).get_table_names())
+    finally:
+        command.upgrade(cfg, "head")
+        _clean_order_data(test_engine)
+
+
+def test_orders_downgrade_works_on_an_empty_schema(test_engine: Engine) -> None:
+    cfg = _config(test_engine)
+    command.upgrade(cfg, "head")
+    _clean_order_data(test_engine)
+    try:
+        command.downgrade(cfg, BEFORE_ORDERS)
+        assert not ORDER_TABLES & set(inspect(test_engine).get_table_names())
+    finally:
+        command.upgrade(cfg, "head")
+
+
+def test_orders_downgrade_is_refused_with_a_confirmed_order(test_engine: Engine) -> None:
+    from tests.test_orders_db import _order
+    from tests.test_registers_db import _customer, _location
+
+    cfg = _config(test_engine)
+    command.upgrade(cfg, "head")
+    _clean_order_data(test_engine)
+    try:
+        customer = _customer(test_engine, "Demo Downgrade Oy")
+        _order(test_engine, customer, _location(test_engine), base="open")
+        _refused_downgrade(test_engine, cfg, "orders beyond a draft or a quote exist")
+    finally:
+        command.upgrade(cfg, "head")
+        _clean_order_data(test_engine)
+
+
+def test_orders_downgrade_is_refused_with_audit_log_rows(test_engine: Engine) -> None:
+    cfg = _config(test_engine)
+    command.upgrade(cfg, "head")
+    _clean_order_data(test_engine)
+    try:
+        with test_engine.begin() as conn:
+            conn.execute(
+                text(
+                    "INSERT INTO audit_log (entity_type, entity_id, action, new_value, request_id)"
+                    " VALUES ('order', gen_random_uuid(), 'create', '{}'::jsonb,"
+                    " gen_random_uuid())"
+                )
+            )
+        _refused_downgrade(test_engine, cfg, "audit_log has rows")
+    finally:
+        command.upgrade(cfg, "head")
+        _clean_order_data(test_engine)
+
+
+def test_orders_downgrade_is_refused_with_holds(test_engine: Engine) -> None:
+    from tests.test_holds_db import _hold
+    from tests.test_registers_db import _customer
+
+    cfg = _config(test_engine)
+    command.upgrade(cfg, "head")
+    _clean_order_data(test_engine)
+    try:
+        customer = _customer(test_engine, "Demo Downgrade Oy")
+        _hold(test_engine, None, customer_id=customer, source="system")
+        _refused_downgrade(test_engine, cfg, "holds exist")
+    finally:
+        command.upgrade(cfg, "head")
+        _clean_order_data(test_engine)

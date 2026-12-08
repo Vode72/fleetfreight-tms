@@ -175,6 +175,41 @@ class TimeWindow:
             raise ValueError("Latest must not be before Earliest")
 
 
+class DeliveryTimeProblem(StrEnum):
+    """Structural rules of a delivery window for its time type (D80, D82).
+
+    The database CHECK constraints of `orders` follow the same rules; the order validation turns
+    each problem into a finding with a stable code.
+    """
+
+    FIX_DAYS_DIFFER = "fix_days_differ"
+    FIX_CLOCK_TIME_MISMATCH = "fix_clock_time_mismatch"
+    TERMIN_NEEDS_CLOCK_TIME = "termin_needs_clock_time"
+
+
+_PROBLEM_MESSAGES = {
+    DeliveryTimeProblem.FIX_DAYS_DIFFER: "FIX is one day: Earliest and Latest on the same date",
+    DeliveryTimeProblem.FIX_CLOCK_TIME_MISMATCH: (
+        "FIX is a whole day or a clock time or range: both or neither"
+    ),
+    DeliveryTimeProblem.TERMIN_NEEDS_CLOCK_TIME: "TERMIN needs a clock time on Latest",
+}
+
+
+def delivery_time_problem(
+    time_type: TimeType, earliest: TimeBound, latest: TimeBound
+) -> DeliveryTimeProblem | None:
+    """The first structural problem of a delivery window for its time type, or None."""
+    if time_type is TimeType.FIX:
+        if earliest.day != latest.day:
+            return DeliveryTimeProblem.FIX_DAYS_DIFFER
+        if (earliest.at is None) != (latest.at is None):
+            return DeliveryTimeProblem.FIX_CLOCK_TIME_MISMATCH
+    elif time_type is TimeType.TERMIN and latest.at is None:
+        return DeliveryTimeProblem.TERMIN_NEEDS_CLOCK_TIME
+    return None
+
+
 @dataclass(frozen=True)
 class DeliveryTime:
     """Delivery time type and the delivery window it reads (D80, D82)."""
@@ -183,14 +218,9 @@ class DeliveryTime:
     window: TimeWindow
 
     def __post_init__(self) -> None:
-        first, last = self.window.earliest, self.window.latest
-        if self.time_type is TimeType.FIX:
-            if first.day != last.day:
-                raise ValueError("FIX is one day: Earliest and Latest on the same date")
-            if (first.at is None) != (last.at is None):
-                raise ValueError("FIX is a whole day or a clock time or range: both or neither")
-        elif self.time_type is TimeType.TERMIN and last.at is None:
-            raise ValueError("TERMIN needs a clock time on Latest")
+        problem = delivery_time_problem(self.time_type, self.window.earliest, self.window.latest)
+        if problem is not None:
+            raise ValueError(_PROBLEM_MESSAGES[problem])
 
     @classmethod
     def fix(cls, day: date, start: time | None = None, end: time | None = None) -> DeliveryTime:
@@ -311,3 +341,51 @@ def evaluate(
 
     reason = TimeCheckReason.WAITS if wait is not None else TimeCheckReason.ON_TIME
     return result(CheckLevel.OK, reason)
+
+
+# --- Saving an order: clock times that do not exist at the location (D80) ---------------------
+
+
+def skipped_clock_times(window: TimeWindow, tz: ZoneInfo) -> tuple[TimeBound, ...]:
+    """The bounds of a window whose clock time does not exist at the location.
+
+    A clock time skipped by a daylight saving change (e.g. 03:30 when clocks go 03:00 -> 04:00) is
+    rejected when the order is saved, in the location's time zone, not only in Plan Check. A bound
+    without a clock time never counts: a date alone has no skipped time.
+    """
+    skipped = []
+    for bound in (window.earliest, window.latest):
+        if bound.at is None:
+            continue
+        try:
+            _local_instant(bound.day, bound.at, tz)
+        except ValueError:
+            skipped.append(bound)
+    return tuple(skipped)
+
+
+def validate_window_in_zone(window: TimeWindow, tz: ZoneInfo) -> None:
+    """Raise ValueError when a clock time of the window does not exist at the location."""
+    skipped = skipped_clock_times(window, tz)
+    if skipped:
+        first = skipped[0]
+        raise ValueError(f"{first.day} {first.at} does not exist in {tz.key} (daylight saving)")
+
+
+def delivery_precedes_pickup(
+    pickup: TimeWindow, delivery: TimeWindow, *, pickup_tz: ZoneInfo, delivery_tz: ZoneInfo
+) -> bool:
+    """True when the delivery window ends before the pickup window starts.
+
+    Each window is read in its own location's time zone (a pickup in Finland and a delivery in
+    Germany differ by an hour), so this cannot be a database CHECK. Windows that overlap or touch
+    at a clock time are fine; a bound whose clock time does not exist raises ValueError (see
+    `validate_window_in_zone`).
+    """
+    pickup_start = _utc(pickup.earliest.start_instant(pickup_tz))
+    delivery_end = _utc(delivery.latest.end_instant(delivery_tz))
+    if delivery.latest.at is None:
+        # A date-only Latest ends at the midnight after that day (exclusive): a pickup starting
+        # at that midnight comes after the whole delivery day.
+        return delivery_end <= pickup_start
+    return delivery_end < pickup_start
