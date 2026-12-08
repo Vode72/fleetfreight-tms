@@ -1918,7 +1918,8 @@ def test_the_collect_demo_order_is_paid_by_its_consignee(test_engine: Engine) ->
     _run(test_engine)
     assert _rows(
         test_engine,
-        "SELECT p.name, o.freight_terms FROM orders o JOIN customers p ON p.id = o.payer_customer_id"
+        "SELECT p.name, o.freight_terms FROM orders o"
+        " JOIN customers p ON p.id = o.payer_customer_id"
         " WHERE o.customer_reference = 'DEMO-REF-1003'",
     ) == [("Demo Konepaja Oy", "collect")]
 

@@ -26,13 +26,15 @@ from domain.order_validation import (
     validate_for_save,
     warning_findings,
 )
-from domain.orders import LoadType, OrderType, PalletType
+from domain.orders import GoodsCategory, LoadType, OrderType, PalletType
+from domain.payer import PayerNote, PayerWarning
 from domain.time_types import TimeBound, TimeType
 
 HEL = ZoneInfo("Europe/Helsinki")
 BER = ZoneInfo("Europe/Berlin")
 TODAY = date(2026, 12, 8)
 C = FindingCode
+OWN_ID = uuid.uuid4()
 
 
 def b(day: int, at: time | None = None, month: int = 12) -> TimeBound:
@@ -400,6 +402,30 @@ def test_missing_packing_group_and_tunnel_code_only_warn() -> None:
     assert not has_blocking(findings)
 
 
+@pytest.mark.parametrize("hazard_class", ["2", "5.2", "6.2", "7"])
+def test_no_packing_group_warning_for_classes_without_one(hazard_class: str) -> None:
+    """D133, ADR 2.1.1.3."""
+    findings = confirm(adr_order(full_dg(hazard_class=hazard_class, packing_group=None)))
+    assert C.DG_PACKING_GROUP_MISSING not in codes(findings)
+
+
+@pytest.mark.parametrize("hazard_class", ["3", "4.1", "4.2", "4.3", "5.1", "6.1", "8", "9"])
+def test_packing_group_warning_for_the_other_classes(hazard_class: str) -> None:
+    findings = confirm(adr_order(full_dg(hazard_class=hazard_class, packing_group=None)))
+    assert C.DG_PACKING_GROUP_MISSING in codes(findings)
+
+
+def test_dangerous_goods_on_a_food_order_warns() -> None:
+    order = demo_order(dangerous_goods=(full_dg(),), goods_category=GoodsCategory.FOOD)
+    findings = confirm(order)
+    assert codes(findings) == {C.ADR_WITH_FOOD}
+    assert not has_blocking(findings)
+    assert Finding(C.ADR_WITH_FOOD, "goods_category") in findings
+    for category in (GoodsCategory.CHEMICAL, GoodsCategory.GENERAL, None):
+        assert confirm(replace(order, goods_category=category)) == []
+    assert confirm(demo_order(goods_category=GoodsCategory.FOOD)) == []  # no DG row, no warning
+
+
 def test_class_1_is_valid_data_but_blocks_confirmation_d110() -> None:
     row = full_dg(hazard_class="1")
     assert validate_for_save(adr_order(row)) == []
@@ -514,3 +540,142 @@ def test_free_text_hints_are_quiet_when_the_fields_are_filled() -> None:
 def test_one_warning_per_kind() -> None:
     texts = {"a": "a@b.example.com", "b": "c@d.example.com"}
     assert [f.code for f in confirm(demo_order(texts=texts))] == [C.FREE_TEXT_EMAIL]
+
+
+# --- the payer suggestion's warnings (D133)
+
+
+def test_payer_notes_become_warnings_with_their_detail() -> None:
+    notes = (
+        PayerNote(PayerWarning.INCOTERMS_CHECK_LEG, "FOB"),
+        PayerNote(PayerWarning.FALLBACK, "incoterms:consignee"),
+    )
+    findings = confirm(demo_order(payer_notes=notes))
+    assert findings == [
+        Finding(C.PAYER_INCOTERMS_CHECK_LEG, "payer_customer_id", "FOB"),
+        Finding(C.PAYER_FALLBACK, "payer_customer_id", "incoterms:consignee"),
+    ]
+    assert not has_blocking(findings)
+    assert confirm(demo_order()) == []
+
+
+# --- every CHECK the input can break is a finding at save (no IntegrityError, no ValueError)
+
+
+@pytest.mark.parametrize(
+    ("order", "code", "path"),
+    [
+        (demo_order(order_type=OrderType.WASHING), C.LOAD_TYPE_NOT_ALLOWED, "load_type"),
+        (demo_order(customer_reference="  "), C.TEXT_BLANK, "customer_reference"),
+        (
+            demo_order(order_id=OWN_ID, split_from_order_id=OWN_ID),
+            C.ORDER_REFERENCES_ITSELF,
+            "split_from_order_id",
+        ),
+        (
+            demo_order(order_id=OWN_ID, caused_by_order_id=OWN_ID),
+            C.ORDER_REFERENCES_ITSELF,
+            "caused_by_order_id",
+        ),
+        (
+            demo_order(order_id=OWN_ID, copied_from_order_id=OWN_ID),
+            C.ORDER_REFERENCES_ITSELF,
+            "copied_from_order_id",
+        ),
+        (demo_order(po_number=""), C.TEXT_BLANK, "po_number"),
+        (
+            demo_order(declared_value_cents=100, declared_value_currency="eur"),
+            C.DECLARED_VALUE_CURRENCY_INVALID,
+            "declared_value_currency",
+        ),
+        (
+            demo_order(declared_value_cents=-1, declared_value_currency="EUR"),
+            C.DECLARED_VALUE_NEGATIVE,
+            "declared_value_cents",
+        ),
+        (
+            demo_order(declared_value_cents=100),
+            C.DECLARED_VALUE_INCOMPLETE,
+            "declared_value_cents",
+        ),
+        (
+            demo_order(declared_value_currency="EUR"),
+            C.DECLARED_VALUE_INCOMPLETE,
+            "declared_value_cents",
+        ),
+        (
+            demo_order(temperature=TemperatureInput(setpoint_c=Decimal(4), tolerance_min=-1)),
+            C.TEMPERATURE_TOLERANCE_NEGATIVE,
+            "temperature",
+        ),
+    ],
+)
+def test_order_level_checks_are_findings_at_save(
+    order: OrderInput, code: FindingCode, path: str
+) -> None:
+    findings = validate_for_save(order)
+    assert findings == [Finding(code, path)]
+    assert has_blocking(findings)
+
+
+@pytest.mark.parametrize(
+    ("load", "path"),
+    [
+        (LineLoad(quantity=0), "quantity"),
+        (LineLoad(length_cm=0), "length_cm"),
+        (LineLoad(width_cm=-5), "width_cm"),
+        (LineLoad(height_cm=0), "height_cm"),
+        (LineLoad(weight_kg=Decimal(0)), "weight_kg"),
+        (LineLoad(volume_m3=Decimal("-1")), "volume_m3"),
+        (LineLoad(declared_ldm=Decimal(0)), "declared_ldm"),
+        (LineLoad(declared_pallet_places=0), "declared_pallet_places"),
+    ],
+)
+def test_an_invalid_line_value_is_a_finding_and_does_not_crash(load: LineLoad, path: str) -> None:
+    order = demo_order(lines=(LineInput(LineLoad(quantity=1)), LineInput(load)))
+    expected = [Finding(C.LINE_VALUE_NOT_POSITIVE, f"lines[1].{path}")]
+    assert validate_for_save(order) == expected
+    assert Finding(C.LINE_VALUE_NOT_POSITIVE, f"lines[1].{path}") in confirm(order)  # no crash
+
+
+@pytest.mark.parametrize(
+    ("line", "path"),
+    [
+        (LineInput(inner_quantity=0), "inner_quantity"),
+        (LineInput(description=" "), "description"),
+        (LineInput(package_type=""), "package_type"),
+        (LineInput(inner_package_type="  "), "inner_package_type"),
+    ],
+)
+def test_other_line_checks_are_findings_at_save(line: LineInput, path: str) -> None:
+    findings = validate_for_save(demo_order(lines=(line,)))
+    assert [f.path for f in findings] == [f"lines[0].{path}"]
+
+
+@pytest.mark.parametrize(
+    ("change", "code", "path"),
+    [
+        ({"quantity_unit": "t"}, C.DG_UNIT_INVALID, "quantity_unit"),
+        ({"subsidiary_hazards": ("3", "10")}, C.DG_SUBSIDIARY_HAZARD_INVALID, "subsidiary_hazards"),
+        ({"proper_shipping_name": " "}, C.TEXT_BLANK, "proper_shipping_name"),
+        ({"package_type": ""}, C.TEXT_BLANK, "package_type"),
+        ({"tunnel_code": "  "}, C.TEXT_BLANK, "tunnel_code"),
+    ],
+)
+def test_other_dangerous_goods_checks_are_findings_at_save(
+    change: dict[str, object], code: FindingCode, path: str
+) -> None:
+    findings = validate_for_save(adr_order(full_dg(**change)))
+    assert findings == [Finding(code, f"dangerous_goods[0].{path}", findings[0].detail)]
+
+
+def test_valid_subsidiary_hazards_and_units_pass() -> None:
+    assert (
+        validate_for_save(adr_order(full_dg(subsidiary_hazards=("6.1", "8"), quantity_unit="kg")))
+        == []
+    )
+
+
+def test_pointing_at_another_order_is_fine() -> None:
+    other = uuid.uuid4()
+    assert validate_for_save(demo_order(order_id=OWN_ID, copied_from_order_id=other)) == []

@@ -74,7 +74,10 @@ class LoadTypeLimits:
 
 @dataclass(frozen=True)
 class LineLoad:
-    """What the metrics read from an order line; every value is optional (a draft is partial)."""
+    """What the metrics read from an order line; every value is optional (a draft is partial).
+
+    Values are not checked here (an invalid line must not crash validation): see
+    `non_positive_fields`."""
 
     quantity: int | None = None
     pallet_type: PalletType | None = None
@@ -87,19 +90,28 @@ class LineLoad:
     declared_ldm: Decimal | None = None
     declared_pallet_places: int | None = None
 
-    def __post_init__(self) -> None:
-        if self.quantity is not None and self.quantity < 1:
-            raise ValueError("quantity must be positive")
-        for name in ("length_cm", "width_cm", "height_cm"):
-            value = getattr(self, name)
-            if value is not None and value < 1:
-                raise ValueError(f"{name} must be positive")
-        for name in ("weight_kg", "volume_m3", "declared_ldm"):
-            value = getattr(self, name)
-            if value is not None and value <= 0:
-                raise ValueError(f"{name} must be positive")
-        if self.declared_pallet_places is not None and self.declared_pallet_places < 1:
-            raise ValueError("declared_pallet_places must be positive")
+
+# The values that must be positive when given (the CHECK constraints of `order_lines`).
+POSITIVE_FIELDS: tuple[str, ...] = (
+    "quantity",
+    "length_cm",
+    "width_cm",
+    "height_cm",
+    "weight_kg",
+    "volume_m3",
+    "declared_ldm",
+    "declared_pallet_places",
+)
+
+
+def non_positive_fields(line: LineLoad) -> list[str]:
+    """Names of the given values that are zero or negative. A line is never refused at
+    construction: validation reports these as findings and the metrics stay computable."""
+    return [
+        name
+        for name in POSITIVE_FIELDS
+        if (value := getattr(line, name)) is not None and value <= 0
+    ]
 
 
 def _floor_places(quantity: int, stackable: bool) -> int:

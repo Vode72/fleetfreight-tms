@@ -10,6 +10,7 @@ from domain.load_metrics import (
     line_ldm,
     line_pallet_places,
     line_volume_m3,
+    non_positive_fields,
     suggest_load_type,
 )
 from domain.orders import LoadType, PalletType
@@ -147,16 +148,22 @@ def test_rounding_is_half_up() -> None:
     assert compute_metrics([line]).ldm == D("0.13")  # 0.125 -> 0.13, never banker's rounding
 
 
-def test_line_values_are_checked() -> None:
-    for kw in (
+def test_non_positive_line_values_are_reported_not_raised() -> None:
+    cases: tuple[dict[str, object], ...] = (
         {"quantity": 0},
         {"length_cm": 0},
+        {"width_cm": -1},
+        {"height_cm": 0},
         {"weight_kg": D("0")},
+        {"volume_m3": D("-0.1")},
         {"declared_ldm": D("-1")},
         {"declared_pallet_places": 0},
-    ):
-        with pytest.raises(ValueError):
-            LineLoad(**kw)
+    )
+    for kw in cases:
+        line = LineLoad(**kw)  # type: ignore[arg-type]
+        assert non_positive_fields(line) == list(kw)
+        compute_metrics([line])  # still computable
+    assert non_positive_fields(eur(3, "100")) == []
 
 
 def test_factors_and_limits_are_checked() -> None:
