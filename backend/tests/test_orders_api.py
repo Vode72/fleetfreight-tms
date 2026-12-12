@@ -1,0 +1,990 @@
+"""Order API of 2C-1b (D130, D131, D138): access, the draft-to-cancel path, editing, findings,
+history, the list and the lookups."""
+
+import threading
+import uuid
+from collections.abc import Callable
+from typing import Any
+
+import pytest
+from fastapi.testclient import TestClient
+from sqlalchemy import Engine, text
+from sqlalchemy.exc import OperationalError
+from sqlalchemy.orm import sessionmaker
+
+from db.models import User
+from db.order_codes import allocate_order_code
+from domain.roles import Role
+from tests.conftest import CSRF_HEADERS, PASSWORD
+from tests.test_holds_db import _hold
+from tests.test_registers_db import _customer, _insert, _location
+
+pytestmark = pytest.mark.usefixtures("clean_registers")
+
+
+def _sign_in(client: TestClient, add_user: Callable[..., User], role: Role = Role.PLANNER) -> User:
+    user = add_user(email=f"{role.value}@demo.example.com", role=role)
+    response = client.post("/auth/login", json={"email": user.email, "password": PASSWORD})
+    assert response.status_code == 204
+    return user
+
+
+@pytest.fixture
+def planner(client: TestClient, add_user: Callable[..., User]) -> User:
+    return _sign_in(client, add_user)
+
+
+@pytest.fixture
+def world(test_engine: Engine) -> dict[str, uuid.UUID]:
+    """The demo example's parties and places (D130): a paper mill to a German warehouse."""
+    shipper = _customer(test_engine, "Demo Paper Oy")
+    consignee = _customer(test_engine, "Demo Papier GmbH", country="DE")
+    return {
+        "customer": shipper,
+        "consignee": consignee,
+        "mill": _location(test_engine, "Demo Paper Mill Site"),
+        "warehouse": _location(
+            test_engine, "Demo Papier Lager Site", country="DE", timezone="Europe/Berlin"
+        ),
+    }
+
+
+def _example(world: dict[str, uuid.UUID], **kw: Any) -> dict[str, Any]:
+    """20 EUR pallets, 5 000 kg, not stackable: 8.0 LDM, chargeable weight 14 800 kg."""
+    return {
+        "customer_id": str(world["customer"]),
+        "shipper_customer_id": str(world["customer"]),
+        "consignee_customer_id": str(world["consignee"]),
+        "pickup_location_id": str(world["mill"]),
+        "delivery_location_id": str(world["warehouse"]),
+        "load_type": "PTL",
+        "freight_terms": "prepaid",
+        "pickup": {
+            "earliest_date": "2026-12-15",
+            "earliest_time": "06:00:00",
+            "latest_date": "2026-12-15",
+            "latest_time": "12:00:00",
+        },
+        "delivery": {
+            "earliest_date": "2026-12-17",
+            "earliest_time": "08:00:00",
+            "latest_date": "2026-12-17",
+            "latest_time": "14:00:00",
+        },
+        "delivery_time_type": "TERMIN",
+        "customer_reference": "DEMO-REF-1001",
+        "lines": [
+            {
+                "description": "Demo printing paper",
+                "package_type": "pallet",
+                "quantity": 20,
+                "pallet_type": "EUR",
+                "weight_kg": "5000",
+            }
+        ],
+        **kw,
+    }
+
+
+def _create(client: TestClient, body: dict[str, Any]) -> dict[str, Any]:
+    response = client.post("/orders", json=body)
+    assert response.status_code == 201, response.text
+    created: dict[str, Any] = response.json()
+    return created
+
+
+def _put(client: TestClient, order: dict[str, Any], **changes: Any) -> Any:
+    """PUT the order back as read, with changes."""
+    body = _as_input(order) | changes
+    return client.put(f"/orders/{order['id']}", json=body)
+
+
+_OUTPUT_ONLY = {
+    "id",
+    "order_code",
+    "status",
+    "source",
+    "quote_valid_until",
+    "caused_by_order_id",
+    "copied_from",
+    "split_from_order_id",
+    "confirmed_at",
+    "confirmed_by",
+    "cancel_reason",
+    "reject_reason",
+    "created_by",
+    "created_at",
+    "updated_by",
+    "updated_at",
+    "metrics",
+    "findings",
+    "holds",
+    "payer_suggestion",
+    "actions",
+}
+
+
+def _as_input(order: dict[str, Any]) -> dict[str, Any]:
+    body = {k: v for k, v in order.items() if k not in _OUTPUT_ONLY}
+    body["expected_updated_at"] = order["updated_at"]
+    body["lines"] = [
+        {
+            k: v
+            for k, v in line.items()
+            if k not in {"line_no", "ldm", "pallet_places", "computed_volume_m3"}
+        }
+        for line in order["lines"]
+    ]
+    return body
+
+
+def _confirm(client: TestClient, order: dict[str, Any]) -> Any:
+    return client.post(
+        f"/orders/{order['id']}/confirm", json={"expected_updated_at": order["updated_at"]}
+    )
+
+
+def _codes(findings: list[dict[str, Any]]) -> set[str]:
+    return {f["code"] for f in findings}
+
+
+# --- access
+
+
+WRITES: tuple[tuple[str, str, Any], ...] = (
+    ("post", "/orders", {}),
+    ("put", "/orders/{id}", {}),
+    ("delete", "/orders/{id}", None),
+    ("post", "/orders/{id}/confirm", {}),
+    ("post", "/orders/{id}/copy", None),
+    ("post", "/orders/{id}/cancel", {}),
+)
+READS = (
+    "/orders",
+    "/orders/{id}",
+    "/orders/{id}/history",
+    "/lookups/customers",
+    "/lookups/locations",
+)
+
+
+@pytest.mark.parametrize(("method", "path", "body"), WRITES)
+def test_viewers_cannot_write(
+    client: TestClient, add_user: Callable[..., User], method: str, path: str, body: Any
+) -> None:
+    _sign_in(client, add_user, Role.VIEWER)
+    url = path.format(id=uuid.uuid4())
+    kwargs = {"json": body} if body is not None else {}
+    assert client.request(method.upper(), url, **kwargs).status_code == 403
+
+
+@pytest.mark.parametrize(("method", "path", "body"), WRITES)
+def test_writes_need_a_session_and_the_csrf_header(
+    app: Any, add_user: Callable[..., User], method: str, path: str, body: Any
+) -> None:
+    url = path.format(id=uuid.uuid4())
+    kwargs = {"json": body} if body is not None else {}
+    with TestClient(app) as anonymous:
+        assert anonymous.request(method.upper(), url, **kwargs).status_code in (401, 403)
+    with TestClient(app) as no_csrf:
+        user = add_user()
+        login = {"email": user.email, "password": PASSWORD}
+        assert no_csrf.post("/auth/login", json=login, headers=CSRF_HEADERS).status_code == 204
+        assert no_csrf.request(method.upper(), url, **kwargs).status_code == 403
+
+
+def test_viewers_read_everything(
+    client: TestClient,
+    add_user: Callable[..., User],
+    world: dict[str, uuid.UUID],
+) -> None:
+    with TestClient(client.app, headers=CSRF_HEADERS) as writer:
+        _sign_in(writer, add_user, Role.ADMIN)
+        order = _create(writer, _example(world))
+    _sign_in(client, add_user, Role.VIEWER)
+    for path in READS:
+        assert client.get(path.format(id=order["id"])).status_code == 200, path
+    contacts = client.get("/lookups/contacts", params={"customer_id": str(world["customer"])})
+    assert contacts.status_code == 200
+    assert client.get("/orders").status_code == 200
+
+
+def test_unknown_orders_are_404(client: TestClient, planner: User) -> None:
+    missing = uuid.uuid4()
+    assert client.get(f"/orders/{missing}").status_code == 404
+    assert client.get(f"/orders/{missing}/history").status_code == 404
+    assert client.delete(f"/orders/{missing}").status_code == 404
+    assert client.post(f"/orders/{missing}/copy").status_code == 404
+    stamp = {"expected_updated_at": "2026-12-12T10:00:00+00:00"}
+    assert client.post(f"/orders/{missing}/confirm", json=stamp).status_code == 404
+
+
+# --- the path of D130: draft, confirm, copy, cancel, delete, history
+
+
+def test_the_demo_example_from_draft_to_cancel_with_history(
+    client: TestClient, planner: User, world: dict[str, uuid.UUID]
+) -> None:
+    draft = _create(client, _example(world))
+    assert draft["status"] == "draft" and draft["order_code"] is None
+    assert draft["source"] == "manual"
+    assert draft["metrics"]["ldm"] == "8.00"
+    assert draft["metrics"]["chargeable_weight_kg"] == "14800.00"
+    assert draft["metrics"]["quantity"] == 20
+    assert draft["lines"][0]["ldm"] == "8.0"
+    # prepaid: the shipper pays, derived (D130)
+    assert draft["payer_customer_id"] == str(world["customer"])
+    assert draft["payer_source"] == "derived"
+    assert draft["actions"] == {
+        "can_edit": True,
+        "editable_fields": None,
+        "can_confirm": True,
+        "can_cancel": False,
+        "can_delete": True,
+        "can_copy": True,
+    }
+    assert not [f for f in draft["findings"] if f["severity"] == "blocking"]
+
+    confirmed = _confirm(client, draft)
+    assert confirmed.status_code == 200, confirmed.text
+    order = confirmed.json()
+    assert (order["status"], order["order_code"]) == ("open", "FF-000001")
+    assert order["confirmed_at"] is not None
+    assert order["confirmed_by"] == str(planner.id)
+
+    copy = client.post(f"/orders/{order['id']}/copy")
+    assert copy.status_code == 201
+    copied = copy.json()
+    assert copied["status"] == "draft" and copied["order_code"] is None
+    assert copied["copied_from"] == {"id": order["id"], "order_code": "FF-000001"}
+
+    cancelled = client.post(
+        f"/orders/{order['id']}/cancel",
+        json={"expected_updated_at": order["updated_at"], "reason": "Demo: customer cancelled"},
+    )
+    assert cancelled.status_code == 200, cancelled.text
+    assert cancelled.json()["status"] == "cancelled"
+    assert cancelled.json()["cancel_reason"] == "Demo: customer cancelled"
+
+    assert client.delete(f"/orders/{copied['id']}").status_code == 204
+    assert client.get(f"/orders/{copied['id']}").status_code == 404
+
+    groups = client.get(f"/orders/{order['id']}/history").json()["items"]
+    # newest first: cancel, confirm, create
+    assert [g["entries"][0]["action"] for g in groups] == ["update", "update", "create"]
+    cancel_fields = {e["field"] for e in groups[0]["entries"]}
+    assert {"status", "cancel_reason"} <= cancel_fields
+    confirm_fields = {e["field"] for e in groups[1]["entries"]}
+    assert {"status", "order_code", "confirmed_at", "confirmed_by", "confirmed_snapshot"} <= (
+        confirm_fields
+    )
+    created = groups[2]["entries"]
+    assert {e["entity_type"] for e in created} == {"order", "order_line"}
+    assert all(g["changed_by_email"] == planner.email for g in groups)
+
+
+def test_a_deleted_draft_leaves_its_deletion_marks(
+    client: TestClient, planner: User, world: dict[str, uuid.UUID], test_engine: Engine
+) -> None:
+    draft = _create(client, _example(world))
+    assert client.delete(f"/orders/{draft['id']}").status_code == 204
+    with test_engine.connect() as conn:
+        actions = conn.execute(
+            text("SELECT entity_type, action FROM audit_log WHERE entity_id IN (:o, :l)"),
+            {"o": draft["id"], "l": draft["lines"][0]["id"]},
+        ).all()
+    assert sorted(actions) == [
+        ("order", "create"),
+        ("order", "delete"),
+        ("order_line", "create"),
+        ("order_line", "delete"),
+    ]
+
+
+def test_only_drafts_are_deleted(
+    client: TestClient, planner: User, world: dict[str, uuid.UUID], test_engine: Engine
+) -> None:
+    order = _confirm(client, _create(client, _example(world))).json()
+    response = client.delete(f"/orders/{order['id']}")
+    assert (response.status_code, response.json()["detail"]) == (409, "not_deletable")
+    # an order split from a draft stops its deletion (D22)
+    draft = _create(client, _example(world))
+    _insert(
+        test_engine,
+        "orders",
+        customer_id=world["customer"],
+        split_from_order_id=uuid.UUID(draft["id"]),
+    )
+    response = client.delete(f"/orders/{draft['id']}")
+    assert response.status_code == 409
+    assert response.json()["detail"] == {"code": "deletion_blocked", "blocks": ["split_orders"]}
+
+
+# --- create
+
+
+def test_a_draft_needs_only_the_orderer(
+    client: TestClient, planner: User, world: dict[str, uuid.UUID]
+) -> None:
+    draft = _create(client, {"customer_id": str(world["customer"])})
+    assert draft["status"] == "draft" and draft["lines"] == []
+    assert draft["payer_customer_id"] == str(world["customer"])  # no terms: the orderer
+    blocking = {f["code"] for f in draft["findings"] if f["severity"] == "blocking"}
+    assert {"missing_load_type", "missing_pickup_location", "no_goods_lines"} <= blocking
+    assert client.post("/orders", json={}).status_code == 422
+
+
+def test_create_takes_the_customers_default_time_type(
+    client: TestClient, planner: User, test_engine: Engine
+) -> None:
+    customer = _customer(test_engine, "Demo Fix Oy", default_delivery_time_type="FIX")
+    draft = _create(client, {"customer_id": str(customer)})
+    assert draft["delivery_time_type"] == "FIX"
+    given = _create(client, {"customer_id": str(customer), "delivery_time_type": "ETA"})
+    assert given["delivery_time_type"] == "ETA"
+
+
+def test_a_contradiction_is_refused_with_its_findings_and_nothing_is_saved(
+    client: TestClient, planner: User, world: dict[str, uuid.UUID], test_engine: Engine
+) -> None:
+    body = _example(world, temperature={"temp_min_c": "8.0", "temp_max_c": "2.0"})
+    body["pickup"] = {"earliest_date": "2026-12-15", "latest_date": "2026-12-14"}
+    response = client.post("/orders", json=body)
+    assert response.status_code == 422
+    detail = response.json()["detail"]
+    assert detail["code"] == "validation_failed"
+    assert _codes(detail["findings"]) == {
+        "pickup_latest_before_earliest",
+        "temperature_min_above_max",
+    }
+    with test_engine.connect() as conn:
+        assert conn.execute(text("SELECT count(*) FROM orders")).scalar() == 0
+        assert conn.execute(text("SELECT count(*) FROM audit_log")).scalar() == 0
+
+
+@pytest.mark.parametrize(
+    ("changes", "code", "field"),
+    [
+        ({"customer_id": str(uuid.uuid4())}, "customer_invalid", "customer_id"),
+        ({"consignee_customer_id": str(uuid.uuid4())}, "party_invalid", "consignee_customer_id"),
+        ({"pickup_location_id": str(uuid.uuid4())}, "location_invalid", "pickup_location_id"),
+        ({"contact_id": str(uuid.uuid4())}, "contact_invalid", "contact_id"),
+        (
+            {"dangerous_goods": [{"line_index": 3, "un_number": "1203"}]},
+            "line_reference_invalid",
+            "dangerous_goods[0]",
+        ),
+    ],
+)
+def test_invalid_references_are_422_with_a_code(
+    client: TestClient,
+    planner: User,
+    world: dict[str, uuid.UUID],
+    changes: dict[str, Any],
+    code: str,
+    field: str,
+) -> None:
+    response = client.post("/orders", json=_example(world, **changes))
+    assert response.status_code == 422
+    assert response.json()["detail"] == {"code": code, "field": field}
+
+
+def test_archived_rows_are_not_chosen_anew_but_stay_where_they_were(
+    client: TestClient, planner: User, world: dict[str, uuid.UUID], test_engine: Engine
+) -> None:
+    draft = _create(client, _example(world))
+    other = _contact(test_engine, world["customer"])
+    with test_engine.begin() as conn:
+        conn.execute(
+            text("UPDATE locations SET archived_at = now() WHERE id = :id"), {"id": world["mill"]}
+        )
+        conn.execute(text("UPDATE contacts SET archived_at = now() WHERE id = :id"), {"id": other})
+    # the archived mill stays on the draft
+    assert _put(client, draft, note_internal="Demo note").status_code == 200
+    response = client.post("/orders", json=_example(world))
+    assert response.json()["detail"] == {"code": "location_invalid", "field": "pickup_location_id"}
+    response = client.post("/orders", json=_example(world, contact_id=str(other)))
+    assert response.status_code == 422
+
+
+def test_a_contact_must_be_the_orderers(
+    client: TestClient, planner: User, world: dict[str, uuid.UUID], test_engine: Engine
+) -> None:
+    own = _contact(test_engine, world["customer"])
+    foreign = _contact(test_engine, world["consignee"])
+    assert _create(client, _example(world, contact_id=str(own)))["contact_id"] == str(own)
+    response = client.post("/orders", json=_example(world, contact_id=str(foreign)))
+    assert response.json()["detail"]["code"] == "contact_invalid"
+
+
+def _contact(engine: Engine, customer: uuid.UUID) -> uuid.UUID:
+    return _insert(engine, "contacts", customer_id=customer, name="Demo Contact", role="orders")
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        {"note_internal": "x" * 4001},
+        {"customer_reference": "x" * 101},
+        {"customer_reference": "DEMO\x00REF"},
+        {"lines": [{"quantity": 1}] * 201},
+        {"declared_value": {"amount": "1.005", "currency": "EUR"}},
+        {"unknown_field": 1},
+    ],
+)
+def test_inputs_are_bounded(
+    client: TestClient, planner: User, world: dict[str, uuid.UUID], body: dict[str, Any]
+) -> None:
+    assert client.post("/orders", json=_example(world, **body)).status_code == 422
+
+
+def test_the_declared_value_is_cents_in_the_database(
+    client: TestClient, planner: User, world: dict[str, uuid.UUID], test_engine: Engine
+) -> None:
+    order = _create(
+        client, _example(world, declared_value={"amount": "125000.50", "currency": "EUR"})
+    )
+    assert order["declared_value"] == {"amount": "125000.50", "currency": "EUR"}
+    with test_engine.connect() as conn:
+        cents = conn.execute(
+            text("SELECT declared_value_cents FROM orders WHERE id = :id"), {"id": order["id"]}
+        ).scalar()
+    assert cents == 12_500_050
+
+
+# --- replace
+
+
+def test_put_replaces_lines_dangerous_goods_and_temperature_and_logs_each_change(
+    client: TestClient, planner: User, world: dict[str, uuid.UUID]
+) -> None:
+    draft = _create(client, _example(world))
+    first = draft["lines"][0]
+    body = _as_input(draft)
+    body["lines"] = [
+        {"description": "Demo extra cartons", "quantity": 5, "package_type": "carton"},
+        {**body["lines"][0], "quantity": 22},
+    ]
+    body["dangerous_goods"] = [{"line_index": 1, "un_number": "1263", "hazard_class": "3"}]
+    body["temperature"] = {"temp_min_c": "2.0", "temp_max_c": "8.0"}
+    response = client.put(f"/orders/{draft['id']}", json=body)
+    assert response.status_code == 200, response.text
+    order = response.json()
+    assert [line["line_no"] for line in order["lines"]] == [1, 2]
+    assert order["lines"][1]["id"] == first["id"]  # kept, renumbered
+    assert order["lines"][1]["quantity"] == 22
+    assert order["dangerous_goods"][0]["line_index"] == 1
+    assert order["temperature"]["temp_max_c"] == "8.0"
+
+    # remove the line the dangerous goods row is on and the temperature
+    body = _as_input(order)
+    body["lines"] = [body["lines"][0]]
+    body["dangerous_goods"] = [{**order["dangerous_goods"][0], "line_index": None}]
+    body["temperature"] = None
+    response = client.put(f"/orders/{draft['id']}", json=body)
+    assert response.status_code == 200, response.text
+    assert len(response.json()["lines"]) == 1 and response.json()["temperature"] is None
+
+    groups = client.get(f"/orders/{draft['id']}/history").json()["items"]
+    latest = {(e["entity_type"], e["action"], e["field"]) for e in groups[0]["entries"]}
+    assert ("order_line", "delete", None) in latest
+    assert ("temperature_requirements", "delete", None) in latest
+    assert ("dangerous_goods", "update", "order_line_id") in latest
+    earlier = {(e["entity_type"], e["action"], e["field"]) for e in groups[1]["entries"]}
+    assert ("order_line", "update", "quantity") in earlier
+    assert ("order_line", "update", "line_no") in earlier
+    assert ("order_line", "create", None) in earlier
+    assert ("dangerous_goods", "create", None) in earlier
+    assert ("temperature_requirements", "create", None) in earlier
+
+
+def test_a_stale_save_is_409_and_an_unchanged_one_is_not_logged(
+    client: TestClient, planner: User, world: dict[str, uuid.UUID]
+) -> None:
+    draft = _create(client, _example(world))
+    assert _put(client, draft).status_code == 200  # nothing changed
+    assert len(client.get(f"/orders/{draft['id']}/history").json()["items"]) == 1
+    saved = _put(client, draft, note_internal="Demo first")
+    assert saved.status_code == 200
+    stale = _put(client, draft, note_internal="Demo second")
+    assert (stale.status_code, stale.json()["detail"]) == (409, "stale")
+    again = _put(client, saved.json(), note_internal="Demo second")
+    assert again.status_code == 200
+    assert again.json()["updated_at"] != saved.json()["updated_at"]
+
+
+def test_a_line_id_of_another_order_is_refused(
+    client: TestClient, planner: User, world: dict[str, uuid.UUID]
+) -> None:
+    one = _create(client, _example(world))
+    other = _create(client, _example(world))
+    body = _as_input(one)
+    body["lines"] = [{**body["lines"][0], "id": other["lines"][0]["id"]}]
+    response = client.put(f"/orders/{one['id']}", json=body)
+    assert response.json()["detail"] == {"code": "line_reference_invalid", "field": "lines[0].id"}
+
+
+def test_a_manual_payer_stays_and_a_derived_one_follows_the_terms(
+    client: TestClient, planner: User, world: dict[str, uuid.UUID]
+) -> None:
+    draft = _create(client, _example(world))
+    collect = _put(client, draft, freight_terms="collect").json()
+    assert collect["payer_customer_id"] == str(world["consignee"])
+    manual = _put(
+        client, collect, payer_customer_id=str(world["customer"]), payer_source="manual"
+    ).json()
+    assert manual["payer_source"] == "manual"
+    kept = _put(client, manual, freight_terms="collect", incoterms="EXW").json()
+    assert kept["payer_customer_id"] == str(world["customer"])
+
+
+def test_a_confirmed_order_keeps_its_required_values(
+    client: TestClient, planner: User, world: dict[str, uuid.UUID]
+) -> None:
+    order = _confirm(client, _create(client, _example(world))).json()
+    response = _put(client, order, pickup_location_id=None)
+    assert response.status_code == 422
+    assert "missing_pickup_location" in _codes(response.json()["detail"]["findings"])
+    # the delivery window may move on a confirmed order (D82), and it is logged
+    moved = _put(
+        client,
+        order,
+        delivery={**order["delivery"], "latest_time": "15:00:00"},
+    )
+    assert moved.status_code == 200, moved.text
+    entries = client.get(f"/orders/{order['id']}/history").json()["items"][0]["entries"]
+    assert [(e["field"], e["new_value"]) for e in entries] == [("delivery_latest_time", "15:00:00")]
+
+
+def _set_status(engine: Engine, order_id: str, status: str, **extra: Any) -> None:
+    sets = ", ".join(["status = :status", *(f"{k} = :{k}" for k in extra)])
+    with engine.begin() as conn:
+        conn.execute(
+            text(f"UPDATE orders SET {sets} WHERE id = :id"),
+            {"id": order_id, "status": status, **extra},
+        )
+
+
+@pytest.mark.parametrize("status", ["routed", "planned", "in_transit"])
+def test_orders_until_delivered_are_fully_editable(
+    client: TestClient, planner: User, world: dict[str, uuid.UUID], test_engine: Engine, status: str
+) -> None:
+    order = _confirm(client, _create(client, _example(world))).json()
+    _set_status(test_engine, order["id"], status)
+    order = client.get(f"/orders/{order['id']}").json()
+    assert order["actions"]["can_edit"] and order["actions"]["editable_fields"] is None
+    response = _put(client, order, pickup_reference="DEMO-LOAD-1", load_type="FTL")
+    assert response.status_code == 200, response.text
+
+
+def test_a_delivered_order_changes_only_its_references_and_notes(
+    client: TestClient, planner: User, world: dict[str, uuid.UUID], test_engine: Engine
+) -> None:
+    order = _confirm(client, _create(client, _example(world))).json()
+    _set_status(test_engine, order["id"], "delivered")
+    order = client.get(f"/orders/{order['id']}").json()
+    allowed = [
+        "customer_reference",
+        "delivery_reference",
+        "note_carrier",
+        "note_freight_exchange",
+        "note_internal",
+        "pickup_reference",
+        "po_number",
+    ]
+    assert order["actions"]["editable_fields"] == allowed
+    ok = _put(
+        client,
+        order,
+        pickup_reference="DEMO-LOAD-1",
+        delivery_reference="DEMO-UNLOAD-1",
+        po_number="DEMO-PO-1",
+        note_carrier="Demo note",
+    )
+    assert ok.status_code == 200, ok.text
+    refused = _put(client, ok.json(), load_type="FTL", note_internal="Demo")
+    assert refused.status_code == 409
+    assert refused.json()["detail"] == {
+        "code": "not_editable",
+        "fields": ["load_type"],
+        "allowed_fields": allowed,
+    }
+    lines = _as_input(ok.json())["lines"]
+    refused = _put(client, ok.json(), lines=[{**lines[0], "quantity": 21}])
+    assert refused.json()["detail"]["fields"] == ["lines"]
+
+
+@pytest.mark.parametrize(
+    ("status", "extra"),
+    [("invoiced", {}), ("cancelled", {"cancel_reason": "Demo"})],
+)
+def test_closed_orders_are_not_edited(
+    client: TestClient,
+    planner: User,
+    world: dict[str, uuid.UUID],
+    test_engine: Engine,
+    status: str,
+    extra: dict[str, Any],
+) -> None:
+    order = _confirm(client, _create(client, _example(world))).json()
+    _set_status(test_engine, order["id"], status, **extra)
+    order = client.get(f"/orders/{order['id']}").json()
+    assert order["actions"]["can_edit"] is False
+    response = _put(client, order, note_internal="Demo")
+    assert response.status_code == 409
+    assert response.json()["detail"]["code"] == "not_editable"
+    assert response.json()["detail"]["allowed_fields"] == []
+
+
+def test_a_rejected_order_is_not_edited(
+    client: TestClient, planner: User, world: dict[str, uuid.UUID], test_engine: Engine
+) -> None:
+    order = _create(client, _example(world))
+    _set_status(test_engine, order["id"], "rejected", reject_reason="Demo")
+    order = client.get(f"/orders/{order['id']}").json()
+    assert _put(client, order, note_internal="Demo").status_code == 409
+
+
+# --- confirm
+
+
+def test_confirmation_with_blocking_findings_is_422_and_takes_no_code(
+    client: TestClient, planner: User, world: dict[str, uuid.UUID]
+) -> None:
+    draft = _create(client, {"customer_id": str(world["customer"])})
+    response = _confirm(client, draft)
+    assert response.status_code == 422
+    assert "missing_load_type" in _codes(response.json()["detail"]["findings"])
+    order = _confirm(client, _create(client, _example(world))).json()
+    assert order["order_code"] == "FF-000001"  # the refusal left no gap
+
+
+def test_confirm_twice_is_409_and_needs_the_current_version(
+    client: TestClient, planner: User, world: dict[str, uuid.UUID]
+) -> None:
+    draft = _create(client, _example(world))
+    order = _confirm(client, draft).json()
+    assert _confirm(client, draft).json()["detail"] == "stale"
+    again = _confirm(client, order)
+    assert again.status_code == 409
+    assert again.json()["detail"] == {
+        "code": "forbidden_transition",
+        "current": "open",
+        "target": "open",
+    }
+    second = _confirm(client, _create(client, _example(world))).json()
+    assert second["order_code"] == "FF-000002"
+
+
+def test_the_confirmation_snapshot_keeps_the_agreed_values(
+    client: TestClient, planner: User, world: dict[str, uuid.UUID], test_engine: Engine
+) -> None:
+    order = _confirm(client, _create(client, _example(world))).json()
+    with test_engine.connect() as conn:
+        snapshot = conn.execute(
+            text("SELECT confirmed_snapshot FROM orders WHERE id = :id"), {"id": order["id"]}
+        ).scalar_one()
+    assert snapshot["delivery_latest_time"] == "14:00:00"
+    assert snapshot["pickup_location_id"] == str(world["mill"])
+
+
+# --- references (D138)
+
+
+def test_reference_findings_follow_the_flags(
+    client: TestClient, planner: User, world: dict[str, uuid.UUID], test_engine: Engine
+) -> None:
+    draft = _create(client, _example(world, customer_reference=None))
+    assert not {"pickup_reference_missing", "customer_reference_missing"} & _codes(
+        draft["findings"]
+    )
+    with test_engine.begin() as conn:
+        conn.execute(
+            text(
+                "UPDATE locations SET requires_pickup_reference = true,"
+                " requires_delivery_reference = true"
+            )
+        )
+        conn.execute(text("UPDATE customers SET customer_reference_required = true"))
+    order = client.get(f"/orders/{draft['id']}").json()
+    warnings = {f["code"]: f for f in order["findings"] if f["severity"] == "warning"}
+    assert warnings["pickup_reference_missing"]["path"] == "pickup_reference"
+    assert warnings["customer_reference_missing"]["path"] == "customer_reference"
+    # the unloading reference usually comes after loading: no finding at confirmation
+    assert not any("delivery_reference" in (f["path"] or "") for f in order["findings"])
+    # a missing reference never stops the confirmation
+    confirmed = _confirm(client, order)
+    assert confirmed.status_code == 200
+    given = _put(
+        client,
+        confirmed.json(),
+        pickup_reference="DEMO-LOAD-1",
+        customer_reference="DEMO-REF-9",
+    ).json()
+    assert not {"pickup_reference_missing", "customer_reference_missing"} & _codes(
+        given["findings"]
+    )
+
+
+def test_blank_references_are_refused(
+    client: TestClient, planner: User, world: dict[str, uuid.UUID]
+) -> None:
+    response = client.post("/orders", json=_example(world, pickup_reference="  "))
+    assert response.status_code == 422
+    assert response.json()["detail"]["findings"] == [
+        {"code": "text_blank", "severity": "blocking", "path": "pickup_reference", "detail": None}
+    ]
+
+
+# --- copy
+
+
+def test_a_copy_is_a_new_draft_without_the_shipments_own_values(
+    client: TestClient, planner: User, world: dict[str, uuid.UUID], test_engine: Engine
+) -> None:
+    body = _example(
+        world,
+        po_number="DEMO-PO-1",
+        pickup_reference="DEMO-LOAD-1",
+        delivery_reference="DEMO-UNLOAD-1",
+        note_internal="Demo note",
+        dangerous_goods=[
+            {
+                "line_index": 0,
+                "un_number": "1263",
+                "proper_shipping_name": "PAINT",
+                "hazard_class": "3",
+                "packing_group": "III",
+                "package_count": 4,
+                "package_type": "drum",
+                "quantity": "800",
+                "quantity_unit": "l",
+                "transport_category": 3,
+                "tunnel_code": "(D/E)",
+            }
+        ],
+        temperature={"temp_min_c": "2.0"},
+    )
+    order = _confirm(client, _create(client, body)).json()
+    order = client.post(
+        f"/orders/{order['id']}/cancel",
+        json={"expected_updated_at": order["updated_at"], "reason": "Demo"},
+    ).json()
+    with test_engine.begin() as conn:
+        conn.execute(
+            text(
+                "INSERT INTO holds (order_id, hold_type, category, reason, source)"
+                " VALUES (:o, 'planning', 'documents', 'Demo', 'system')"
+            ),
+            {"o": order["id"]},
+        )
+    copied = client.post(f"/orders/{order['id']}/copy").json()
+    assert copied["status"] == "draft"
+    for name in (
+        "customer_reference",
+        "po_number",
+        "pickup_reference",
+        "delivery_reference",
+        "cancel_reason",
+        "confirmed_at",
+    ):
+        assert copied[name] is None, name
+    assert copied["pickup"] == {
+        "earliest_date": None,
+        "earliest_time": None,
+        "latest_date": None,
+        "latest_time": None,
+    }
+    assert copied["note_internal"] == "Demo note"
+    assert copied["load_type"] == "PTL"
+    assert len(copied["lines"]) == 1 and copied["lines"][0]["id"] != order["lines"][0]["id"]
+    assert copied["dangerous_goods"][0]["line_index"] == 0
+    assert copied["temperature"]["temp_min_c"] == "2.0"
+    assert copied["holds"] == []  # holds are not copied
+
+
+# --- holds and duplicates
+
+
+def test_holds_and_a_duplicate_reference_are_warnings(
+    client: TestClient, planner: User, world: dict[str, uuid.UUID], test_engine: Engine
+) -> None:
+    _hold(test_engine, None, customer_id=world["customer"], source="system")
+    first = _confirm(client, _create(client, _example(world))).json()
+    assert first["holds"][0]["origin"] == "customer_as_orderer"
+    second = _create(client, _example(world))
+    assert {"customer_hold_active", "duplicate_open_order"} <= _codes(second["findings"])
+    listed = client.get("/orders").json()["items"]
+    assert all(item["has_active_hold"] for item in listed)
+
+
+# --- list
+
+
+def test_the_list_filters_and_sums(
+    client: TestClient, planner: User, world: dict[str, uuid.UUID], test_engine: Engine
+) -> None:
+    other = _customer(test_engine, "Demo Other Oy")
+    open_order = _confirm(client, _create(client, _example(world))).json()
+    draft = _create(
+        client,
+        _example(
+            world,
+            customer_reference="DEMO-REF-2",
+            pickup_reference="DEMO-LOAD-77",
+            load_type="FTL",
+            pickup={"earliest_date": "2026-12-20", "latest_date": "2026-12-20"},
+            temperature={"temp_max_c": "6.0"},
+        ),
+    )
+    cancelled = _confirm(client, _create(client, _example(world, customer_reference="X"))).json()
+    client.post(
+        f"/orders/{cancelled['id']}/cancel",
+        json={"expected_updated_at": cancelled["updated_at"], "reason": "Demo"},
+    )
+    _create(client, {"customer_id": str(other)})
+
+    def ids(**params: Any) -> list[str]:
+        response = client.get("/orders", params=params)
+        assert response.status_code == 200, response.text
+        return [item["id"] for item in response.json()["items"]]
+
+    assert cancelled["id"] not in ids()  # closed states hidden
+    assert cancelled["id"] in ids(include_closed=True)
+    assert ids(status=["cancelled"]) == [cancelled["id"]]
+    assert set(ids(status=["draft", "open"], customer_id=str(world["customer"]))) == {
+        open_order["id"],
+        draft["id"],
+    }
+    assert ids(load_type="FTL") == [draft["id"]]
+    assert ids(pickup_from="2026-12-16", pickup_to="2026-12-21") == [draft["id"]]
+    assert ids(search="load-77") == [draft["id"]]
+    assert ids(search="FF-000001") == [open_order["id"]]
+    assert len(ids(search="demo other")) == 1
+
+    item = client.get("/orders", params={"search": "FF-000001"}).json()["items"][0]
+    assert item["quantity"] == 20 and item["ldm"] == "8.00"
+    assert item["chargeable_weight_kg"] == "14800.00"
+    assert item["pickup"]["name"] == "Demo Paper Mill Site"
+    assert item["has_dangerous_goods"] is False and item["has_temperature"] is False
+    assert client.get("/orders", params={"search": "load-77"}).json()["items"][0]["has_temperature"]
+    page = client.get("/orders", params={"limit": 1}).json()
+    assert page["total"] == 3 and len(page["items"]) == 1
+    assert client.get("/orders", params={"limit": 201}).status_code == 422
+
+
+# --- lookups
+
+
+def test_lookups_offer_active_rows_with_their_flags(
+    client: TestClient, planner: User, world: dict[str, uuid.UUID], test_engine: Engine
+) -> None:
+    gone = _customer(test_engine, "Demo Gone Oy")
+    with test_engine.begin() as conn:
+        conn.execute(text("UPDATE customers SET archived_at = now() WHERE id = :id"), {"id": gone})
+        conn.execute(
+            text("UPDATE locations SET requires_pickup_reference = true WHERE id = :id"),
+            {"id": world["mill"]},
+        )
+    names = [c["name"] for c in client.get("/lookups/customers").json()["items"]]
+    assert names == ["Demo Paper Oy", "Demo Papier GmbH"]
+    found = client.get("/lookups/customers", params={"search": "papier"}).json()["items"]
+    assert [c["name"] for c in found] == ["Demo Papier GmbH"]
+    assert "customer_reference_required" in found[0]
+
+    places = client.get("/lookups/locations", params={"search": "mill"}).json()["items"]
+    assert places[0]["requires_pickup_reference"] is True
+    assert places[0]["requires_delivery_reference"] is False
+    assert places[0]["timezone"] == "Europe/Helsinki"
+
+    primary = _insert(
+        test_engine,
+        "contacts",
+        customer_id=world["customer"],
+        name="Demo Zeta",
+        role="orders",
+        is_primary=True,
+    )
+    _contact(test_engine, world["customer"])
+    contacts = client.get(
+        "/lookups/contacts", params={"customer_id": str(world["customer"])}
+    ).json()["items"]
+    assert contacts[0]["id"] == str(primary)
+    assert client.get("/lookups/contacts").status_code == 422
+
+
+# --- the order code race (D130)
+
+
+def test_a_waiting_confirmation_gets_the_next_number_after_the_lock(
+    test_engine: Engine,
+) -> None:
+    """Deterministic: while one transaction holds the counter row, another cannot reserve; when
+    the first rolls back, the second gets the same number, so the series has no gap."""
+    factory = sessionmaker(bind=test_engine)
+    with factory() as first, first.begin():
+        assert allocate_order_code(first) == "FF-000001"
+        with factory() as second:
+            second.execute(text("SET LOCAL lock_timeout = '200ms'"))
+            with pytest.raises(OperationalError, match="lock timeout"):
+                allocate_order_code(second)
+            second.rollback()
+        first.rollback()
+    with factory() as third, third.begin():
+        assert allocate_order_code(third) == "FF-000001"
+
+
+def test_parallel_confirmations_through_the_service_get_unique_consecutive_codes(
+    test_engine: Engine, world: dict[str, uuid.UUID]
+) -> None:
+    """Eight drafts confirmed at once, each in its own session: unique, consecutive codes."""
+    from datetime import UTC, date, datetime
+
+    from db.orders import OrderData, confirm_order, create_order, lock_order
+
+    factory = sessionmaker(bind=test_engine, expire_on_commit=False)
+    example = _example(world)
+    fields = {
+        "customer_id": world["customer"],
+        "shipper_customer_id": world["customer"],
+        "consignee_customer_id": world["consignee"],
+        "pickup_location_id": world["mill"],
+        "delivery_location_id": world["warehouse"],
+        "load_type": "PTL",
+        "freight_terms": "prepaid",
+        "pickup_earliest_date": date(2026, 12, 15),
+        "pickup_latest_date": date(2026, 12, 15),
+        "delivery_earliest_date": date(2026, 12, 17),
+        "delivery_latest_date": date(2026, 12, 17),
+        "delivery_time_type": "ETA",
+    }
+    line = {k: v for k, v in example["lines"][0].items() if k != "weight_kg"}
+    ids = []
+    with factory() as session, session.begin():
+        for number in range(8):
+            data = OrderData({**fields, "customer_reference": f"DEMO-{number}"}, [line])
+            ids.append(create_order(session, data, changed_by=None, today=date(2026, 12, 12)).id)
+
+    codes: list[str] = []
+    errors: list[BaseException] = []
+    barrier = threading.Barrier(len(ids))
+
+    def worker(order_id: uuid.UUID) -> None:
+        try:
+            with factory() as session, session.begin():
+                barrier.wait(timeout=10)
+                order = lock_order(session, order_id)
+                confirm_order(
+                    session, order, changed_by=None, today=date(2026, 12, 12), now=datetime.now(UTC)
+                )
+                codes.append(str(order.order_code))
+        except BaseException as error:
+            errors.append(error)
+
+    threads = [threading.Thread(target=worker, args=(i,)) for i in ids]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join(timeout=30)
+    assert not errors
+    assert sorted(codes) == [f"FF-{n:06d}" for n in range(1, 9)]

@@ -695,3 +695,39 @@ def test_valid_subsidiary_hazards_and_units_pass() -> None:
 def test_pointing_at_another_order_is_fine() -> None:
     other = uuid.uuid4()
     assert validate_for_save(demo_order(order_id=OWN_ID, copied_from_order_id=other)) == []
+
+
+# --- loading and unloading references (D138)
+
+
+def test_a_missing_loading_reference_is_a_warning_when_the_pickup_place_asks_for_it() -> None:
+    asking = Place(True, HEL, reference_required=True)
+    found = [
+        f for f in confirm(demo_order(pickup_place=asking)) if f.code is C.PICKUP_REFERENCE_MISSING
+    ]
+    assert found == [Finding(C.PICKUP_REFERENCE_MISSING, "pickup_reference")]
+    assert found[0].severity is Severity.WARNING
+    assert C.PICKUP_REFERENCE_MISSING not in codes(
+        confirm(demo_order(pickup_place=asking, pickup_reference="DEMO-LOAD-1"))
+    )
+    assert C.PICKUP_REFERENCE_MISSING not in codes(confirm(demo_order()))
+
+
+def test_the_unloading_reference_is_not_checked_at_confirmation() -> None:
+    asking = Place(True, BER, reference_required=True)
+    assert codes(confirm(demo_order(delivery_place=asking))) == set()
+
+
+def test_a_missing_customer_reference_is_a_warning_when_the_customer_asks_for_it() -> None:
+    order = demo_order(customer_reference=None, customer_reference_required=True)
+    found = [f for f in confirm(order) if f.code is C.CUSTOMER_REFERENCE_MISSING]
+    assert found == [Finding(C.CUSTOMER_REFERENCE_MISSING, "customer_reference")]
+    assert found[0].severity is Severity.WARNING
+    assert C.CUSTOMER_REFERENCE_MISSING not in codes(confirm(demo_order(customer_reference=None)))
+    assert not codes(confirm(demo_order(customer_reference_required=True)))
+
+
+@pytest.mark.parametrize("name", ["pickup_reference", "delivery_reference"])
+def test_a_blank_reference_is_a_contradiction(name: str) -> None:
+    findings = validate_for_save(demo_order(**{name: " "}))
+    assert findings == [Finding(C.TEXT_BLANK, name)]

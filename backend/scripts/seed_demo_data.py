@@ -86,12 +86,13 @@ from datetime import UTC, date, datetime, time, timedelta
 from decimal import Decimal
 from zoneinfo import ZoneInfo
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session, sessionmaker
 
 from app.config import get_settings
 from db.audit_log import write_audit
 from db.models import (
+    AuditLog,
     BorderCrossingDetails,
     BorderCrossingStatusPeriod,
     BorderWaitObservation,
@@ -134,16 +135,13 @@ from db.models import (
     VesselAdrClass,
     WashDetails,
 )
-from db.order_codes import allocate_order_code
-from db.orders import column_values
+from db.orders import cancel_order, column_values, confirm_order
 from db.session import get_engine
 from domain.audit import (
     AuditEntityType,
     AuditEntry,
     create_entry,
     new_request_id,
-    to_json,
-    update_entries,
 )
 from domain.carrier_rates import (
     CarrierAgreement,
@@ -198,7 +196,6 @@ from domain.lines import (
     validate_stops,
     validate_vessel,
 )
-from domain.load_metrics import LineLoad
 from domain.locations import (
     BorderCrossingStatus,
     LocationType,
@@ -221,17 +218,7 @@ from domain.locations import (
     validate_wash_details,
 )
 from domain.money import decimal_to_cents
-from domain.order_states import OrderStatus, transition
-from domain.order_validation import (
-    DangerousGoodInput,
-    LineInput,
-    OrderInput,
-    Place,
-    TemperatureInput,
-    Window,
-    has_blocking,
-    validate_for_confirmation,
-)
+from domain.order_states import OrderStatus
 from domain.orders import FreightTerms, Incoterm, LoadType, OrderType, PalletType, PayerSource
 from domain.parties import (
     CarrierType,
@@ -306,6 +293,9 @@ class _Place:
     plugs: int | None = None
     hours: _Hours | None = None
     booking_required: bool = False
+    # D138: the place asks for a loading (pickup) or unloading (delivery) reference.
+    pickup_reference_required: bool = False
+    delivery_reference_required: bool = False
     parent: str | None = None
     postal_code: str | None = None
     city: str | None = None
@@ -370,6 +360,8 @@ def _site(
     side: bool = False,
     max_length: str | None = None,
     dock: bool | None = True,
+    pickup_ref: bool = False,
+    delivery_ref: bool = False,
 ) -> _Place:
     return _Place(
         name,
@@ -384,6 +376,8 @@ def _site(
         side_loading=side,
         max_vehicle_length_m=max_length,
         has_loading_dock=dock,
+        pickup_reference_required=pickup_ref,
+        delivery_reference_required=delivery_ref,
     )
 
 
@@ -486,6 +480,7 @@ _PLACES_WITHOUT_LOCALITY: tuple[_Place, ...] = (
         HOURS_24_7,
         booking=True,
         side=True,
+        pickup_ref=True,  # D138: the mill releases the load against its loading reference
     ),
     _site(
         "Demo Paper Oy \u2013 Jyväskylä Site",
@@ -515,6 +510,7 @@ _PLACES_WITHOUT_LOCALITY: tuple[_Place, ...] = (
         "10.100000",
         HOURS_OFFICE,
         tz="Europe/Berlin",
+        delivery_ref=True,  # D138: the warehouse books the goods in by its unloading reference
     ),
     _site(
         "Demo Timber Yard Site",
@@ -1626,6 +1622,8 @@ class _CustomerProfile:
     default_delivery_time_type: TimeType | None = None
     po_required: bool = False
     is_occasional: bool = False
+    # D138: the customer's own reference is wanted on every order.
+    customer_reference_required: bool = False
 
 
 CUSTOMER_PROFILES: dict[str, _CustomerProfile] = {
@@ -1648,6 +1646,7 @@ CUSTOMER_PROFILES: dict[str, _CustomerProfile] = {
         note_documents="Demo: quote the supplier number on every invoice.",
         default_delivery_time_type=TimeType.TERMIN,
         po_required=True,
+        customer_reference_required=True,
     ),
     "Demo Kemia Oy": _CustomerProfile(
         vat_id="FIDEMO0105",
@@ -3433,6 +3432,7 @@ def seed_demo_data(
                 ),
                 po_required=profile.po_required,
                 is_occasional=profile.is_occasional,
+                customer_reference_required=profile.customer_reference_required,
             )
             session.add(customer)
             created["customers"] += 1
@@ -3479,6 +3479,8 @@ def seed_demo_data(
                 timezone=place.timezone,
                 opening_hours=validate_opening_hours(place.hours) if place.hours else None,
                 booking_required=place.booking_required,
+                requires_pickup_reference=place.pickup_reference_required,
+                requires_delivery_reference=place.delivery_reference_required,
                 side_loading_possible=place.side_loading,
                 max_vehicle_length_m=(
                     Decimal(place.max_vehicle_length_m) if place.max_vehicle_length_m else None
@@ -3658,6 +3660,9 @@ class _OrderSpec:
     incoterms: Incoterm | None = None
     goods_category: str | None = None
     po_number: str | None = None
+    # D138: loading and unloading references (the unloading one usually comes after loading).
+    pickup_reference: str | None = None
+    delivery_reference: str | None = None
     lines: tuple[_OrderLineSpec, ...] = ()
     dangerous: tuple[_DangerSpec, ...] = ()
     temperature: _TemperatureSpec | None = None
@@ -3687,6 +3692,7 @@ ORDERS: tuple[_OrderSpec, ...] = (
         incoterms=Incoterm.DAP,
         goods_category="general",
         po_number="DEMO-PO-5001",
+        pickup_reference="DEMO-LOAD-7001",
         lines=(_OrderLineSpec("Demo printing paper on EUR pallets", "pallet", 20, "5000"),),
         note_internal="Demo example order of the order view (D130).",
     ),
@@ -3780,75 +3786,6 @@ def _window(
     return _bound(today, day, times[0]), _bound(today, day, times[1])
 
 
-def _order_input(
-    spec: _OrderSpec,
-    today: date,
-    customers: dict[str, Customer],
-    locations: dict[str, Location],
-    payer_set: bool,
-) -> OrderInput:
-    """The order as the validation reads it, to prove the demo order is confirmable."""
-
-    def place(name: str | None) -> Place:
-        if name is None:
-            return Place()
-        location = locations[name]
-        return Place(True, ZoneInfo(location.timezone), bool(location.booking_required))
-
-    pickup = Window(*_window(today, spec.pickup_day, spec.pickup_times))
-    delivery = Window(*_window(today, spec.delivery_day, spec.delivery_times))
-    return OrderInput(
-        status=OrderStatus.DRAFT,
-        order_type=OrderType.GOODS,
-        load_type=spec.load_type,
-        pickup_place=place(spec.pickup),
-        delivery_place=place(spec.delivery),
-        pickup=pickup,
-        delivery=delivery,
-        delivery_time_type=spec.delivery_type,
-        payer_set=payer_set,
-        po_number=spec.po_number,
-        customer_po_required=customers[spec.customer].po_required,
-        customer_reference=spec.reference,
-        lines=tuple(
-            LineInput(
-                LineLoad(
-                    quantity=line.quantity,
-                    pallet_type=line.pallet_type,
-                    weight_kg=Decimal(line.weight_kg),
-                    stackable=line.stackable,
-                ),
-                odour_emitting=line.odour_emitting,
-            )
-            for line in spec.lines
-        ),
-        dangerous_goods=tuple(
-            DangerousGoodInput(
-                un_number=dg.un_number,
-                proper_shipping_name=dg.name,
-                hazard_class=dg.hazard_class,
-                packing_group=dg.packing_group,
-                package_count=dg.package_count,
-                package_type=dg.package_type,
-                quantity=Decimal(dg.quantity),
-                quantity_unit=dg.unit,
-                transport_category=dg.transport_category,
-                tunnel_code=dg.tunnel_code,
-            )
-            for dg in spec.dangerous
-        ),
-        temperature=(
-            TemperatureInput(
-                Decimal(spec.temperature.setpoint) if spec.temperature.setpoint else None,
-                Decimal(spec.temperature.minimum) if spec.temperature.minimum else None,
-                Decimal(spec.temperature.maximum) if spec.temperature.maximum else None,
-            )
-            if spec.temperature
-            else None
-        ),
-    )
-
-
 def _seed_orders(
     session: Session,
     customers: dict[str, Customer],
@@ -3903,6 +3840,8 @@ def _seed_orders(
             delivery_time_type=spec.delivery_type.value if spec.delivery_type else None,
             customer_reference=spec.reference,
             po_number=spec.po_number,
+            pickup_reference=spec.pickup_reference,
+            delivery_reference=spec.delivery_reference,
             freight_terms=spec.freight_terms.value if spec.freight_terms else None,
             incoterms=spec.incoterms.value if spec.incoterms else None,
             goods_category=spec.goods_category,
@@ -3977,69 +3916,23 @@ def _seed_orders(
         )
 
         if confirming:
-            _confirm_demo_order(session, order, spec, today, customers, locations, created)
+            _confirm_demo_order(session, order, spec, today, created)
 
 
 def _confirm_demo_order(
-    session: Session,
-    order: Order,
-    spec: _OrderSpec,
-    today: date,
-    customers: dict[str, Customer],
-    locations: dict[str, Location],
-    created: Counter[str],
+    session: Session, order: Order, spec: _OrderSpec, today: date, created: Counter[str]
 ) -> None:
-    """Confirm (draft -> open: code, time and snapshot), and cancel when the spec says so."""
-    findings = validate_for_confirmation(
-        _order_input(spec, today, customers, locations, order.payer_customer_id is not None),
-        today=today,
-    )
-    if has_blocking(findings):
-        raise ValueError(f"{spec.reference}: demo order cannot be confirmed: {findings}")
-
-    def log_changes(before: dict[str, object]) -> None:
-        entries = update_entries(AuditEntityType.ORDER, order.id, before, column_values(order))
-        created["audit_log"] += write_audit(
-            session, entries, changed_by=None, request_id=new_request_id()
-        )
-
-    before = column_values(order)
-    # Reserve the code before changing the order: the reservation queries autoflush the session,
-    # and a half-changed order (open without a code) would break its CHECK constraints.
-    code = allocate_order_code(session)
-    order.status = transition(OrderStatus.DRAFT, OrderStatus.OPEN).value
-    order.order_code = code
-    order.confirmed_at = datetime.now(UTC)
-    # The original values at confirmation (T7), for the history.
-    order.confirmed_snapshot = to_json(
-        {
-            key: before[key]
-            for key in (
-                "load_type",
-                "payer_customer_id",
-                "pickup_location_id",
-                "pickup_earliest_date",
-                "pickup_earliest_time",
-                "pickup_latest_date",
-                "pickup_latest_time",
-                "delivery_location_id",
-                "delivery_earliest_date",
-                "delivery_earliest_time",
-                "delivery_latest_date",
-                "delivery_latest_time",
-                "delivery_time_type",
-            )
-        }
-    )
-    session.flush()
-    log_changes(before)
-
+    """Confirm (draft -> open: code, time and snapshot) with the service the API uses, and
+    cancel when the spec says so. A blocking finding stops the seed (SaveBlocked)."""
+    before = _audit_rows(session)
+    confirm_order(session, order, changed_by=None, today=today, now=datetime.now(UTC))
     if spec.state is OrderStatus.CANCELLED:
-        before = column_values(order)
-        order.status = transition(OrderStatus.OPEN, OrderStatus.CANCELLED, spec.cancel_reason).value
-        order.cancel_reason = spec.cancel_reason
-        session.flush()
-        log_changes(before)
+        cancel_order(session, order, spec.cancel_reason, changed_by=None)
+    created["audit_log"] += _audit_rows(session) - before
+
+
+def _audit_rows(session: Session) -> int:
+    return int(session.scalar(select(func.count()).select_from(AuditLog)) or 0)
 
 
 def _seed_customer_references(

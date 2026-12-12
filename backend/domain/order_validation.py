@@ -27,7 +27,8 @@ text (T25), odour-spreading goods (D110), the same customer and reference alread
 active hold of the customer or the order (D117), an expired quote, a payer suggestion that needs
 checking (D136: fallback to the orderer, Incoterms leg), a dangerous goods line without packing
 group (not for the classes that have none, ADR 2.1.1.3) or tunnel code, and dangerous goods on
-a food order (D110, D136).
+a food order (D110, D136), and a loading reference the pickup place asks for or a reference
+the customer asks for is missing (D138).
 """
 
 import re
@@ -147,6 +148,8 @@ class FindingCode(StrEnum):
     ADR_WITH_FOOD = "adr_with_food"
     PAYER_FALLBACK = "payer_fallback"
     PAYER_INCOTERMS_CHECK_LEG = "payer_incoterms_check_leg"
+    PICKUP_REFERENCE_MISSING = "pickup_reference_missing"
+    CUSTOMER_REFERENCE_MISSING = "customer_reference_missing"
 
 
 _WARNINGS = frozenset(
@@ -168,6 +171,8 @@ _WARNINGS = frozenset(
         FindingCode.ADR_WITH_FOOD,
         FindingCode.PAYER_FALLBACK,
         FindingCode.PAYER_INCOTERMS_CHECK_LEG,
+        FindingCode.PICKUP_REFERENCE_MISSING,
+        FindingCode.CUSTOMER_REFERENCE_MISSING,
     }
 )
 
@@ -197,6 +202,9 @@ class Place:
     timezone: ZoneInfo | None = None
     # `locations.booking_required` (D120).
     booking_required: bool = False
+    # `locations.requires_pickup_reference` or `requires_delivery_reference`, by the place's role
+    # on the order (D138).
+    reference_required: bool = False
 
 
 @dataclass(frozen=True)
@@ -275,6 +283,10 @@ class OrderInput:
     po_number: str | None = None
     customer_po_required: bool = False
     customer_reference: str | None = None
+    # `customers.customer_reference_required` (D138).
+    customer_reference_required: bool = False
+    pickup_reference: str | None = None
+    delivery_reference: str | None = None
     goods_category: GoodsCategory | None = None
     # The order's own id (None for a new order) and the orders it points at.
     order_id: uuid.UUID | None = None
@@ -435,7 +447,7 @@ def _order_field_findings(order: OrderInput) -> list[Finding]:
     findings = []
     if order.load_type is not None and order.order_type is not OrderType.GOODS:
         findings.append(Finding(FindingCode.LOAD_TYPE_NOT_ALLOWED, "load_type"))
-    for name in ("customer_reference", "po_number"):
+    for name in ("customer_reference", "po_number", "pickup_reference", "delivery_reference"):
         if _given_but_blank(getattr(order, name)):
             findings.append(Finding(FindingCode.TEXT_BLANK, name))
     if order.order_id is not None:
@@ -649,6 +661,12 @@ def validate_for_confirmation(
     }
     for note in order.payer_notes:
         findings.append(Finding(payer_codes[note.warning], "payer_customer_id", note.detail))
+    # D138: a missing reference never stops the confirmation. The unloading reference usually
+    # comes after loading, so it is checked later (Plan Check, 2C-2), not here.
+    if order.pickup_place.reference_required and _blank(order.pickup_reference):
+        findings.append(Finding(FindingCode.PICKUP_REFERENCE_MISSING, "pickup_reference"))
+    if order.customer_reference_required and _blank(order.customer_reference):
+        findings.append(Finding(FindingCode.CUSTOMER_REFERENCE_MISSING, "customer_reference"))
     if order.duplicate_open_order:
         findings.append(Finding(FindingCode.DUPLICATE_OPEN_ORDER, "customer_reference"))
     for effective in order.holds:
