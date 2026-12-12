@@ -1061,6 +1061,24 @@ def test_a_later_requirement_does_not_stop_a_note_on_a_delivered_order(
     assert _put(client, order, note_internal="Demo").status_code == 200
 
 
+def test_a_later_requirement_does_not_stop_other_changes_on_a_confirmed_order(
+    client: TestClient, planner: User, world: dict[str, uuid.UUID], test_engine: Engine
+) -> None:
+    with_po = _confirm(client, _create(client, _example(world, po_number="DEMO-PO-1"))).json()
+    without = _confirm(client, _create(client, _example(world, po_number=None))).json()
+    with test_engine.begin() as conn:
+        conn.execute(text("UPDATE customers SET po_required = true"))
+    without = client.get(f"/orders/{without['id']}").json()
+    assert "missing_po_number" in _codes(without["findings"])
+    # the finding was there before the save: other changes still go through
+    assert _put(client, without, note_internal="Demo").status_code == 200
+    # removing a required value is a new finding and is refused
+    with_po = client.get(f"/orders/{with_po['id']}").json()
+    removed = _put(client, with_po, po_number=None)
+    assert removed.status_code == 422
+    assert "missing_po_number" in _codes(removed.json()["detail"]["findings"])
+
+
 def test_a_closed_order_answers_not_editable_before_checking_references(
     client: TestClient, planner: User, world: dict[str, uuid.UUID], test_engine: Engine
 ) -> None:

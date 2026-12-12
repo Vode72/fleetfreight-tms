@@ -727,6 +727,18 @@ def test_a_missing_customer_reference_is_a_warning_when_the_customer_asks_for_it
     assert not codes(confirm(demo_order(customer_reference_required=True)))
 
 
+def test_the_references_apply_only_to_goods_orders() -> None:
+    wash = demo_order(
+        order_type=OrderType.WASHING,
+        load_type=None,
+        lines=(),
+        pickup_place=Place(True, HEL, reference_required=True),
+        customer_reference=None,
+        customer_reference_required=True,
+    )
+    assert confirm(wash) == []
+
+
 @pytest.mark.parametrize("name", ["pickup_reference", "delivery_reference"])
 def test_a_blank_reference_is_a_contradiction(name: str) -> None:
     findings = validate_for_save(demo_order(**{name: " "}))

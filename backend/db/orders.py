@@ -596,25 +596,41 @@ def findings_for(session: Session, order: Order, data: OrderData, *, today: date
 
 
 def _check_save(
-    session: Session, data: OrderData, *, status: OrderStatus, order: Order | None, today: date
+    session: Session,
+    data: OrderData,
+    *,
+    status: OrderStatus,
+    order: Order | None,
+    today: date,
+    stored: OrderData | None = None,
 ) -> None:
     """Refuse values the database would refuse: the save findings, and for a confirmed order
-    every blocking confirmation finding (its required values stay required)."""
-    source = order_input(
-        session,
-        data,
-        status=status,
-        order_id=order.id if order else None,
-        links=_links(order),
-        quote_valid_until=order.quote_valid_until if order else None,
-    )
+    every new blocking confirmation finding (its required values stay required)."""
+
+    def source(of: OrderData) -> OrderInput:
+        return order_input(
+            session,
+            of,
+            status=status,
+            order_id=order.id if order else None,
+            links=_links(order),
+            quote_valid_until=order.quote_valid_until if order else None,
+        )
+
     # A confirmed order keeps its required values while it may change them. A delivered order only
-    # changes references and notes, which cannot remove one: a finding that came up later (say
-    # the customer now wants a PO) must not stop a note from being saved.
+    # changes references and notes, which cannot remove one. A finding that came up after the
+    # confirmation (say the customer now wants a PO) must not stop other changes from being saved:
+    # only findings the stored order did not already have are refused.
     if status in CONFIRMED_STATES and ALL_FIELDS in editable_fields(status):
-        blocking = blocking_findings(validate_for_confirmation(source, today=today))
+        blocking = blocking_findings(validate_for_confirmation(source(data), today=today))
+        if stored is not None and blocking:
+            before = {
+                (f.code, f.path)
+                for f in blocking_findings(validate_for_confirmation(source(stored), today=today))
+            }
+            blocking = [f for f in blocking if (f.code, f.path) not in before]
     else:
-        blocking = blocking_findings(validate_for_save(source))
+        blocking = blocking_findings(validate_for_save(source(data)))
     if blocking:
         raise SaveBlocked(blocking)
 
@@ -877,7 +893,7 @@ def replace_order(
     ensure_editable(status, changed)
     if not changed:
         return None
-    _check_save(session, data, status=status, order=order, today=today)
+    _check_save(session, data, status=status, order=order, today=today, stored=stored)
 
     request_id = new_request_id()
     entries = update_entries(

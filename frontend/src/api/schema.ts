@@ -383,7 +383,8 @@ export interface paths {
         post?: never;
         /**
          * Delete
-         * @description Delete a draft (D131); the change log keeps a deletion mark with the old values.
+         * @description Delete a draft (D131); the change log keeps a deletion mark with the old values. With
+         *     `expected_updated_at` the draft is deleted only if nobody changed it since (409 `stale`).
          */
         delete: operations["delete_orders__order_id__delete"];
         options?: never;
@@ -3707,7 +3708,9 @@ export interface operations {
     };
     delete_orders__order_id__delete: {
         parameters: {
-            query?: never;
+            query?: {
+                expected_updated_at?: string | null;
+            };
             header?: never;
             path: {
                 order_id: string;

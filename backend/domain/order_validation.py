@@ -662,10 +662,11 @@ def validate_for_confirmation(
     for note in order.payer_notes:
         findings.append(Finding(payer_codes[note.warning], "payer_customer_id", note.detail))
     # D138: a missing reference never stops the confirmation. The unloading reference usually
-    # comes after loading, so it is checked later (Plan Check, 2C-2), not here.
-    if order.pickup_place.reference_required and _blank(order.pickup_reference):
+    # comes after loading, so it is checked later (Plan Check, 2C-2), not here. Only goods orders
+    # carry the customer's goods, so the references do not apply to internal orders (D54).
+    if is_goods and order.pickup_place.reference_required and _blank(order.pickup_reference):
         findings.append(Finding(FindingCode.PICKUP_REFERENCE_MISSING, "pickup_reference"))
-    if order.customer_reference_required and _blank(order.customer_reference):
+    if is_goods and order.customer_reference_required and _blank(order.customer_reference):
         findings.append(Finding(FindingCode.CUSTOMER_REFERENCE_MISSING, "customer_reference"))
     if order.duplicate_open_order:
         findings.append(Finding(FindingCode.DUPLICATE_OPEN_ORDER, "customer_reference"))
