@@ -1,0 +1,741 @@
+"""Order API (2C-1b, D130, D131, D138): list, create, read, replace, delete, confirm, copy,
+cancel and history.
+
+Every signed-in role reads; admins and planners write. The rules are the domain's (state chain,
+validation, payer, load metrics, holds) and the writes are `db.orders` services, which log every
+change in `audit_log` in the same transaction (D129). Responses carry the validation findings and
+the allowed actions, so the UI has no second copy of either (D130).
+
+Errors: 404 `order not found`; 409 `stale`, `not_editable` (with the fields that may change),
+`not_deletable`, `deletion_blocked` (with the blocks), `forbidden_transition` (with the states);
+422 `validation_failed` (with the findings), `reason_required` and the reference codes
+`customer_invalid`, `party_invalid`, `contact_invalid`, `location_invalid`,
+`line_reference_invalid` (with the field).
+"""
+
+from collections.abc import Iterator, Sequence
+from contextlib import contextmanager
+from datetime import UTC, date, datetime
+from typing import Annotated, Any
+from uuid import UUID
+from zoneinfo import ZoneInfo
+
+from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
+from sqlalchemy import and_, func, or_, select
+from sqlalchemy.exc import DataError, IntegrityError
+from sqlalchemy.orm import Session, aliased
+
+from app.auth.deps import AuthContext, current_context, require_role
+from app.orders import schemas as s
+from db.models import (
+    AuditLog,
+    Customer,
+    DangerousGood,
+    Hold,
+    Location,
+    Order,
+    OrderLine,
+    TemperatureRequirement,
+    User,
+)
+from db.orders import (
+    LINE_FIELDS,
+    OrderData,
+    OrderNotFound,
+    ReferenceInvalid,
+    SaveBlocked,
+    Stale,
+    cancel_order,
+    confirm_order,
+    copy_order,
+    create_order,
+    delete_order,
+    domain_hold,
+    effective_holds,
+    ensure_fresh,
+    findings_for,
+    line_loads,
+    load_order_data,
+    lock_order,
+    payer_suggestion,
+    replace_order,
+)
+from db.session import get_session
+from domain.audit import AuditEntityType
+from domain.holds import effective_holds_for_order
+from domain.listing import (
+    DEFAULT_LIMIT,
+    LIKE_ESCAPE,
+    MAX_LIMIT,
+    MAX_OFFSET,
+    MAX_SEARCH_LENGTH,
+    like_pattern,
+)
+from domain.load_metrics import (
+    compute_metrics,
+    line_ldm,
+    line_pallet_places,
+    line_volume_m3,
+    suggest_load_type,
+    total_quantity,
+)
+from domain.money import cents_to_decimal, decimal_to_cents
+from domain.order_states import (
+    ALL_FIELDS,
+    TERMINAL_STATES,
+    DeletionBlocked,
+    ForbiddenTransition,
+    NotDeletable,
+    NotEditable,
+    OrderStatus,
+    ReasonRequired,
+    can_transition,
+    editable_fields,
+    is_deletable,
+)
+from domain.order_validation import Finding
+from domain.orders import LoadType
+from domain.roles import Role
+
+router = APIRouter(tags=["orders"])
+
+SessionDep = Annotated[Session, Depends(get_session)]
+ReaderDep = Annotated[AuthContext, Depends(current_context)]
+EditorDep = Annotated[AuthContext, Depends(require_role(Role.ADMIN, Role.PLANNER))]
+LimitQuery = Annotated[int, Query(ge=1, le=MAX_LIMIT)]
+OffsetQuery = Annotated[int, Query(ge=0, le=MAX_OFFSET)]
+SearchQuery = Annotated[str | None, Query(max_length=MAX_SEARCH_LENGTH)]
+
+# The date a quote's validity is compared with: the company's local date (one time zone in v1).
+COMPANY_TIMEZONE = "Europe/Helsinki"
+
+_CHILD_TYPES = (
+    AuditEntityType.ORDER_LINE.value,
+    AuditEntityType.DANGEROUS_GOODS.value,
+    AuditEntityType.TEMPERATURE_REQUIREMENTS.value,
+)
+_RESPONSES: dict[int | str, dict[str, Any]] = {
+    404: {"description": "order not found"},
+    409: {
+        "description": (
+            "stale, not_editable, not_deletable, deletion_blocked or forbidden_transition"
+        )
+    },
+    422: {"description": "validation_failed (findings), reason_required or a reference code"},
+}
+
+
+def _today() -> date:
+    return datetime.now(ZoneInfo(COMPANY_TIMEZONE)).date()
+
+
+def _finding(f: Finding) -> dict[str, Any]:
+    return {"code": f.code.value, "severity": f.severity.value, "path": f.path, "detail": f.detail}
+
+
+@contextmanager
+def _writing(session: Session) -> Iterator[None]:
+    """Turn the services' domain errors into HTTP errors; roll back on any of them, commit at
+    the end. A database refusal mirrors a domain rule that should have caught it first."""
+    try:
+        yield
+        session.commit()
+    except OrderNotFound as error:
+        session.rollback()
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "order not found") from error
+    except Stale as error:
+        session.rollback()
+        raise HTTPException(status.HTTP_409_CONFLICT, Stale.code) from error
+    except NotEditable as error:
+        session.rollback()
+        raise HTTPException(
+            status.HTTP_409_CONFLICT,
+            {
+                "code": NotEditable.code,
+                "fields": list(error.fields),
+                "allowed_fields": sorted(error.allowed),
+            },
+        ) from error
+    except NotDeletable as error:
+        session.rollback()
+        raise HTTPException(status.HTTP_409_CONFLICT, NotDeletable.code) from error
+    except DeletionBlocked as error:
+        session.rollback()
+        raise HTTPException(
+            status.HTTP_409_CONFLICT,
+            {"code": DeletionBlocked.code, "blocks": [b.value for b in error.blocks]},
+        ) from error
+    except ForbiddenTransition as error:
+        session.rollback()
+        raise HTTPException(
+            status.HTTP_409_CONFLICT,
+            {
+                "code": "forbidden_transition",
+                "current": error.current.value,
+                "target": error.target.value,
+            },
+        ) from error
+    except ReasonRequired as error:
+        session.rollback()
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "reason_required") from error
+    except ReferenceInvalid as error:
+        session.rollback()
+        raise HTTPException(
+            status.HTTP_422_UNPROCESSABLE_CONTENT, {"code": error.code, "field": error.field}
+        ) from error
+    except SaveBlocked as error:
+        session.rollback()
+        raise HTTPException(
+            status.HTTP_422_UNPROCESSABLE_CONTENT,
+            {"code": SaveBlocked.code, "findings": [_finding(f) for f in error.findings]},
+        ) from error
+    except DataError as error:
+        session.rollback()
+        raise HTTPException(
+            status.HTTP_422_UNPROCESSABLE_CONTENT, "a value does not fit the database"
+        ) from error
+    except IntegrityError as error:
+        session.rollback()
+        raise HTTPException(
+            status.HTTP_422_UNPROCESSABLE_CONTENT, "the row breaks a database rule"
+        ) from error
+    except BaseException:
+        session.rollback()
+        raise
+
+
+# --- mapping (shapes only, no rules) -----------------------------------------------------------
+
+_WINDOW_PARTS = ("earliest_date", "earliest_time", "latest_date", "latest_time")
+
+
+def _to_data(body: s.OrderIn) -> OrderData:
+    values = body.model_dump(
+        exclude={"pickup", "delivery", "declared_value", "lines", "dangerous_goods", "temperature"}
+    )
+    for prefix, window in (("pickup", body.pickup), ("delivery", body.delivery)):
+        for part in _WINDOW_PARTS:
+            values[f"{prefix}_{part}"] = getattr(window, part)
+    value = body.declared_value
+    values["declared_value_cents"] = decimal_to_cents(value.amount) if value else None
+    values["declared_value_currency"] = value.currency if value else None
+    for name, item in values.items():
+        if hasattr(item, "value"):  # enums are stored by value
+            values[name] = item.value
+    return OrderData(
+        fields=values,
+        lines=[_plain(line.model_dump()) for line in body.lines],
+        dangerous_goods=[_plain(dg.model_dump()) for dg in body.dangerous_goods],
+        temperature=body.temperature.model_dump() if body.temperature else None,
+    )
+
+
+def _plain(values: dict[str, Any]) -> dict[str, Any]:
+    return {k: (v.value if hasattr(v, "value") else v) for k, v in values.items()}
+
+
+def _window(order: Order, prefix: str) -> s.WindowOut:
+    return s.WindowOut(**{part: getattr(order, f"{prefix}_{part}") for part in _WINDOW_PARTS})
+
+
+def _actions(current: OrderStatus) -> s.Actions:
+    fields = editable_fields(current)
+    return s.Actions(
+        can_edit=bool(fields),
+        editable_fields=None if (ALL_FIELDS in fields or not fields) else sorted(fields),
+        can_confirm=can_transition(current, OrderStatus.OPEN),
+        can_cancel=can_transition(current, OrderStatus.CANCELLED),
+        can_delete=is_deletable(current),
+        can_copy=True,
+    )
+
+
+def _detail(session: Session, order: Order) -> s.OrderDetail:
+    data = load_order_data(session, order)
+    loads = line_loads(data)
+    metrics = compute_metrics(loads)
+    lines = list(
+        session.scalars(
+            select(OrderLine).where(OrderLine.order_id == order.id).order_by(OrderLine.line_no)
+        )
+    )
+    dgs = list(
+        session.scalars(
+            select(DangerousGood)
+            .where(DangerousGood.order_id == order.id)
+            .order_by(DangerousGood.created_at, DangerousGood.id)
+        )
+    )
+    temperature = session.scalar(
+        select(TemperatureRequirement).where(TemperatureRequirement.order_id == order.id)
+    )
+    copied_from = (
+        session.get(Order, order.copied_from_order_id) if order.copied_from_order_id else None
+    )
+    suggestion = payer_suggestion(session, data.fields)
+    current = OrderStatus(order.status)
+    return s.OrderDetail(
+        **{name: getattr(order, name) for name in _DETAIL_COLUMNS},
+        pickup=_window(order, "pickup"),
+        delivery=_window(order, "delivery"),
+        declared_value=(
+            s.DeclaredValue(
+                amount=cents_to_decimal(order.declared_value_cents),
+                currency=order.declared_value_currency,
+            )
+            if order.declared_value_cents is not None and order.declared_value_currency
+            else None
+        ),
+        copied_from=(
+            s.OrderRef(id=copied_from.id, order_code=copied_from.order_code)
+            if copied_from
+            else None
+        ),
+        lines=[
+            s.OrderLineOut(
+                **{
+                    name: getattr(line, name)
+                    for name in s.OrderLineOut.model_fields
+                    if hasattr(line, name)
+                },
+                ldm=line_ldm(load),
+                pallet_places=line_pallet_places(load),
+                computed_volume_m3=line_volume_m3(load),
+            )
+            for line, load in zip(lines, loads, strict=True)
+        ],
+        dangerous_goods=[
+            s.DangerousGoodOut(
+                **{
+                    name: getattr(dg, name)
+                    for name in s.DangerousGoodOut.model_fields
+                    if name != "line_index"
+                },
+                line_index=data.dangerous_goods[position]["line_index"],
+            )
+            for position, dg in enumerate(dgs)
+        ],
+        temperature=(
+            s.TemperatureOut(**{n: getattr(temperature, n) for n in s.TemperatureOut.model_fields})
+            if temperature
+            else None
+        ),
+        metrics=s.Metrics.of(
+            metrics,
+            total_quantity(loads),
+            suggest_load_type(metrics.ldm, metrics.actual_weight_kg),
+        ),
+        findings=[
+            s.Finding(**_finding(f)) for f in findings_for(session, order, data, today=_today())
+        ],
+        holds=[
+            s.HoldOut(
+                id=e.hold.id,
+                hold_type=e.hold.hold_type,
+                category=e.hold.category,
+                reason=e.hold.reason,
+                origin=e.origin,
+            )
+            for e in effective_holds(session, order.id, data.fields)
+        ],
+        payer_suggestion=s.PayerSuggestionOut(
+            customer_id=suggestion.customer_id,
+            basis=suggestion.basis,
+            notes=[
+                s.PayerNoteOut(warning=n.warning.value, detail=n.detail) for n in suggestion.notes
+            ],
+        ),
+        actions=_actions(current),
+    )
+
+
+_DETAIL_COLUMNS = (
+    "id",
+    "order_code",
+    "status",
+    "source",
+    "order_type",
+    "load_type",
+    "customer_id",
+    "contact_id",
+    "payer_customer_id",
+    "payer_source",
+    "shipper_customer_id",
+    "consignee_customer_id",
+    "pickup_location_id",
+    "delivery_location_id",
+    "delivery_time_type",
+    "customer_reference",
+    "po_number",
+    "pickup_reference",
+    "delivery_reference",
+    "freight_terms",
+    "incoterms",
+    "goods_category",
+    "high_value_category",
+    "tail_lift",
+    "xl_certified",
+    "coil_well",
+    "tir_cable",
+    "top_loading",
+    "customs_required",
+    "note_internal",
+    "note_carrier",
+    "note_freight_exchange",
+    "pickup_instruction",
+    "pickup_instruction_visibility",
+    "delivery_instruction",
+    "delivery_instruction_visibility",
+    "quote_valid_until",
+    "caused_by_order_id",
+    "split_from_order_id",
+    "confirmed_at",
+    "confirmed_by",
+    "cancel_reason",
+    "reject_reason",
+    "created_by",
+    "created_at",
+    "updated_by",
+    "updated_at",
+)
+
+
+def _locked(session: Session, order_id: UUID, expected: datetime | None = None) -> Order:
+    order = lock_order(session, order_id)
+    if expected is not None:
+        ensure_fresh(order, expected)
+    return order
+
+
+def _read(session: Session, order_id: UUID) -> Order:
+    order = session.get(Order, order_id, populate_existing=True)
+    if order is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "order not found")
+    return order
+
+
+# --- list --------------------------------------------------------------------------------------
+
+
+def _count(session: Session, query: Any) -> int:
+    total = session.execute(select(func.count()).select_from(query.order_by(None).subquery()))
+    return int(total.scalar_one())
+
+
+@router.get("/orders", response_model=s.OrderPage)
+def list_orders(
+    _: ReaderDep,
+    session: SessionDep,
+    order_status: Annotated[list[OrderStatus] | None, Query(alias="status", max_length=12)] = None,
+    customer_id: Annotated[UUID | None, Query()] = None,
+    load_type: Annotated[LoadType | None, Query()] = None,
+    pickup_from: Annotated[date | None, Query()] = None,
+    pickup_to: Annotated[date | None, Query()] = None,
+    search: SearchQuery = None,
+    include_closed: Annotated[bool, Query()] = False,
+    limit: LimitQuery = DEFAULT_LIMIT,
+    offset: OffsetQuery = 0,
+) -> s.OrderPage:
+    """Orders with their derived totals (D130). Without a status filter, invoiced, cancelled and
+    rejected orders are hidden unless `include_closed`; a delivered order shows (it waits for
+    invoicing, D138). The pickup filter reads the pickup's Earliest date."""
+    pickup = aliased(Location)
+    delivery = aliased(Location)
+    query = (
+        select(Order, Customer.name, pickup, delivery)
+        .join(Customer, Customer.id == Order.customer_id)
+        .outerjoin(pickup, pickup.id == Order.pickup_location_id)
+        .outerjoin(delivery, delivery.id == Order.delivery_location_id)
+    )
+    if order_status:
+        query = query.where(Order.status.in_([v.value for v in order_status]))
+    elif not include_closed:
+        query = query.where(Order.status.not_in([v.value for v in TERMINAL_STATES]))
+    if customer_id is not None:
+        query = query.where(Order.customer_id == customer_id)
+    if load_type is not None:
+        query = query.where(Order.load_type == load_type.value)
+    if pickup_from is not None:
+        query = query.where(Order.pickup_earliest_date >= pickup_from)
+    if pickup_to is not None:
+        query = query.where(Order.pickup_earliest_date <= pickup_to)
+    pattern = like_pattern(search)
+    if pattern is not None:
+        query = query.where(
+            or_(
+                *(
+                    column.ilike(pattern, escape=LIKE_ESCAPE)
+                    for column in (
+                        Order.order_code,
+                        Order.customer_reference,
+                        Order.po_number,
+                        Order.pickup_reference,
+                        Order.delivery_reference,
+                        Customer.name,
+                    )
+                )
+            )
+        )
+    total = _count(session, query)
+    rows = session.execute(
+        query.order_by(
+            Order.pickup_earliest_date.asc().nulls_last(), Order.created_at.desc(), Order.id
+        )
+        .limit(limit)
+        .offset(offset)
+    ).all()
+    ids = [row[0].id for row in rows]
+    lines = _by_order(
+        session.scalars(
+            select(OrderLine).where(OrderLine.order_id.in_(ids)).order_by(OrderLine.line_no)
+        )
+    )
+    adr = set(
+        session.scalars(select(DangerousGood.order_id).where(DangerousGood.order_id.in_(ids)))
+    )
+    thermo = set(
+        session.scalars(
+            select(TemperatureRequirement.order_id).where(TemperatureRequirement.order_id.in_(ids))
+        )
+    )
+    held = _held_orders(session, [row[0] for row in rows])
+    items = []
+    for order, customer_name, pickup_place, delivery_place in rows:
+        data = OrderData(fields={}, lines=[_line_values(line) for line in lines.get(order.id, [])])
+        loads = line_loads(data)
+        metrics = compute_metrics(loads)
+        items.append(
+            s.OrderListItem(
+                id=order.id,
+                order_code=order.order_code,
+                status=OrderStatus(order.status),
+                order_type=order.order_type,
+                load_type=order.load_type,
+                customer_id=order.customer_id,
+                customer_name=customer_name,
+                customer_reference=order.customer_reference,
+                po_number=order.po_number,
+                pickup_reference=order.pickup_reference,
+                delivery_reference=order.delivery_reference,
+                pickup=_summary(pickup_place),
+                pickup_window=_window(order, "pickup"),
+                delivery=_summary(delivery_place),
+                delivery_window=_window(order, "delivery"),
+                delivery_time_type=order.delivery_time_type,
+                quantity=total_quantity(loads),
+                weight_kg=metrics.actual_weight_kg,
+                ldm=metrics.ldm,
+                chargeable_weight_kg=metrics.chargeable_weight_kg,
+                has_dangerous_goods=order.id in adr,
+                has_temperature=order.id in thermo,
+                has_active_hold=order.id in held,
+                updated_at=order.updated_at,
+            )
+        )
+    return s.OrderPage(items=items, total=total, limit=limit, offset=offset)
+
+
+def _by_order(rows: Any) -> dict[UUID, list[OrderLine]]:
+    result: dict[UUID, list[OrderLine]] = {}
+    for line in rows:
+        result.setdefault(line.order_id, []).append(line)
+    return result
+
+
+def _line_values(line: OrderLine) -> dict[str, Any]:
+    return {name: getattr(line, name) for name in LINE_FIELDS}
+
+
+def _summary(place: Location | None) -> s.PlaceSummary:
+    if place is None:
+        return s.PlaceSummary(location_id=None, name=None, city=None, country=None)
+    return s.PlaceSummary(
+        location_id=place.id, name=place.name, city=place.city, country=place.country
+    )
+
+
+def _held_orders(session: Session, orders: Sequence[Order]) -> set[UUID]:
+    """The orders that an active hold applies to (their own, the orderer's or the payer's)."""
+    if not orders:
+        return set()
+    ids = [o.id for o in orders]
+    customers = {o.customer_id for o in orders} | {
+        o.payer_customer_id for o in orders if o.payer_customer_id
+    }
+    rows = session.scalars(
+        select(Hold).where(
+            Hold.released_at.is_(None),
+            or_(Hold.order_id.in_(ids), Hold.customer_id.in_(customers)),
+        )
+    ).all()
+    holds = [domain_hold(r) for r in rows]
+    return {
+        o.id
+        for o in orders
+        if effective_holds_for_order(o.id, o.customer_id, o.payer_customer_id, holds)
+    }
+
+
+# --- one order ---------------------------------------------------------------------------------
+
+
+@router.post(
+    "/orders",
+    response_model=s.OrderDetail,
+    status_code=status.HTTP_201_CREATED,
+    responses=_RESPONSES,
+)
+def create(body: s.OrderIn, ctx: EditorDep, session: SessionDep) -> s.OrderDetail:
+    """Save a new draft (D131); only the orderer is required."""
+    with _writing(session):
+        order = create_order(session, _to_data(body), changed_by=ctx.user.id, today=_today())
+    return _detail(session, _read(session, order.id))
+
+
+@router.get("/orders/{order_id}", response_model=s.OrderDetail, responses=_RESPONSES)
+def get_order(order_id: UUID, _: ReaderDep, session: SessionDep) -> s.OrderDetail:
+    return _detail(session, _read(session, order_id))
+
+
+@router.put("/orders/{order_id}", response_model=s.OrderDetail, responses=_RESPONSES)
+def replace(
+    order_id: UUID, body: s.OrderUpdate, ctx: EditorDep, session: SessionDep
+) -> s.OrderDetail:
+    """Replace the whole order. Lines and dangerous goods rows without an id are added, rows
+    left out are removed. Saved only if `expected_updated_at` is the current version."""
+    with _writing(session):
+        order = _locked(session, order_id, body.expected_updated_at)
+        replace_order(session, order, _to_data(body), changed_by=ctx.user.id, today=_today())
+    return _detail(session, _read(session, order_id))
+
+
+@router.delete("/orders/{order_id}", status_code=status.HTTP_204_NO_CONTENT, responses=_RESPONSES)
+def delete(
+    order_id: UUID,
+    ctx: EditorDep,
+    session: SessionDep,
+    expected_updated_at: Annotated[datetime | None, Query()] = None,
+) -> Response:
+    """Delete a draft (D131); the change log keeps a deletion mark with the old values. With
+    `expected_updated_at` the draft is deleted only if nobody changed it since (409 `stale`)."""
+    with _writing(session):
+        if expected_updated_at is not None:
+            _locked(session, order_id, expected_updated_at)
+        delete_order(session, order_id, changed_by=ctx.user.id)
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+@router.post("/orders/{order_id}/confirm", response_model=s.OrderDetail, responses=_RESPONSES)
+def confirm(
+    order_id: UUID, body: s.ConfirmRequest, ctx: EditorDep, session: SessionDep
+) -> s.OrderDetail:
+    """Draft -> open with the next order code (D130, D131); blocking findings refuse it (422)."""
+    with _writing(session):
+        order = _locked(session, order_id, body.expected_updated_at)
+        confirm_order(session, order, changed_by=ctx.user.id, today=_today(), now=datetime.now(UTC))
+    return _detail(session, _read(session, order_id))
+
+
+@router.post(
+    "/orders/{order_id}/copy",
+    response_model=s.OrderDetail,
+    status_code=status.HTTP_201_CREATED,
+    responses=_RESPONSES,
+)
+def copy(order_id: UUID, ctx: EditorDep, session: SessionDep) -> s.OrderDetail:
+    """A new draft from any order (D138): no windows, references, state or holds."""
+    with _writing(session):
+        source = _read(session, order_id)
+        order = copy_order(session, source, changed_by=ctx.user.id, today=_today())
+    return _detail(session, _read(session, order.id))
+
+
+@router.post("/orders/{order_id}/cancel", response_model=s.OrderDetail, responses=_RESPONSES)
+def cancel(
+    order_id: UUID, body: s.CancelRequest, ctx: EditorDep, session: SessionDep
+) -> s.OrderDetail:
+    """Open, routed or planned -> cancelled with a reason (D50)."""
+    with _writing(session):
+        order = _locked(session, order_id, body.expected_updated_at)
+        cancel_order(session, order, body.reason, changed_by=ctx.user.id)
+    return _detail(session, _read(session, order_id))
+
+
+# --- history -----------------------------------------------------------------------------------
+
+
+@router.get("/orders/{order_id}/history", response_model=s.HistoryPage, responses=_RESPONSES)
+def history(
+    order_id: UUID,
+    _: ReaderDep,
+    session: SessionDep,
+    limit: LimitQuery = DEFAULT_LIMIT,
+    offset: OffsetQuery = 0,
+) -> s.HistoryPage:
+    """The order's change log (D129), one group per save, newest first: the order itself and its
+    lines, dangerous goods and temperature requirement, removed rows included."""
+    _read(session, order_id)
+    order_key = str(order_id)
+    child_ids = set(
+        session.scalars(
+            select(AuditLog.entity_id).where(
+                AuditLog.entity_type.in_(_CHILD_TYPES),
+                or_(
+                    AuditLog.new_value["order_id"].astext == order_key,
+                    AuditLog.old_value["order_id"].astext == order_key,
+                ),
+            )
+        )
+    )
+    for table in (OrderLine, DangerousGood, TemperatureRequirement):
+        child_ids |= set(session.scalars(select(table.id).where(table.order_id == order_id)))
+    belongs = or_(
+        and_(AuditLog.entity_type == AuditEntityType.ORDER.value, AuditLog.entity_id == order_id),
+        and_(AuditLog.entity_type.in_(_CHILD_TYPES), AuditLog.entity_id.in_(child_ids)),
+    )
+    groups = (
+        select(AuditLog.request_id, func.max(AuditLog.changed_at).label("at"))
+        .where(belongs)
+        .group_by(AuditLog.request_id)
+    )
+    total = _count(session, groups)
+    page = session.execute(
+        groups.order_by(func.max(AuditLog.changed_at).desc(), AuditLog.request_id)
+        .limit(limit)
+        .offset(offset)
+    ).all()
+    request_ids = [row.request_id for row in page]
+    rows = session.execute(
+        select(AuditLog, User.email)
+        .outerjoin(User, User.id == AuditLog.changed_by)
+        .where(belongs, AuditLog.request_id.in_(request_ids))
+        .order_by(AuditLog.id)
+    ).all()
+    grouped: dict[UUID, s.HistoryGroup | None] = dict.fromkeys(request_ids)
+    for entry, email in rows:
+        group = grouped.get(entry.request_id)
+        if group is None:
+            group = s.HistoryGroup(
+                request_id=entry.request_id,
+                changed_at=entry.changed_at,
+                changed_by=entry.changed_by,
+                changed_by_email=email,
+                entries=[],
+            )
+            grouped[entry.request_id] = group
+        group.entries.append(
+            s.HistoryEntry(
+                entity_type=entry.entity_type,
+                entity_id=entry.entity_id,
+                action=entry.action,
+                field=entry.field,
+                old_value=entry.old_value,
+                new_value=entry.new_value,
+            )
+        )
+    return s.HistoryPage(
+        items=[g for g in grouped.values() if g is not None],
+        total=total,
+        limit=limit,
+        offset=offset,
+    )

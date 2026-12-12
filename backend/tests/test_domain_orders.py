@@ -47,6 +47,11 @@ MIGRATION = (
     Path(__file__).parents[1]
     / "migrations/versions/f0973a95e87f_orders_order_lines_dangerous_goods_.py"
 )
+# D138: the loading and unloading references and their CHECKs.
+REFERENCE_MIGRATION = (
+    Path(__file__).parents[1]
+    / "migrations/versions/b7e2c41d9a05_order_loading_and_unloading_references.py"
+)
 
 # (model, constraint name, column, domain enum)
 ENUM_CHECKS = [
@@ -94,7 +99,8 @@ def _checks(model: type) -> dict[str, str]:
 
 def _migration_text() -> str:
     # The migration splits long strings over several lines; join them before comparing.
-    return re.sub(r'"\s*"', "", MIGRATION.read_text(encoding="utf-8"))
+    text = "\n".join(m.read_text(encoding="utf-8") for m in (MIGRATION, REFERENCE_MIGRATION))
+    return re.sub(r'"\s*"', "", text)
 
 
 @pytest.mark.parametrize(("model", "name", "column", "enum"), ENUM_CHECKS)
@@ -182,3 +188,17 @@ def test_un_numbers_and_classes() -> None:
     assert is_valid_adr_class("4.1") and is_valid_adr_class("1")  # class 1 is valid data (D110)
     assert not is_valid_adr_class("10") and not is_valid_adr_class("4")
     assert CURRENCY_PATTERN == r"^[A-Z]{3}$"
+
+
+def test_snapshot_and_copy_field_lists_name_order_columns() -> None:
+    from db.models import Order
+    from domain.orders import CONFIRMED_SNAPSHOT_FIELDS, NOT_COPIED_FIELDS
+
+    columns = set(Order.__table__.columns.keys())
+    assert set(CONFIRMED_SNAPSHOT_FIELDS) <= columns
+    assert columns >= NOT_COPIED_FIELDS
+    # D138: a copy leaves out the shipment's own values and keeps the rest
+    assert {"customer_reference", "po_number", "pickup_reference", "delivery_reference"} <= (
+        NOT_COPIED_FIELDS
+    )
+    assert not {"customer_id", "load_type", "note_internal"} & NOT_COPIED_FIELDS

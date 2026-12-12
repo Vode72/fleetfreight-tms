@@ -70,6 +70,20 @@ class NotDeletable(ValueError):
         self.current = current
 
 
+class NotEditable(ValueError):
+    """The order's state does not allow these changes (D138; API: 409 with the allowed fields)."""
+
+    code = "not_editable"
+
+    def __init__(self, current: OrderStatus, fields: Sequence[str], allowed: frozenset[str]):
+        super().__init__(
+            f"an order in state {current.value} cannot change: {', '.join(sorted(fields))}"
+        )
+        self.current = current
+        self.fields = tuple(sorted(fields))
+        self.allowed = allowed
+
+
 class DeletionBlock(StrEnum):
     """What still refers to a draft or a quote and so stops its deletion."""
 
@@ -191,3 +205,67 @@ def is_in_planning(status: OrderStatus) -> bool:
 def counts_in_statistics(status: OrderStatus) -> bool:
     """Fill-rate and load type statistics skip the pre-order states and rejected orders (D124)."""
     return status not in NO_CODE_STATES
+
+
+# --- editing (D138) ---------------------------------------------------------------------------
+
+# Until the goods are delivered the whole order may change: the delivery window may change on a
+# running transport too (D82), and 2C-2 narrows `in_transit` together with the correction mode
+# of the trip (D97). The references stay editable in every one of these states.
+FULLY_EDITABLE_STATES: frozenset[OrderStatus] = frozenset(
+    {
+        OrderStatus.DRAFT,
+        OrderStatus.QUOTE,
+        OrderStatus.QUOTED,
+        OrderStatus.RECEIVED,
+        OrderStatus.OPEN,
+        OrderStatus.ROUTED,
+        OrderStatus.PLANNED,
+        OrderStatus.IN_TRANSIT,
+    }
+)
+
+# A delivered order waits for invoicing: only its references and notes may still change.
+DELIVERED_EDITABLE_FIELDS: frozenset[str] = frozenset(
+    {
+        "customer_reference",
+        "po_number",
+        "pickup_reference",
+        "delivery_reference",
+        "note_internal",
+        "note_carrier",
+        "note_freight_exchange",
+    }
+)
+
+# Marker for "every field" in `editable_fields`.
+ALL_FIELDS = "*"
+
+
+def editable_fields(status: OrderStatus) -> frozenset[str]:
+    """The fields that may change in this state: `{ALL_FIELDS}`, a list, or none (invoiced,
+    cancelled and rejected orders are closed)."""
+    if status in FULLY_EDITABLE_STATES:
+        return frozenset({ALL_FIELDS})
+    if status is OrderStatus.DELIVERED:
+        return DELIVERED_EDITABLE_FIELDS
+    return frozenset()
+
+
+def is_editable(status: OrderStatus) -> bool:
+    return bool(editable_fields(status))
+
+
+def ensure_editable(status: OrderStatus, changed: Sequence[str]) -> None:
+    """Raise NotEditable when the state does not allow a change of one of the `changed` fields.
+
+    An attempt to save a closed order raises even without changes, so a stale form learns that
+    the order is closed. The lines, dangerous goods and temperature count as the fields `lines`,
+    `dangerous_goods` and `temperature`.
+    """
+    allowed = editable_fields(status)
+    if ALL_FIELDS in allowed:
+        return
+    refused = [name for name in changed if name not in allowed]
+    if refused or not allowed:
+        raise NotEditable(status, refused, allowed)

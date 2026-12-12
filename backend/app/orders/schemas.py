@@ -1,0 +1,511 @@
+"""Request and response bodies of the order API (2C-1b, D130, D131, D138).
+
+Inputs are typed and bounded so that no value can break a column type; the rules (required
+values, contradictions, warnings) are not repeated here: they are the domain's findings, which
+the responses carry (`order_validation`). Money (the declared value) is decimal in the API and
+cents in the database, converted only in `domain.money` (D28). Decimals leave the API as strings.
+"""
+
+import unicodedata
+from datetime import date, datetime, time
+from decimal import Decimal
+from typing import Annotated, Any, Self
+from uuid import UUID
+
+from pydantic import AfterValidator, BaseModel, ConfigDict, Field
+
+from domain.holds import HoldCategory, HoldOrigin, HoldType
+from domain.load_metrics import LoadMetrics
+from domain.locations import LocationType
+from domain.order_states import OrderStatus
+from domain.order_validation import Severity
+from domain.orders import (
+    FreightTerms,
+    GoodsCategory,
+    HighValueCategory,
+    Incoterm,
+    InstructionVisibility,
+    LoadType,
+    OrderSource,
+    OrderType,
+    PalletType,
+    PayerSource,
+)
+from domain.parties import ContactRole, CustomerType
+from domain.payer import PayerBasis
+from domain.time_types import TimeType
+
+MAX_LINES = 200
+MAX_DANGEROUS_GOODS = 50
+
+
+def _single_line(value: str) -> str:
+    """No control or format characters (NUL, separators, invisible or bidirectional marks)."""
+    if any(unicodedata.category(c) in ("Cc", "Cf", "Zl", "Zp") for c in value):
+        raise ValueError("control characters are not allowed")
+    return value
+
+
+def _multi_line(value: str) -> str:
+    """Like `_single_line`, but a note or an instruction may have line breaks and tabs."""
+    if any(
+        unicodedata.category(c) in ("Cc", "Cf", "Zl", "Zp") and c not in "\n\r\t" for c in value
+    ):
+        raise ValueError("control characters are not allowed")
+    return value
+
+
+_Line = AfterValidator(_single_line)
+Text2 = Annotated[str, Field(max_length=2), _Line]
+Text3 = Annotated[str, Field(max_length=3), _Line]
+Text4 = Annotated[str, Field(max_length=4), _Line]
+Text20 = Annotated[str, Field(max_length=20), _Line]
+Text30 = Annotated[str, Field(max_length=30), _Line]
+Text50 = Annotated[str, Field(max_length=50), _Line]
+Text100 = Annotated[str, Field(max_length=100), _Line]
+Text300 = Annotated[str, Field(max_length=300), _Line]
+Note = Annotated[str, Field(max_length=4000), AfterValidator(_multi_line)]
+Count = Annotated[int, Field(ge=-1_000_000, le=1_000_000)]
+Centimetres = Annotated[int, Field(ge=-100_000, le=100_000)]
+Celsius = Annotated[Decimal, Field(ge=Decimal("-99.9"), le=Decimal("99.9"), decimal_places=1)]
+
+
+class Strict(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+
+# --- input ------------------------------------------------------------------------------------
+
+
+class WindowIn(Strict):
+    """Earliest and Latest (D80): a date and an optional local clock time each."""
+
+    earliest_date: date | None = None
+    earliest_time: time | None = None
+    latest_date: date | None = None
+    latest_time: time | None = None
+
+
+class DeclaredValue(Strict):
+    amount: Annotated[Decimal, Field(max_digits=14, decimal_places=2)]
+    currency: Text3
+
+
+class OrderLineIn(Strict):
+    # An existing line of this order; omitted for a new line.
+    id: UUID | None = None
+    description: Note | None = None
+    package_type: Text30 | None = None
+    quantity: Count | None = None
+    inner_quantity: Count | None = None
+    inner_package_type: Text30 | None = None
+    pallet_type: PalletType | None = None
+    length_cm: Centimetres | None = None
+    width_cm: Centimetres | None = None
+    height_cm: Centimetres | None = None
+    weight_kg: Annotated[Decimal, Field(max_digits=10, decimal_places=2)] | None = None
+    volume_m3: Annotated[Decimal, Field(max_digits=8, decimal_places=3)] | None = None
+    declared_ldm: Annotated[Decimal, Field(max_digits=5, decimal_places=2)] | None = None
+    declared_pallet_places: Count | None = None
+    stackable: bool = False
+    marks: Note | None = None
+    odour_emitting: bool = False
+    odour_sensitive: bool = False
+
+
+class DangerousGoodIn(Strict):
+    id: UUID | None = None
+    # The line it belongs to: its position in `lines` of the same request (none = the order).
+    line_index: Annotated[int, Field(ge=0, lt=MAX_LINES)] | None = None
+    un_number: Text4 | None = None
+    proper_shipping_name: Text300 | None = None
+    hazard_class: Text3 | None = None
+    subsidiary_hazards: Annotated[list[Text3], Field(max_length=5)] = []
+    packing_group: Text3 | None = None
+    package_count: Count | None = None
+    package_type: Text50 | None = None
+    quantity: Annotated[Decimal, Field(max_digits=12, decimal_places=3)] | None = None
+    quantity_unit: Text2 | None = None
+    transport_category: Annotated[int, Field(ge=0, le=9)] | None = None
+    tunnel_code: Text20 | None = None
+    environmentally_hazardous: bool = False
+    limited_quantity: bool = False
+    excepted_quantity: bool = False
+
+
+class TemperatureIn(Strict):
+    temp_setpoint_c: Celsius | None = None
+    temp_min_c: Celsius | None = None
+    temp_max_c: Celsius | None = None
+    temp_tolerance_min: Annotated[int, Field(ge=-100_000, le=100_000)] | None = None
+    precool_required: bool = False
+    gdp: bool = False
+
+
+class OrderIn(Strict):
+    """A whole order. A draft needs only the orderer (`customer_id`, D131)."""
+
+    order_type: OrderType = OrderType.GOODS
+    load_type: LoadType | None = None
+    customer_id: UUID
+    contact_id: UUID | None = None
+    # `derived` (default): the server derives the payer from the terms; `manual`: this one.
+    payer_customer_id: UUID | None = None
+    payer_source: PayerSource = PayerSource.DERIVED
+    shipper_customer_id: UUID | None = None
+    consignee_customer_id: UUID | None = None
+    pickup_location_id: UUID | None = None
+    delivery_location_id: UUID | None = None
+    pickup: WindowIn = WindowIn()
+    delivery: WindowIn = WindowIn()
+    # Omitted on create: the customer's default (D80).
+    delivery_time_type: TimeType | None = None
+    customer_reference: Text100 | None = None
+    po_number: Text100 | None = None
+    pickup_reference: Text100 | None = None
+    delivery_reference: Text100 | None = None
+    freight_terms: FreightTerms | None = None
+    incoterms: Incoterm | None = None
+    goods_category: GoodsCategory | None = None
+    high_value_category: HighValueCategory | None = None
+    tail_lift: bool = False
+    xl_certified: bool = False
+    coil_well: bool = False
+    tir_cable: bool = False
+    top_loading: bool = False
+    customs_required: bool = False
+    declared_value: DeclaredValue | None = None
+    note_internal: Note | None = None
+    note_carrier: Note | None = None
+    note_freight_exchange: Note | None = None
+    pickup_instruction: Note | None = None
+    pickup_instruction_visibility: InstructionVisibility = InstructionVisibility.INTERNAL
+    delivery_instruction: Note | None = None
+    delivery_instruction_visibility: InstructionVisibility = InstructionVisibility.INTERNAL
+    lines: Annotated[list[OrderLineIn], Field(max_length=MAX_LINES)] = []
+    dangerous_goods: Annotated[list[DangerousGoodIn], Field(max_length=MAX_DANGEROUS_GOODS)] = []
+    temperature: TemperatureIn | None = None
+
+
+class OrderUpdate(OrderIn):
+    # `updated_at` of the order as the client read it; another value means 409 `stale`.
+    expected_updated_at: datetime
+
+
+class ConfirmRequest(Strict):
+    expected_updated_at: datetime
+
+
+class CancelRequest(Strict):
+    expected_updated_at: datetime
+    reason: Note
+
+
+# --- output -----------------------------------------------------------------------------------
+
+
+class Finding(BaseModel):
+    """A domain finding (`order_validation`); the UI translates the code (D34)."""
+
+    code: str
+    severity: Severity
+    path: str | None
+    detail: str | None
+
+
+class Metrics(BaseModel):
+    quantity: int | None
+    actual_weight_kg: Decimal | None
+    ldm: Decimal | None
+    volume_m3: Decimal | None
+    pallet_places: int | None
+    chargeable_weight_kg: Decimal | None
+    lines_without_weight: int
+    lines_without_ldm: int
+    # The load type the lines fit (D40); a warning shows when it exceeds the chosen one.
+    suggested_load_type: LoadType | None
+
+    @classmethod
+    def of(cls, metrics: LoadMetrics, quantity: int | None, suggested: LoadType | None) -> Self:
+        return cls(
+            quantity=quantity,
+            actual_weight_kg=metrics.actual_weight_kg,
+            ldm=metrics.ldm,
+            volume_m3=metrics.volume_m3,
+            pallet_places=metrics.pallet_places,
+            chargeable_weight_kg=metrics.chargeable_weight_kg,
+            lines_without_weight=metrics.lines_without_weight,
+            lines_without_ldm=metrics.lines_without_ldm,
+            suggested_load_type=suggested,
+        )
+
+
+class OrderLineOut(BaseModel):
+    id: UUID
+    line_no: int
+    description: str | None
+    package_type: str | None
+    quantity: int | None
+    inner_quantity: int | None
+    inner_package_type: str | None
+    pallet_type: PalletType | None
+    length_cm: int | None
+    width_cm: int | None
+    height_cm: int | None
+    weight_kg: Decimal | None
+    volume_m3: Decimal | None
+    declared_ldm: Decimal | None
+    declared_pallet_places: int | None
+    stackable: bool
+    marks: str | None
+    odour_emitting: bool
+    odour_sensitive: bool
+    # Computed (D40, D135, D136), not stored.
+    ldm: Decimal | None
+    pallet_places: int | None
+    computed_volume_m3: Decimal | None
+
+
+class DangerousGoodOut(BaseModel):
+    id: UUID
+    line_index: int | None
+    un_number: str | None
+    proper_shipping_name: str | None
+    hazard_class: str | None
+    subsidiary_hazards: list[str]
+    packing_group: str | None
+    package_count: int | None
+    package_type: str | None
+    quantity: Decimal | None
+    quantity_unit: str | None
+    transport_category: int | None
+    tunnel_code: str | None
+    environmentally_hazardous: bool
+    limited_quantity: bool
+    excepted_quantity: bool
+
+
+class TemperatureOut(BaseModel):
+    temp_setpoint_c: Decimal | None
+    temp_min_c: Decimal | None
+    temp_max_c: Decimal | None
+    temp_tolerance_min: int | None
+    precool_required: bool
+    gdp: bool
+
+
+class WindowOut(BaseModel):
+    earliest_date: date | None
+    earliest_time: time | None
+    latest_date: date | None
+    latest_time: time | None
+
+
+class HoldOut(BaseModel):
+    id: UUID
+    hold_type: HoldType
+    category: HoldCategory
+    reason: str
+    origin: HoldOrigin
+
+
+class PayerNoteOut(BaseModel):
+    warning: str
+    detail: str | None
+
+
+class PayerSuggestionOut(BaseModel):
+    customer_id: UUID
+    basis: PayerBasis
+    notes: list[PayerNoteOut]
+
+
+class Actions(BaseModel):
+    """What the state allows (`order_states`), so the UI needs no copy of the state machine."""
+
+    can_edit: bool
+    # Fields a delivered order still lets change; null = every field (or none, when not editable).
+    editable_fields: list[str] | None
+    can_confirm: bool
+    can_cancel: bool
+    can_delete: bool
+    can_copy: bool
+
+
+class OrderRef(BaseModel):
+    id: UUID
+    order_code: str | None
+
+
+class OrderDetail(BaseModel):
+    id: UUID
+    order_code: str | None
+    status: OrderStatus
+    source: OrderSource
+    order_type: OrderType
+    load_type: LoadType | None
+    customer_id: UUID
+    contact_id: UUID | None
+    payer_customer_id: UUID | None
+    payer_source: PayerSource
+    shipper_customer_id: UUID | None
+    consignee_customer_id: UUID | None
+    pickup_location_id: UUID | None
+    delivery_location_id: UUID | None
+    pickup: WindowOut
+    delivery: WindowOut
+    delivery_time_type: TimeType | None
+    customer_reference: str | None
+    po_number: str | None
+    pickup_reference: str | None
+    delivery_reference: str | None
+    freight_terms: FreightTerms | None
+    incoterms: Incoterm | None
+    goods_category: GoodsCategory | None
+    high_value_category: HighValueCategory | None
+    tail_lift: bool
+    xl_certified: bool
+    coil_well: bool
+    tir_cable: bool
+    top_loading: bool
+    customs_required: bool
+    declared_value: DeclaredValue | None
+    note_internal: str | None
+    note_carrier: str | None
+    note_freight_exchange: str | None
+    pickup_instruction: str | None
+    pickup_instruction_visibility: InstructionVisibility
+    delivery_instruction: str | None
+    delivery_instruction_visibility: InstructionVisibility
+    quote_valid_until: date | None
+    caused_by_order_id: UUID | None
+    copied_from: OrderRef | None
+    split_from_order_id: UUID | None
+    confirmed_at: datetime | None
+    confirmed_by: UUID | None
+    cancel_reason: str | None
+    reject_reason: str | None
+    created_by: UUID | None
+    created_at: datetime
+    updated_by: UUID | None
+    # The version to send back as `expected_updated_at`.
+    updated_at: datetime
+    lines: list[OrderLineOut]
+    dangerous_goods: list[DangerousGoodOut]
+    temperature: TemperatureOut | None
+    metrics: Metrics
+    findings: list[Finding]
+    holds: list[HoldOut]
+    payer_suggestion: PayerSuggestionOut | None
+    actions: Actions
+
+
+class PlaceSummary(BaseModel):
+    location_id: UUID | None
+    name: str | None
+    city: str | None
+    country: str | None
+
+
+class OrderListItem(BaseModel):
+    id: UUID
+    order_code: str | None
+    status: OrderStatus
+    order_type: OrderType
+    load_type: LoadType | None
+    customer_id: UUID
+    customer_name: str
+    customer_reference: str | None
+    po_number: str | None
+    pickup_reference: str | None
+    delivery_reference: str | None
+    pickup: PlaceSummary
+    pickup_window: WindowOut
+    delivery: PlaceSummary
+    delivery_window: WindowOut
+    delivery_time_type: TimeType | None
+    quantity: int | None
+    weight_kg: Decimal | None
+    ldm: Decimal | None
+    chargeable_weight_kg: Decimal | None
+    has_dangerous_goods: bool
+    has_temperature: bool
+    has_active_hold: bool
+    updated_at: datetime
+
+
+class OrderPage(BaseModel):
+    items: list[OrderListItem]
+    total: int
+    limit: int
+    offset: int
+
+
+class HistoryEntry(BaseModel):
+    entity_type: str
+    entity_id: UUID
+    action: str
+    # Set for an update: the changed field. A create or delete carries the whole row as JSON.
+    field: str | None
+    old_value: Any
+    new_value: Any
+
+
+class HistoryGroup(BaseModel):
+    """One save: every change it made, with who made it and when (D129)."""
+
+    request_id: UUID
+    changed_at: datetime
+    changed_by: UUID | None
+    # The user's sign-in address; null = the system.
+    changed_by_email: str | None
+    entries: list[HistoryEntry]
+
+
+class HistoryPage(BaseModel):
+    items: list[HistoryGroup]
+    total: int
+    limit: int
+    offset: int
+
+
+class CustomerLookup(BaseModel):
+    id: UUID
+    name: str
+    type: CustomerType
+    country: str
+    city: str | None
+    is_occasional: bool
+    po_required: bool
+    customer_reference_required: bool
+    default_delivery_time_type: TimeType | None
+
+
+class ContactLookup(BaseModel):
+    id: UUID
+    name: str
+    title: str | None
+    role: ContactRole
+    phone: str | None
+    email: str | None
+    language: str | None
+    is_primary: bool
+
+
+class LocationLookup(BaseModel):
+    id: UUID
+    name: str
+    type: LocationType
+    customer_id: UUID | None
+    address: str | None
+    postal_code: str | None
+    city: str | None
+    country: str
+    timezone: str
+    booking_required: bool
+    requires_pickup_reference: bool
+    requires_delivery_reference: bool
+
+
+class LookupPage[T](BaseModel):
+    items: list[T]

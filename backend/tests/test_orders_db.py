@@ -157,6 +157,8 @@ def test_cancelled_orders_keep_their_code_and_need_a_reason(
         ("ck_orders_load_type_goods", {"order_type": "washing", "load_type": "FTL"}),
         ("ck_orders_customer_reference_not_blank", {"customer_reference": "  "}),
         ("ck_orders_po_number_not_blank", {"po_number": ""}),
+        ("ck_orders_pickup_reference_not_blank", {"pickup_reference": " "}),
+        ("ck_orders_delivery_reference_not_blank", {"delivery_reference": ""}),
     ],
 )
 def test_draft_values_are_rejected_by_their_check(
@@ -1437,6 +1439,8 @@ MIRRORED_BY_FINDINGS: dict[str, FindingCode] = {
     "ck_orders_load_type_goods": F.LOAD_TYPE_NOT_ALLOWED,
     "ck_orders_customer_reference_not_blank": F.TEXT_BLANK,
     "ck_orders_po_number_not_blank": F.TEXT_BLANK,
+    "ck_orders_pickup_reference_not_blank": F.TEXT_BLANK,
+    "ck_orders_delivery_reference_not_blank": F.TEXT_BLANK,
     "ck_orders_declared_value": F.DECLARED_VALUE_NEGATIVE,
     "ck_orders_declared_value_currency": F.DECLARED_VALUE_CURRENCY_INVALID,
     "ck_orders_declared_value_currency_given": F.DECLARED_VALUE_INCOMPLETE,

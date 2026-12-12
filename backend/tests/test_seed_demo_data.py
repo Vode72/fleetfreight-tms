@@ -2008,3 +2008,22 @@ def test_seed_orders_pass_the_confirmation_rules() -> None:
     ]
     assert all(spec.reference.startswith("DEMO-REF-") for spec in seed.ORDERS)
     assert seed.ORDERS[0].lines[0].quantity == 20 and seed.ORDERS[0].lines[0].weight_kg == "5000"
+
+
+def test_seed_has_places_and_a_customer_that_ask_for_references(test_engine: Engine) -> None:
+    """D138: a pickup place asking for a loading reference, a delivery place asking for an
+    unloading reference and a customer asking for its own reference."""
+    _run(test_engine)
+    assert _rows(test_engine, "SELECT name FROM locations WHERE requires_pickup_reference") == [
+        ("Demo Paper Mill Site",)
+    ]
+    assert _rows(test_engine, "SELECT name FROM locations WHERE requires_delivery_reference") == [
+        ("Demo Papier Lager Site",)
+    ]
+    assert _rows(test_engine, "SELECT name FROM customers WHERE customer_reference_required") == [
+        ("Demo Paper Oy",)
+    ]
+    # the demo example carries its loading reference, so confirming it gave no warning about it
+    assert _rows(
+        test_engine, "SELECT pickup_reference FROM orders WHERE order_code = 'FF-000001'"
+    ) == [("DEMO-LOAD-7001",)]
