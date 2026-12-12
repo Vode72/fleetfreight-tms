@@ -3138,6 +3138,10 @@ class AuditLog(Base):
             name="ck_audit_log_shape",
         ),
         Index("ix_audit_log_entity", "entity_type", "entity_id", "changed_at"),
+        # D138: an order's history finds the rows of its lines, dangerous goods and temperature
+        # requirement, removed ones included, by the order id in their create and delete values.
+        Index("ix_audit_log_new_order_id", text("(new_value ->> 'order_id')")),
+        Index("ix_audit_log_old_order_id", text("(old_value ->> 'order_id')")),
         Index("ix_audit_log_request_id", "request_id"),
     )
 

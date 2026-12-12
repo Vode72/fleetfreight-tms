@@ -41,6 +41,7 @@ from db.models import (
 from db.orders import (
     LINE_FIELDS,
     OrderData,
+    OrderNotFound,
     ReferenceInvalid,
     SaveBlocked,
     Stale,
@@ -139,7 +140,7 @@ def _writing(session: Session) -> Iterator[None]:
     try:
         yield
         session.commit()
-    except LookupError as error:
+    except OrderNotFound as error:
         session.rollback()
         raise HTTPException(status.HTTP_404_NOT_FOUND, "order not found") from error
     except Stale as error:
@@ -609,9 +610,17 @@ def replace(
 
 
 @router.delete("/orders/{order_id}", status_code=status.HTTP_204_NO_CONTENT, responses=_RESPONSES)
-def delete(order_id: UUID, ctx: EditorDep, session: SessionDep) -> Response:
-    """Delete a draft (D131); the change log keeps a deletion mark with the old values."""
+def delete(
+    order_id: UUID,
+    ctx: EditorDep,
+    session: SessionDep,
+    expected_updated_at: Annotated[datetime | None, Query()] = None,
+) -> Response:
+    """Delete a draft (D131); the change log keeps a deletion mark with the old values. With
+    `expected_updated_at` the draft is deleted only if nobody changed it since (409 `stale`)."""
     with _writing(session):
+        if expected_updated_at is not None:
+            _locked(session, order_id, expected_updated_at)
         delete_order(session, order_id, changed_by=ctx.user.id)
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
@@ -636,7 +645,7 @@ def confirm(
 def copy(order_id: UUID, ctx: EditorDep, session: SessionDep) -> s.OrderDetail:
     """A new draft from any order (D138): no windows, references, state or holds."""
     with _writing(session):
-        source = _locked(session, order_id)
+        source = _read(session, order_id)
         order = copy_order(session, source, changed_by=ctx.user.id, today=_today())
     return _detail(session, _read(session, order.id))
 

@@ -43,8 +43,11 @@ from domain.holds import EffectiveHold, HoldCategory, HoldType, effective_holds_
 from domain.holds import Hold as DomainHold
 from domain.load_metrics import LineLoad
 from domain.order_states import (
+    ALL_FIELDS,
     CONFIRMED_STATES,
+    NotEditable,
     OrderStatus,
+    editable_fields,
     ensure_deletable,
     ensure_editable,
     is_in_planning,
@@ -213,6 +216,10 @@ class SaveBlocked(ValueError):
         self.findings = list(findings)
 
 
+class OrderNotFound(LookupError):
+    """No order with this id (API: 404)."""
+
+
 class Stale(ValueError):
     """The order changed after the client read it (API: 409 `stale`)."""
 
@@ -227,7 +234,7 @@ def lock_order(session: Session, order_id: uuid.UUID) -> Order:
     """The order with a row lock for the rest of the transaction; LookupError when missing."""
     order = session.get(Order, order_id, with_for_update=True, populate_existing=True)
     if order is None:
-        raise LookupError(f"no order {order_id}")
+        raise OrderNotFound(f"no order {order_id}")
     return order
 
 
@@ -601,7 +608,10 @@ def _check_save(
         links=_links(order),
         quote_valid_until=order.quote_valid_until if order else None,
     )
-    if status in CONFIRMED_STATES:
+    # A confirmed order keeps its required values while it may change them. A delivered order only
+    # changes references and notes, which cannot remove one: a finding that came up later (say
+    # the customer now wants a PO) must not stop a note from being saved.
+    if status in CONFIRMED_STATES and ALL_FIELDS in editable_fields(status):
         blocking = blocking_findings(validate_for_confirmation(source, today=today))
     else:
         blocking = blocking_findings(validate_for_save(source))
@@ -677,6 +687,8 @@ def _insert_children(
         index = values.get("line_index")
         dg = DangerousGood(
             order_id=order_id,
+            # The read order follows the creation time: each row gets its own clock reading.
+            created_at=func.clock_timestamp(),
             order_line_id=lines[index].id if index is not None else None,
             **_defaults(values, DANGEROUS_GOODS_FIELDS),
         )
@@ -743,6 +755,34 @@ def create_order(
     return order
 
 
+# The values the derived payer follows (`payer.suggest_payer`).
+_PAYER_INPUTS = (
+    "order_type",
+    "customer_id",
+    "shipper_customer_id",
+    "consignee_customer_id",
+    "freight_terms",
+    "incoterms",
+)
+
+
+def _keep_or_derive_payer(
+    session: Session, stored: Mapping[str, Any], fields: dict[str, Any]
+) -> None:
+    """A derived payer is derived again only when what it follows changed (rule 8: a save of a
+    note never changes an agreed payer by itself); a manual payer is the user's choice."""
+    unchanged = all(stored.get(n) == fields.get(n) for n in _PAYER_INPUTS)
+    if (
+        unchanged
+        and fields.get("payer_source") == PayerSource.DERIVED.value
+        and stored.get("payer_source") == PayerSource.DERIVED.value
+        and stored.get("payer_customer_id") is not None
+    ):
+        fields["payer_customer_id"] = stored["payer_customer_id"]
+        return
+    resolve_payer(session, fields)
+
+
 def _changed_fields(old: OrderData, new: OrderData) -> list[str]:
     """The names of the changed order fields, and `lines`, `dangerous_goods` and `temperature`
     when anything in them changed (for the state's editing rule)."""
@@ -762,8 +802,9 @@ def _changed_fields(old: OrderData, new: OrderData) -> list[str]:
 
     if comparable(old.lines, LINE_FIELDS) != comparable(new.lines, LINE_FIELDS):
         changed.append("lines")
-    if comparable(old.dangerous_goods, DANGEROUS_GOODS_FIELDS) != comparable(
-        new.dangerous_goods, DANGEROUS_GOODS_FIELDS
+    # Dangerous goods rows have no position of their own: compare them as a set.
+    if sorted(comparable(old.dangerous_goods, DANGEROUS_GOODS_FIELDS), key=str) != sorted(
+        comparable(new.dangerous_goods, DANGEROUS_GOODS_FIELDS), key=str
     ):
         changed.append("dangerous_goods")
     old_temp = [old.temperature] if old.temperature else []
@@ -809,12 +850,14 @@ def replace_order(
     id, or None when nothing changed (the order is not touched then).
     """
     status = OrderStatus(order.status)
+    if not editable_fields(status):
+        raise NotEditable(status, [], frozenset())
     stored = load_order_data(session, order)
     fields = {**_defaults(data.fields, ORDER_FIELDS)}
     data = OrderData(fields, data.lines, data.dangerous_goods, data.temperature)
     _normalize_ids(stored, data)
     check_references(session, data, stored.fields)
-    resolve_payer(session, fields)
+    _keep_or_derive_payer(session, stored.fields, fields)
     # Unwritten defaults compare equal to the stored ones (e.g. an omitted boolean).
     data.lines = [{**_defaults(line, LINE_FIELDS), "id": line.get("id")} for line in data.lines]
     data.dangerous_goods = [
@@ -909,6 +952,7 @@ def _replace_children(
         else:
             dg = DangerousGood(
                 order_id=order.id,
+                created_at=func.clock_timestamp(),
                 order_line_id=dg_line,
                 **_pick_map(values, DANGEROUS_GOODS_FIELDS),
             )
@@ -1083,7 +1127,7 @@ def delete_order(
     """
     order = session.get(Order, order_id, with_for_update=True)
     if order is None:
-        raise LookupError(f"no order {order_id}")
+        raise OrderNotFound(f"no order {order_id}")
     split_orders = session.scalar(
         select(func.count()).select_from(Order).where(Order.split_from_order_id == order_id)
     )

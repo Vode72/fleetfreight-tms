@@ -7,6 +7,8 @@
   orderer's own reference for invoicing
 - locations: requires_pickup_reference and requires_delivery_reference (like booking_required)
 - customers: customer_reference_required (like po_required)
+- audit_log: expression indexes on the order id in old_value and new_value, so the history of
+  an order finds the change log rows of its lines, dangerous goods and temperature requirement
 
 The downgrade drops the columns; the references written on orders are lost with them (the
 change log keeps the values that were saved through the API).
@@ -52,9 +54,17 @@ def upgrade() -> None:
             table,
             sa.Column(column, sa.Boolean(), server_default=sa.text("false"), nullable=False),
         )
+    op.create_index(
+        "ix_audit_log_new_order_id", "audit_log", [sa.text("(new_value ->> 'order_id')")]
+    )
+    op.create_index(
+        "ix_audit_log_old_order_id", "audit_log", [sa.text("(old_value ->> 'order_id')")]
+    )
 
 
 def downgrade() -> None:
+    op.drop_index("ix_audit_log_old_order_id", table_name="audit_log")
+    op.drop_index("ix_audit_log_new_order_id", table_name="audit_log")
     for table, column in reversed(_FLAGS):
         op.drop_column(table, column)
     for column in reversed(_REFERENCES):

@@ -988,3 +988,113 @@ def test_parallel_confirmations_through_the_service_get_unique_consecutive_codes
         thread.join(timeout=30)
     assert not errors
     assert sorted(codes) == [f"FF-{n:06d}" for n in range(1, 9)]
+
+
+# --- review fixes: dangerous goods order, the payer, delivered orders, deletion version
+
+
+def _dg(un: str, line_index: int | None) -> dict[str, Any]:
+    return {"line_index": line_index, "un_number": un, "hazard_class": "3"}
+
+
+def test_several_dangerous_goods_rows_keep_their_order_and_follow_reordered_lines(
+    client: TestClient, planner: User, world: dict[str, uuid.UUID], test_engine: Engine
+) -> None:
+    second_line = {"description": "Demo drums", "quantity": 4, "package_type": "drum"}
+    body = _example(world, dangerous_goods=[_dg("1263", 1), _dg("1993", 0), _dg("1203", None)])
+    body["lines"].append(second_line)
+    order = _create(client, body)
+    assert [d["un_number"] for d in order["dangerous_goods"]] == ["1263", "1993", "1203"]
+    assert [d["line_index"] for d in order["dangerous_goods"]] == [1, 0, None]
+
+    # an unchanged save in another row order changes nothing (rows compared as a set)
+    order = client.get(f"/orders/{order['id']}").json()
+    reordered = _as_input(order)
+    reordered["dangerous_goods"] = list(reversed(reordered["dangerous_goods"]))
+    response = client.put(f"/orders/{order['id']}", json=reordered)
+    assert response.status_code == 200
+    assert len(client.get(f"/orders/{order['id']}/history").json()["items"]) == 1
+
+    # swap the lines: the dangerous goods rows follow their lines by id
+    body = _as_input(order)
+    body["lines"] = list(reversed(body["lines"]))
+    body["dangerous_goods"] = [
+        {**d, "line_index": None if d["line_index"] is None else 1 - d["line_index"]}
+        for d in body["dangerous_goods"]
+    ]
+    swapped = client.put(f"/orders/{order['id']}", json=body).json()
+    by_un = {d["un_number"]: d["line_index"] for d in swapped["dangerous_goods"]}
+    assert by_un == {"1263": 0, "1993": 1, "1203": None}
+    assert swapped["lines"][0]["description"] == "Demo drums"
+
+
+def test_a_note_does_not_derive_the_payer_again(
+    client: TestClient, planner: User, world: dict[str, uuid.UUID], test_engine: Engine
+) -> None:
+    """Rule 8: the derived payer changes only when what it follows changes."""
+    order = _confirm(client, _create(client, _example(world))).json()
+    assert order["payer_customer_id"] == str(world["customer"])
+    # a stored derived payer that no longer matches the rule (e.g. the rule or data changed)
+    with test_engine.begin() as conn:
+        conn.execute(
+            text("UPDATE orders SET payer_customer_id = :p WHERE id = :id"),
+            {"p": world["consignee"], "id": order["id"]},
+        )
+    order = client.get(f"/orders/{order['id']}").json()
+    noted = _put(client, order, note_internal="Demo note").json()
+    assert noted["payer_customer_id"] == str(world["consignee"])
+    terms = _put(client, noted, freight_terms="collect").json()
+    assert terms["payer_customer_id"] == str(world["consignee"])  # derived again: collect
+    prepaid = _put(client, terms, freight_terms="prepaid").json()
+    assert prepaid["payer_customer_id"] == str(world["customer"])
+
+
+def test_a_later_requirement_does_not_stop_a_note_on_a_delivered_order(
+    client: TestClient, planner: User, world: dict[str, uuid.UUID], test_engine: Engine
+) -> None:
+    order = _confirm(client, _create(client, _example(world))).json()
+    _set_status(test_engine, order["id"], "delivered")
+    with test_engine.begin() as conn:
+        conn.execute(text("UPDATE customers SET po_required = true"))
+    order = client.get(f"/orders/{order['id']}").json()
+    assert "missing_po_number" in _codes(order["findings"])
+    assert _put(client, order, note_internal="Demo").status_code == 200
+
+
+def test_a_closed_order_answers_not_editable_before_checking_references(
+    client: TestClient, planner: User, world: dict[str, uuid.UUID], test_engine: Engine
+) -> None:
+    order = _confirm(client, _create(client, _example(world))).json()
+    _set_status(test_engine, order["id"], "invoiced")
+    order = client.get(f"/orders/{order['id']}").json()
+    response = _put(client, order, pickup_location_id=str(uuid.uuid4()))
+    assert response.status_code == 409
+    assert response.json()["detail"]["code"] == "not_editable"
+
+
+def test_a_deletion_with_a_version_is_refused_when_the_draft_changed(
+    client: TestClient, planner: User, world: dict[str, uuid.UUID]
+) -> None:
+    draft = _create(client, _example(world))
+    saved = _put(client, draft, note_internal="Demo").json()
+    stale = client.delete(
+        f"/orders/{draft['id']}", params={"expected_updated_at": draft["updated_at"]}
+    )
+    assert (stale.status_code, stale.json()["detail"]) == (409, "stale")
+    fresh = client.delete(
+        f"/orders/{draft['id']}", params={"expected_updated_at": saved["updated_at"]}
+    )
+    assert fresh.status_code == 204
+
+
+def test_a_copy_keeps_a_reference_archived_since(
+    client: TestClient, planner: User, world: dict[str, uuid.UUID], test_engine: Engine
+) -> None:
+    order = _create(client, _example(world))
+    with test_engine.begin() as conn:
+        conn.execute(
+            text("UPDATE locations SET archived_at = now() WHERE id = :id"), {"id": world["mill"]}
+        )
+    copied = client.post(f"/orders/{order['id']}/copy")
+    assert copied.status_code == 201
+    assert copied.json()["pickup_location_id"] == str(world["mill"])
