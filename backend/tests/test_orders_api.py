@@ -577,22 +577,28 @@ def test_orders_until_delivered_are_fully_editable(
     assert response.status_code == 200, response.text
 
 
-def test_a_delivered_order_changes_only_its_references_and_notes(
+_DELIVERED_ALLOWED = [
+    "customer_reference",
+    "delivery_reference",
+    "lines.declared_ldm",
+    "lines.weight_kg",
+    "note_carrier",
+    "note_freight_exchange",
+    "note_internal",
+    "payer_customer_id",
+    "payer_source",
+    "pickup_reference",
+    "po_number",
+]
+
+
+def test_a_delivered_order_changes_only_its_references_notes_payer_weight_and_ldm(
     client: TestClient, planner: User, world: dict[str, uuid.UUID], test_engine: Engine
 ) -> None:
     order = _confirm(client, _create(client, _example(world))).json()
     _set_status(test_engine, order["id"], "delivered")
     order = client.get(f"/orders/{order['id']}").json()
-    allowed = [
-        "customer_reference",
-        "delivery_reference",
-        "note_carrier",
-        "note_freight_exchange",
-        "note_internal",
-        "pickup_reference",
-        "po_number",
-    ]
-    assert order["actions"]["editable_fields"] == allowed
+    assert order["actions"]["editable_fields"] == _DELIVERED_ALLOWED
     ok = _put(
         client,
         order,
@@ -607,11 +613,65 @@ def test_a_delivered_order_changes_only_its_references_and_notes(
     assert refused.json()["detail"] == {
         "code": "not_editable",
         "fields": ["load_type"],
-        "allowed_fields": allowed,
+        "allowed_fields": _DELIVERED_ALLOWED,
     }
     lines = _as_input(ok.json())["lines"]
+    # the delivered quantity is no order field (events and POD, rule 9)
     refused = _put(client, ok.json(), lines=[{**lines[0], "quantity": 21}])
+    assert refused.json()["detail"]["fields"] == ["lines.quantity"]
+    # adding or removing lines is refused as a whole
+    refused = _put(client, ok.json(), lines=[*lines, {**lines[0], "id": None}])
     assert refused.json()["detail"]["fields"] == ["lines"]
+    refused = _put(client, ok.json(), temperature={"temp_min_c": "2", "temp_max_c": "8"})
+    assert refused.json()["detail"]["fields"] == ["temperature"]
+
+
+def test_a_delivered_order_corrects_its_weight_ldm_and_payer_with_history(
+    client: TestClient, planner: User, world: dict[str, uuid.UUID], test_engine: Engine
+) -> None:
+    order = _confirm(client, _create(client, _example(world))).json()
+    _set_status(test_engine, order["id"], "delivered")
+    order = client.get(f"/orders/{order['id']}").json()
+    lines = _as_input(order)["lines"]
+    corrected = _put(
+        client,
+        order,
+        lines=[{**lines[0], "weight_kg": "5400", "declared_ldm": "8.4"}],
+        payer_customer_id=str(world["consignee"]),
+        payer_source="manual",
+    )
+    assert corrected.status_code == 200, corrected.text
+    body = corrected.json()
+    assert body["status"] == "delivered"
+    assert body["payer_customer_id"] == str(world["consignee"])
+    assert body["metrics"]["actual_weight_kg"] == "5400.00"
+    assert body["metrics"]["ldm"] == "8.40"
+    entries = client.get(f"/orders/{order['id']}/history").json()["items"][0]["entries"]
+    changed = {(e["entity_type"], e["field"], e["new_value"]) for e in entries}
+    assert {
+        ("order", "payer_customer_id", str(world["consignee"])),
+        ("order", "payer_source", "manual"),
+        ("order_line", "weight_kg", "5400"),
+        ("order_line", "declared_ldm", "8.4"),
+    } <= changed
+
+
+def test_a_new_payer_on_a_delivered_order_brings_its_po_requirement(
+    client: TestClient, planner: User, world: dict[str, uuid.UUID], test_engine: Engine
+) -> None:
+    order = _confirm(client, _create(client, _example(world))).json()
+    _set_status(test_engine, order["id"], "delivered")
+    with test_engine.begin() as conn:
+        conn.execute(
+            text("UPDATE customers SET po_required = true WHERE id = :id"),
+            {"id": world["consignee"]},
+        )
+    order = client.get(f"/orders/{order['id']}").json()
+    change = {"payer_customer_id": str(world["consignee"]), "payer_source": "manual"}
+    refused = _put(client, order, **change)
+    assert refused.status_code == 422
+    assert "missing_po_number" in _codes(refused.json()["detail"]["findings"])
+    assert _put(client, order, po_number="DEMO-PO-7", **change).status_code == 200
 
 
 @pytest.mark.parametrize(
@@ -688,6 +748,95 @@ def test_the_confirmation_snapshot_keeps_the_agreed_values(
     assert snapshot["pickup_location_id"] == str(world["mill"])
 
 
+def test_the_confirmation_snapshot_holds_the_parties_goods_and_load_totals(
+    client: TestClient, planner: User, world: dict[str, uuid.UUID], test_engine: Engine
+) -> None:
+    body = _example(
+        world,
+        goods_category="food",
+        incoterms="DAP",
+        declared_value={"amount": "125000.50", "currency": "EUR"},
+        po_number="DEMO-PO-1",
+        pickup_reference="DEMO-LOAD-1",
+        note_internal="Demo note",
+        temperature={"temp_min_c": "2.0", "temp_max_c": "8.0"},
+    )
+    order = _confirm(client, _create(client, body))
+    assert order.status_code == 200, order.text
+    with test_engine.connect() as conn:
+        snapshot = conn.execute(
+            text("SELECT confirmed_snapshot FROM orders WHERE id = :id"),
+            {"id": order.json()["id"]},
+        ).scalar_one()
+    from domain.orders import (
+        CONFIRMED_SNAPSHOT_DERIVED_FIELDS,
+        CONFIRMED_SNAPSHOT_FIELDS,
+        CONFIRMED_SNAPSHOT_TEMPERATURE_FIELDS,
+    )
+
+    # JSONB keeps no key order: compare the keys as a set
+    assert set(snapshot) == {
+        *CONFIRMED_SNAPSHOT_FIELDS,
+        *CONFIRMED_SNAPSHOT_TEMPERATURE_FIELDS,
+        *CONFIRMED_SNAPSHOT_DERIVED_FIELDS,
+    }
+    assert snapshot["order_type"] == "goods"
+    assert snapshot["customer_id"] == str(world["customer"])
+    assert snapshot["shipper_customer_id"] == str(world["customer"])
+    assert snapshot["consignee_customer_id"] == str(world["consignee"])
+    assert snapshot["goods_category"] == "food"
+    assert snapshot["freight_terms"] == "prepaid"
+    assert snapshot["incoterms"] == "DAP"
+    assert snapshot["declared_value_cents"] == 12500050
+    assert snapshot["declared_value_currency"] == "EUR"
+    assert snapshot["temp_min_c"] == "2.0"
+    assert snapshot["temp_max_c"] == "8.0"
+    assert snapshot["has_dg"] is False
+    # 20 EUR pallets, 5 000 kg: 8.0 LDM, chargeable 8 x 1 850 = 14 800 kg
+    assert snapshot["total_quantity"] == 20
+    assert snapshot["actual_weight_kg"] == "5000.00"
+    assert snapshot["ldm"] == "8.00"
+    assert snapshot["pallet_places"] == 20
+    assert snapshot["chargeable_weight_kg"] == "14800.00"
+    assert snapshot["volume_m3"] is None
+    # no references, PO or notes
+    assert not {"po_number", "pickup_reference", "customer_reference", "note_internal"} & set(
+        snapshot
+    )
+
+
+def test_the_confirmation_snapshot_marks_dangerous_goods(
+    client: TestClient, planner: User, world: dict[str, uuid.UUID], test_engine: Engine
+) -> None:
+    body = _example(
+        world,
+        dangerous_goods=[
+            {
+                "line_index": 0,
+                "un_number": "1263",
+                "proper_shipping_name": "PAINT",
+                "hazard_class": "3",
+                "packing_group": "III",
+                "package_count": 4,
+                "package_type": "drum",
+                "quantity": "800",
+                "quantity_unit": "l",
+                "transport_category": 3,
+                "tunnel_code": "D/E",
+            }
+        ],
+    )
+    order = _confirm(client, _create(client, body))
+    assert order.status_code == 200, order.text
+    with test_engine.connect() as conn:
+        snapshot = conn.execute(
+            text("SELECT confirmed_snapshot FROM orders WHERE id = :id"),
+            {"id": order.json()["id"]},
+        ).scalar_one()
+    assert snapshot["has_dg"] is True
+    assert snapshot["temp_min_c"] is None
+
+
 # --- references (D138)
 
 
@@ -724,6 +873,59 @@ def test_reference_findings_follow_the_flags(
     assert not {"pickup_reference_missing", "customer_reference_missing"} & _codes(
         given["findings"]
     )
+
+
+def test_reference_and_po_flags_are_read_from_the_payer(
+    client: TestClient, planner: User, world: dict[str, uuid.UUID], test_engine: Engine
+) -> None:
+    """D138: the requirement is the invoice approver's: the payer's, else the orderer's."""
+    with test_engine.begin() as conn:
+        conn.execute(
+            text(
+                "UPDATE customers SET customer_reference_required = true, po_required = true"
+                " WHERE id = :id"
+            ),
+            {"id": world["consignee"]},
+        )
+    draft = _create(client, _example(world, customer_reference=None))
+    # prepaid: the orderer pays, and the orderer has no requirements
+    assert draft["payer_customer_id"] == str(world["customer"])
+    assert not {"customer_reference_missing", "missing_po_number"} & _codes(draft["findings"])
+    # the consignee pays: its requirements apply
+    switched = _put(
+        client, draft, payer_customer_id=str(world["consignee"]), payer_source="manual"
+    ).json()
+    assert {"customer_reference_missing", "missing_po_number"} <= _codes(switched["findings"])
+    # derived by collect terms to the consignee as well
+    collect = _put(
+        client, switched, payer_customer_id=None, payer_source="derived", freight_terms="collect"
+    ).json()
+    assert collect["payer_customer_id"] == str(world["consignee"])
+    assert {"customer_reference_missing", "missing_po_number"} <= _codes(collect["findings"])
+    # back to the orderer: the requirements go away
+    back = _put(
+        client, collect, payer_customer_id=str(world["customer"]), payer_source="manual"
+    ).json()
+    assert not {"customer_reference_missing", "missing_po_number"} & _codes(back["findings"])
+
+
+def test_references_are_trimmed(
+    client: TestClient, planner: User, world: dict[str, uuid.UUID]
+) -> None:
+    created = _create(
+        client,
+        _example(
+            world,
+            customer_reference="  DEMO-REF-1 ",
+            po_number=" DEMO-PO-1",
+            pickup_reference="DEMO-LOAD-1  ",
+            delivery_reference="\tDEMO-UNLOAD-1",
+        ),
+    )
+    assert created["customer_reference"] == "DEMO-REF-1"
+    assert created["po_number"] == "DEMO-PO-1"
+    assert created["pickup_reference"] == "DEMO-LOAD-1"
+    assert created["delivery_reference"] == "DEMO-UNLOAD-1"
 
 
 def test_blank_references_are_refused(

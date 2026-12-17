@@ -169,7 +169,7 @@ def test_orders_until_delivered_may_change_every_field() -> None:
         ensure_editable(current, ["load_type", "lines", "pickup_reference"])
 
 
-def test_a_delivered_order_changes_its_references_and_notes_only() -> None:
+def test_a_delivered_order_changes_its_references_notes_payer_weight_and_ldm_only() -> None:
     from domain.order_states import NotEditable, ensure_editable, is_editable
 
     assert is_editable(OrderStatus.DELIVERED)
@@ -184,12 +184,19 @@ def test_a_delivered_order_changes_its_references_and_notes_only() -> None:
             "note_internal",
             "note_carrier",
             "note_freight_exchange",
+            "payer_customer_id",
+            "payer_source",
+            "lines.weight_kg",
+            "lines.declared_ldm",
         ],
     )
     with pytest.raises(NotEditable) as error:
-        ensure_editable(OrderStatus.DELIVERED, ["note_internal", "lines", "load_type"])
-    assert error.value.fields == ("lines", "load_type")
-    assert "pickup_reference" in error.value.allowed
+        ensure_editable(
+            OrderStatus.DELIVERED,
+            ["note_internal", "lines", "lines.quantity", "load_type", "temperature"],
+        )
+    assert error.value.fields == ("lines", "lines.quantity", "load_type", "temperature")
+    assert {"pickup_reference", "payer_customer_id", "lines.weight_kg"} <= error.value.allowed
 
 
 @pytest.mark.parametrize(

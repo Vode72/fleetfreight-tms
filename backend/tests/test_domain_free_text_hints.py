@@ -96,6 +96,47 @@ def test_no_reference(text: str) -> None:
     assert HintKind.REFERENCE not in kinds(text)
 
 
+@pytest.mark.parametrize(
+    ("text", "kind"),
+    [
+        ("lastausviite 4455-A", HintKind.PICKUP_REFERENCE),
+        ("Noutoviite: AB1234", HintKind.PICKUP_REFERENCE),
+        ("loading ref 778899", HintKind.PICKUP_REFERENCE),
+        ("Pickup reference #REL-2201", HintKind.PICKUP_REFERENCE),
+        ("lastausviitteenä 4455-A", HintKind.PICKUP_REFERENCE),
+        ("lastausviitenumero 4455", HintKind.PICKUP_REFERENCE),
+        ("pick-up ref 778899", HintKind.PICKUP_REFERENCE),
+        ("pick up reference 778899", HintKind.PICKUP_REFERENCE),
+        ("purkuviite 99001", HintKind.DELIVERY_REFERENCE),
+        ("purkuviitteeksi 99001", HintKind.DELIVERY_REFERENCE),
+        ("unloading ref: 5566-B", HintKind.DELIVERY_REFERENCE),
+    ],
+)
+def test_loading_and_unloading_references(text: str, kind: HintKind) -> None:
+    # a generic label inside the loading or unloading label is no second hint
+    assert kinds(text) == [kind]
+
+
+@pytest.mark.parametrize(
+    "text", ["lastausviite puuttuu", "loading ref AB", "delivery reference only", "purkuviite"]
+)
+def test_no_loading_or_unloading_reference(text: str) -> None:
+    assert not {HintKind.PICKUP_REFERENCE, HintKind.DELIVERY_REFERENCE} & set(kinds(text))
+
+
+@pytest.mark.parametrize("text", ["toimitusviite 12-3456", "Delivery reference 12-3456"])
+def test_delivery_note_labels_stay_generic(text: str) -> None:
+    # these also name the shipper's delivery note number: no unloading reference hint
+    assert HintKind.DELIVERY_REFERENCE not in kinds(text)
+
+
+def test_a_generic_reference_next_to_a_loading_reference() -> None:
+    assert kinds("loading ref 778899, ref ABC1234") == [
+        HintKind.REFERENCE,
+        HintKind.PICKUP_REFERENCE,
+    ]
+
+
 def test_email() -> None:
     # the excerpt hides the name part (a person's data) but keeps the domain
     assert scan_free_text("write to dispatch@demo.example.com today") == [
@@ -107,11 +148,16 @@ def test_email() -> None:
 
 
 def test_each_kind_once_in_a_fixed_order() -> None:
-    text = "mail a@b.example.com, ref ABC1234, booking, 4C, 5C, c@d.example.com"
+    text = (
+        "mail a@b.example.com, purkuviite 5566, ref ABC1234, lastausviite 4455, booking, 4C, 5C,"
+        " c@d.example.com"
+    )
     assert kinds(text) == [
         HintKind.TEMPERATURE,
         HintKind.APPOINTMENT,
         HintKind.REFERENCE,
+        HintKind.PICKUP_REFERENCE,
+        HintKind.DELIVERY_REFERENCE,
         HintKind.EMAIL,
     ]
 

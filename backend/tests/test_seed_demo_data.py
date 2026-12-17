@@ -2027,3 +2027,36 @@ def test_seed_has_places_and_a_customer_that_ask_for_references(test_engine: Eng
     assert _rows(
         test_engine, "SELECT pickup_reference FROM orders WHERE order_code = 'FF-000001'"
     ) == [("DEMO-LOAD-7001",)]
+
+
+def test_the_demo_snapshots_hold_the_extended_values(test_engine: Engine) -> None:
+    """D138 (17.12.2026): the parties, the goods and the load totals at confirmation."""
+    from domain.orders import (
+        CONFIRMED_SNAPSHOT_DERIVED_FIELDS,
+        CONFIRMED_SNAPSHOT_FIELDS,
+        CONFIRMED_SNAPSHOT_TEMPERATURE_FIELDS,
+    )
+
+    _run(test_engine)
+    expected = {
+        *CONFIRMED_SNAPSHOT_FIELDS,
+        *CONFIRMED_SNAPSHOT_TEMPERATURE_FIELDS,
+        *CONFIRMED_SNAPSHOT_DERIVED_FIELDS,
+    }
+    snapshots: dict[str, dict[str, Any]] = {
+        str(r[0]): dict(cast(dict[str, Any], r[1]))
+        for r in _rows(
+            test_engine,
+            "SELECT order_code, confirmed_snapshot FROM orders"
+            " WHERE confirmed_snapshot IS NOT NULL",
+        )
+    }
+    assert len(snapshots) == 4
+    assert all(set(s) == expected for s in snapshots.values())
+    example = snapshots["FF-000001"]
+    # 20 EUR pallets, 5 000 kg (D130): 8.00 LDM, chargeable 14 800 kg
+    assert (example["total_quantity"], example["ldm"], example["chargeable_weight_kg"]) == (
+        20,
+        "8.00",
+        "14800.00",
+    )

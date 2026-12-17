@@ -137,6 +137,8 @@ class FindingCode(StrEnum):
     FREE_TEXT_TEMPERATURE = "free_text_temperature"
     FREE_TEXT_APPOINTMENT = "free_text_appointment"
     FREE_TEXT_REFERENCE = "free_text_reference"
+    FREE_TEXT_PICKUP_REFERENCE = "free_text_pickup_reference"
+    FREE_TEXT_DELIVERY_REFERENCE = "free_text_delivery_reference"
     FREE_TEXT_EMAIL = "free_text_email"
     ODOUR_EMITTING_GOODS = "odour_emitting_goods"
     DUPLICATE_OPEN_ORDER = "duplicate_open_order"
@@ -160,6 +162,8 @@ _WARNINGS = frozenset(
         FindingCode.FREE_TEXT_TEMPERATURE,
         FindingCode.FREE_TEXT_APPOINTMENT,
         FindingCode.FREE_TEXT_REFERENCE,
+        FindingCode.FREE_TEXT_PICKUP_REFERENCE,
+        FindingCode.FREE_TEXT_DELIVERY_REFERENCE,
         FindingCode.FREE_TEXT_EMAIL,
         FindingCode.ODOUR_EMITTING_GOODS,
         FindingCode.DUPLICATE_OPEN_ORDER,
@@ -281,9 +285,10 @@ class OrderInput:
     delivery_time_type: TimeType | None = None
     payer_set: bool = False
     po_number: str | None = None
+    # `customers.po_required` and `customer_reference_required` of the payer, or of the ordering
+    # customer while there is no payer (D138: the requirement is the invoice approver's).
     customer_po_required: bool = False
     customer_reference: str | None = None
-    # `customers.customer_reference_required` (D138).
     customer_reference_required: bool = False
     pickup_reference: str | None = None
     delivery_reference: str | None = None
@@ -549,23 +554,28 @@ _LOAD_TYPE_RANK = {LoadType.LTL: 0, LoadType.PTL: 1, LoadType.FTL: 2}
 
 
 def _free_text_findings(order: OrderInput) -> list[Finding]:
-    """T25: one warning per kind, at the first field that has the hint."""
+    """T25: one warning per kind, at the first field that has the hint. A hint is quiet when
+    its field is filled: a generic reference by the customer reference or the PO number, a
+    loading or unloading reference only by its own field (D138)."""
     findings: list[Finding] = []
     seen: set[HintKind] = set()
-    has_reference = not _blank(order.customer_reference) or not _blank(order.po_number)
+    filled = {
+        HintKind.TEMPERATURE: order.temperature is not None,
+        HintKind.REFERENCE: not _blank(order.customer_reference) or not _blank(order.po_number),
+        HintKind.PICKUP_REFERENCE: not _blank(order.pickup_reference),
+        HintKind.DELIVERY_REFERENCE: not _blank(order.delivery_reference),
+    }
     for path, text in order.texts.items():
         for hint in scan_free_text(text):
-            if hint.kind in seen:
-                continue
-            if hint.kind is HintKind.TEMPERATURE and order.temperature is not None:
-                continue
-            if hint.kind is HintKind.REFERENCE and has_reference:
+            if hint.kind in seen or filled.get(hint.kind, False):
                 continue
             seen.add(hint.kind)
             code = {
                 HintKind.TEMPERATURE: FindingCode.FREE_TEXT_TEMPERATURE,
                 HintKind.APPOINTMENT: FindingCode.FREE_TEXT_APPOINTMENT,
                 HintKind.REFERENCE: FindingCode.FREE_TEXT_REFERENCE,
+                HintKind.PICKUP_REFERENCE: FindingCode.FREE_TEXT_PICKUP_REFERENCE,
+                HintKind.DELIVERY_REFERENCE: FindingCode.FREE_TEXT_DELIVERY_REFERENCE,
                 HintKind.EMAIL: FindingCode.FREE_TEXT_EMAIL,
             }[hint.kind]
             findings.append(Finding(code, path, hint.excerpt))

@@ -22,6 +22,9 @@ class HintKind(StrEnum):
     TEMPERATURE = "temperature"
     APPOINTMENT = "appointment"
     REFERENCE = "reference"
+    # A loading or unloading reference named as such (D138): it belongs in its own field.
+    PICKUP_REFERENCE = "pickup_reference"
+    DELIVERY_REFERENCE = "delivery_reference"
     EMAIL = "email"
 
 
@@ -67,6 +70,20 @@ _REFERENCE_RE = re.compile(
     r"|tilausnumero|tilausnro)\b[\s.:#-]{0,3}(?=[A-Za-z0-9/-]{0,20}[0-9])[A-Za-z0-9][A-Za-z0-9/-]{3,20}",
     re.IGNORECASE,
 )
+# The loading and the unloading reference by their labels (D138), inflected Finnish forms
+# included ("lastausviitteenä"), with the same token. A generic label inside one of these
+# ("loading ref 1234") is not a generic reference hint as well. "toimitusviite" and "delivery
+# ref" are left to the generic hint: they also name the shipper's delivery note number.
+_REFERENCE_TOKEN = r"[\s.:#-]{0,3}(?=[A-Za-z0-9/-]{0,20}[0-9])[A-Za-z0-9][A-Za-z0-9/-]{3,20}"
+_PICKUP_REFERENCE_RE = re.compile(
+    r"\b(?:(?:lastaus|nouto)viit\w{0,8}|(?:loading|pick[- ]?up|collection)\s{0,2}ref(?:erence)?)"
+    rf"\b{_REFERENCE_TOKEN}",
+    re.IGNORECASE,
+)
+_DELIVERY_REFERENCE_RE = re.compile(
+    rf"\b(?:purkuviit\w{{0,8}}|unloading\s{{0,2}}ref(?:erence)?)\b{_REFERENCE_TOKEN}",
+    re.IGNORECASE,
+)
 _EMAIL_MASK_KEEP = 1
 
 
@@ -81,9 +98,18 @@ def _mask_email(address: str) -> str:
 _EMAIL_RE = re.compile(r"[\w.+-]{1,64}@[\w-]{1,63}(?:\.[\w-]{1,63}){1,4}")
 
 
+def _generic_reference(text: str, taken: list[tuple[int, int]]) -> re.Match[str] | None:
+    """The first generic reference that is not part of a loading or unloading reference."""
+    for found in _REFERENCE_RE.finditer(text):
+        if not any(start <= found.start() < end for start, end in taken):
+            return found
+    return None
+
+
 def scan_free_text(text: str | None) -> list[Hint]:
     """All hints in a text, in the order of their kinds (temperature, appointment, reference,
-    email); each kind at most once, with its first match."""
+    loading reference, unloading reference, email); each kind at most once, with its first
+    match."""
     if not text:
         return []
     text = text[:MAX_SCANNED_CHARS]
@@ -91,13 +117,21 @@ def scan_free_text(text: str | None) -> list[Hint]:
     match = _TEMPERATURE_RE.search(text) or _TEMPERATURE_WORDS_RE.search(text)
     if match:
         hints.append(Hint(HintKind.TEMPERATURE, match.group().strip()))
-    for kind, pattern in (
-        (HintKind.APPOINTMENT, _APPOINTMENT_RE),
-        (HintKind.REFERENCE, _REFERENCE_RE),
-        (HintKind.EMAIL, _EMAIL_RE),
+    appointment = _APPOINTMENT_RE.search(text)
+    if appointment:
+        hints.append(Hint(HintKind.APPOINTMENT, appointment.group().strip()))
+    pickup = _PICKUP_REFERENCE_RE.search(text)
+    delivery = _DELIVERY_REFERENCE_RE.search(text)
+    taken = [m.span() for m in (pickup, delivery) if m]
+    generic = _generic_reference(text, taken)
+    for kind, found in (
+        (HintKind.REFERENCE, generic),
+        (HintKind.PICKUP_REFERENCE, pickup),
+        (HintKind.DELIVERY_REFERENCE, delivery),
     ):
-        found = pattern.search(text)
         if found:
-            excerpt = found.group().strip()
-            hints.append(Hint(kind, _mask_email(excerpt) if kind is HintKind.EMAIL else excerpt))
+            hints.append(Hint(kind, found.group().strip()))
+    email = _EMAIL_RE.search(text)
+    if email:
+        hints.append(Hint(HintKind.EMAIL, _mask_email(email.group().strip())))
     return hints

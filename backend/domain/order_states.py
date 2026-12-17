@@ -225,7 +225,13 @@ FULLY_EDITABLE_STATES: frozenset[OrderStatus] = frozenset(
     }
 )
 
-# A delivered order waits for invoicing: only its references and notes may still change.
+# A delivered order waits for invoicing: its references and notes may still change, and so may
+# what the invoice is based on and is often corrected only after delivery (D138): the payer, and
+# the weight and declared LDM of the existing lines (`lines.<field>`; adding, removing or
+# reordering lines counts as `lines` and is refused). Every change is in the audit log. The
+# delivered quantity is no order field: it comes from the events and the POD (rule 9). These
+# changes lock also when the trip is financially closed (D132), which 2C-3 adds.
+DELIVERED_LINE_FIELDS: frozenset[str] = frozenset({"weight_kg", "declared_ldm"})
 DELIVERED_EDITABLE_FIELDS: frozenset[str] = frozenset(
     {
         "customer_reference",
@@ -235,6 +241,9 @@ DELIVERED_EDITABLE_FIELDS: frozenset[str] = frozenset(
         "note_internal",
         "note_carrier",
         "note_freight_exchange",
+        "payer_customer_id",
+        "payer_source",
+        *(f"lines.{name}" for name in DELIVERED_LINE_FIELDS),
     }
 )
 
@@ -260,8 +269,9 @@ def ensure_editable(status: OrderStatus, changed: Sequence[str]) -> None:
     """Raise NotEditable when the state does not allow a change of one of the `changed` fields.
 
     An attempt to save a closed order raises even without changes, so a stale form learns that
-    the order is closed. The lines, dangerous goods and temperature count as the fields `lines`,
-    `dangerous_goods` and `temperature`.
+    the order is closed. The dangerous goods and temperature count as the fields
+    `dangerous_goods` and `temperature`; a change of a value on the same lines counts as
+    `lines.<field>`, any other change of the lines (added, removed, reordered) as `lines`.
     """
     allowed = editable_fields(status)
     if ALL_FIELDS in allowed:

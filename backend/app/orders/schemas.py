@@ -12,7 +12,7 @@ from decimal import Decimal
 from typing import Annotated, Any, Self
 from uuid import UUID
 
-from pydantic import AfterValidator, BaseModel, ConfigDict, Field
+from pydantic import AfterValidator, BaseModel, BeforeValidator, ConfigDict, Field
 
 from domain.holds import HoldCategory, HoldOrigin, HoldType
 from domain.load_metrics import LoadMetrics
@@ -55,6 +55,13 @@ def _multi_line(value: str) -> str:
     return value
 
 
+def _trimmed(value: object) -> object:
+    """An identifier is compared and searched as typed between its ends: leading and trailing
+    whitespace (a pasted tab or line break included) is dropped before the other checks. A value
+    of whitespace only stays empty and is refused as `text_blank`, never quietly cleared."""
+    return value.strip() if isinstance(value, str) else value
+
+
 _Line = AfterValidator(_single_line)
 Text2 = Annotated[str, Field(max_length=2), _Line]
 Text3 = Annotated[str, Field(max_length=3), _Line]
@@ -63,6 +70,8 @@ Text20 = Annotated[str, Field(max_length=20), _Line]
 Text30 = Annotated[str, Field(max_length=30), _Line]
 Text50 = Annotated[str, Field(max_length=50), _Line]
 Text100 = Annotated[str, Field(max_length=100), _Line]
+# The references and the PO number (D138).
+Reference = Annotated[str, Field(max_length=100), _Line, BeforeValidator(_trimmed)]
 Text300 = Annotated[str, Field(max_length=300), _Line]
 Note = Annotated[str, Field(max_length=4000), AfterValidator(_multi_line)]
 Count = Annotated[int, Field(ge=-1_000_000, le=1_000_000)]
@@ -160,10 +169,10 @@ class OrderIn(Strict):
     delivery: WindowIn = WindowIn()
     # Omitted on create: the customer's default (D80).
     delivery_time_type: TimeType | None = None
-    customer_reference: Text100 | None = None
-    po_number: Text100 | None = None
-    pickup_reference: Text100 | None = None
-    delivery_reference: Text100 | None = None
+    customer_reference: Reference | None = None
+    po_number: Reference | None = None
+    pickup_reference: Reference | None = None
+    delivery_reference: Reference | None = None
     freight_terms: FreightTerms | None = None
     incoterms: Incoterm | None = None
     goods_category: GoodsCategory | None = None

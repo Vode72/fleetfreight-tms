@@ -41,9 +41,8 @@ from domain.audit import (
 )
 from domain.holds import EffectiveHold, HoldCategory, HoldType, effective_holds_for_order
 from domain.holds import Hold as DomainHold
-from domain.load_metrics import LineLoad
+from domain.load_metrics import LineLoad, compute_metrics, total_quantity
 from domain.order_states import (
-    ALL_FIELDS,
     CONFIRMED_STATES,
     NotEditable,
     OrderStatus,
@@ -66,7 +65,9 @@ from domain.order_validation import (
     validate_for_save,
 )
 from domain.orders import (
+    CONFIRMED_SNAPSHOT_DERIVED_FIELDS,
     CONFIRMED_SNAPSHOT_FIELDS,
+    CONFIRMED_SNAPSHOT_TEMPERATURE_FIELDS,
     NOT_COPIED_FIELDS,
     FreightTerms,
     GoodsCategory,
@@ -487,7 +488,10 @@ def order_input(
     """The order as `order_validation` reads it, with the facts it needs from other tables."""
     fields = data.fields
     links = links or {}
-    customer = session.get(Customer, fields["customer_id"]) if fields.get("customer_id") else None
+    # D138: the customer reference and PO requirements are the invoice approver's, so they are
+    # read from the payer, and from the ordering customer while there is no payer.
+    approver_id = fields.get("payer_customer_id") or fields.get("customer_id")
+    approver = session.get(Customer, approver_id) if approver_id else None
     load_type, goods = fields.get("load_type"), fields.get("goods_category")
     time_type = fields.get("delivery_time_type")
     texts: dict[str, str | None] = {name: fields.get(name) for name in _FREE_TEXT_FIELDS}
@@ -506,9 +510,9 @@ def order_input(
         delivery_time_type=TimeType(time_type) if time_type else None,
         payer_set=fields.get("payer_customer_id") is not None,
         po_number=fields.get("po_number"),
-        customer_po_required=bool(customer and customer.po_required),
+        customer_po_required=bool(approver and approver.po_required),
         customer_reference=fields.get("customer_reference"),
-        customer_reference_required=bool(customer and customer.customer_reference_required),
+        customer_reference_required=bool(approver and approver.customer_reference_required),
         pickup_reference=fields.get("pickup_reference"),
         delivery_reference=fields.get("delivery_reference"),
         goods_category=GoodsCategory(goods) if goods else None,
@@ -617,11 +621,11 @@ def _check_save(
             quote_valid_until=order.quote_valid_until if order else None,
         )
 
-    # A confirmed order keeps its required values while it may change them. A delivered order only
-    # changes references and notes, which cannot remove one. A finding that came up after the
-    # confirmation (say the customer now wants a PO) must not stop other changes from being saved:
-    # only findings the stored order did not already have are refused.
-    if status in CONFIRMED_STATES and ALL_FIELDS in editable_fields(status):
+    # A confirmed order keeps its required values while it may change them (a delivered order
+    # too: a new payer may want a PO, D138). A finding that came up after the confirmation (say
+    # the customer now wants a PO) must not stop other changes from being saved: only findings
+    # the stored order did not already have are refused.
+    if status in CONFIRMED_STATES and editable_fields(status):
         blocking = blocking_findings(validate_for_confirmation(source(data), today=today))
         if stored is not None and blocking:
             before = {
@@ -800,8 +804,9 @@ def _keep_or_derive_payer(
 
 
 def _changed_fields(old: OrderData, new: OrderData) -> list[str]:
-    """The names of the changed order fields, and `lines`, `dangerous_goods` and `temperature`
-    when anything in them changed (for the state's editing rule)."""
+    """The names of the changed order fields, `lines.<field>` for a changed value on the same
+    lines, `lines` when lines were added, removed or reordered, and `dangerous_goods` and
+    `temperature` when anything in them changed (for the state's editing rule)."""
     changed = [
         name
         for name in ORDER_FIELDS
@@ -816,8 +821,16 @@ def _changed_fields(old: OrderData, new: OrderData) -> list[str]:
     def comparable(rows: Sequence[Mapping[str, Any]], names: Sequence[str]) -> list[Any]:
         return [to_json({n: r.get(n) for n in ("id", "line_index", *names)}) for r in rows]
 
-    if comparable(old.lines, LINE_FIELDS) != comparable(new.lines, LINE_FIELDS):
+    if [r.get("id") for r in old.lines] != [r.get("id") for r in new.lines]:
         changed.append("lines")
+    else:
+        # The same lines in the same order: name the changed values (a delivered order may
+        # still correct some of them, D138).
+        changed += [
+            f"lines.{name}"
+            for name in LINE_FIELDS
+            if comparable(old.lines, (name,)) != comparable(new.lines, (name,))
+        ]
     # Dangerous goods rows have no position of their own: compare them as a set.
     if sorted(comparable(old.dangerous_goods, DANGEROUS_GOODS_FIELDS), key=str) != sorted(
         comparable(new.dangerous_goods, DANGEROUS_GOODS_FIELDS), key=str
@@ -1020,6 +1033,30 @@ def _updates(kind: AuditEntityType, row: Any, before: Mapping[str, Any]) -> list
     return update_entries(kind, row.id, before, after)
 
 
+def confirmed_snapshot(before: Mapping[str, Any], data: OrderData) -> dict[str, Any]:
+    """The agreed values at confirmation (D138): the order columns of `CONFIRMED_SNAPSHOT_FIELDS`,
+    the temperature limits, whether there are dangerous goods, and the load totals as they were
+    computed then (the metrics are not stored, so a later factor change does not alter them)."""
+    loads = line_loads(data)
+    metrics = compute_metrics(loads)
+    temperature = data.temperature or {}
+    derived: dict[str, Any] = {
+        "has_dg": bool(data.dangerous_goods),
+        "total_quantity": total_quantity(loads),
+        "actual_weight_kg": metrics.actual_weight_kg,
+        "chargeable_weight_kg": metrics.chargeable_weight_kg,
+        "ldm": metrics.ldm,
+        "volume_m3": metrics.volume_m3,
+        "pallet_places": metrics.pallet_places,
+    }
+    assert tuple(derived) == CONFIRMED_SNAPSHOT_DERIVED_FIELDS
+    return {
+        **{key: before[key] for key in CONFIRMED_SNAPSHOT_FIELDS},
+        **{key: temperature.get(key) for key in CONFIRMED_SNAPSHOT_TEMPERATURE_FIELDS},
+        **derived,
+    }
+
+
 def confirm_order(
     session: Session, order: Order, *, changed_by: uuid.UUID | None, today: date, now: datetime
 ) -> list[Finding]:
@@ -1045,7 +1082,7 @@ def confirm_order(
     order.order_code = code
     order.confirmed_at = now
     order.confirmed_by = changed_by
-    order.confirmed_snapshot = to_json({key: before[key] for key in CONFIRMED_SNAPSHOT_FIELDS})
+    order.confirmed_snapshot = to_json(confirmed_snapshot(before, data))
     _touch(order, changed_by)
     session.flush()
     session.refresh(order)

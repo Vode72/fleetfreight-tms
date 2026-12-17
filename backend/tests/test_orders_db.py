@@ -1530,3 +1530,27 @@ def test_every_check_is_mirrored_by_a_finding_or_cannot_be_reached_from_input(
         "a CHECK was added or removed: mirror it in validate_for_save or list it as unreachable"
     )
     assert not set(MIRRORED_BY_FINDINGS) & NOT_REACHABLE_FROM_INPUT
+
+
+def test_the_orderers_flags_apply_while_there_is_no_payer(test_engine: Engine) -> None:
+    """D138: the reference and PO flags are the payer's, and the orderer's without a payer."""
+    from db.orders import OrderData, order_input
+    from domain.order_states import OrderStatus
+
+    orderer = _customer(test_engine, "Demo Orderer Oy", po_required=True)
+    payer = _customer(test_engine, "Demo Payer Oy", customer_reference_required=True)
+    with Session(test_engine) as session:
+        alone = order_input(
+            session,
+            OrderData(fields={"customer_id": orderer, "payer_customer_id": None}),
+            status=OrderStatus.DRAFT,
+            order_id=None,
+        )
+        paid = order_input(
+            session,
+            OrderData(fields={"customer_id": orderer, "payer_customer_id": payer}),
+            status=OrderStatus.DRAFT,
+            order_id=None,
+        )
+    assert (alone.customer_po_required, alone.customer_reference_required) == (True, False)
+    assert (paid.customer_po_required, paid.customer_reference_required) == (False, True)

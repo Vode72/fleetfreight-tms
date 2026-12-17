@@ -553,6 +553,19 @@ def test_free_text_hints_are_quiet_when_the_fields_are_filled() -> None:
     assert confirm(order) == []  # temperature given, a reference and a PO number given
 
 
+def test_loading_and_unloading_reference_hints_follow_their_own_fields() -> None:
+    texts = {"note_carrier": "lastausviite 4455-A, purkuviite 99001"}
+    # a customer reference and a PO number do not quiet them
+    order = demo_order(texts=texts)
+    assert codes(confirm(order)) == {
+        C.FREE_TEXT_PICKUP_REFERENCE,
+        C.FREE_TEXT_DELIVERY_REFERENCE,
+    }
+    assert not has_blocking(confirm(order))
+    filled = replace(order, pickup_reference="DEMO-LOAD-1", delivery_reference="DEMO-UNLOAD-1")
+    assert confirm(filled) == []
+
+
 def test_one_warning_per_kind() -> None:
     texts = {"a": "a@b.example.com", "b": "c@d.example.com"}
     assert [f.code for f in confirm(demo_order(texts=texts))] == [C.FREE_TEXT_EMAIL]

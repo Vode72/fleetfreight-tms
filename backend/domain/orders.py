@@ -143,8 +143,15 @@ def is_valid_adr_class(value: str) -> bool:
 
 
 # The original values kept at confirmation (`orders.confirmed_snapshot`, T7, D138): what the
-# history compares later changes of the agreed transport against.
+# history compares later changes of the agreed transport against. The order columns first, then
+# the temperature limits and the values derived from the rows at confirmation. No references, PO
+# or notes (they belong to one shipment and change freely); the price gets a snapshot of its own
+# in phase 3.
 CONFIRMED_SNAPSHOT_FIELDS: tuple[str, ...] = (
+    "order_type",
+    "customer_id",
+    "shipper_customer_id",
+    "consignee_customer_id",
     "load_type",
     "payer_customer_id",
     "pickup_location_id",
@@ -158,6 +165,25 @@ CONFIRMED_SNAPSHOT_FIELDS: tuple[str, ...] = (
     "delivery_latest_date",
     "delivery_latest_time",
     "delivery_time_type",
+    "goods_category",
+    "freight_terms",
+    "incoterms",
+    "declared_value_cents",
+    "declared_value_currency",
+    "high_value_category",
+)
+# From `temperature_requirements` (None without a requirement).
+CONFIRMED_SNAPSHOT_TEMPERATURE_FIELDS: tuple[str, ...] = ("temp_min_c", "temp_max_c")
+# Derived at confirmation: whether the order has dangerous goods rows, and the load totals of
+# `load_metrics` (package count, actual and chargeable weight, LDM, m3, pallet places).
+CONFIRMED_SNAPSHOT_DERIVED_FIELDS: tuple[str, ...] = (
+    "has_dg",
+    "total_quantity",
+    "actual_weight_kg",
+    "chargeable_weight_kg",
+    "ldm",
+    "volume_m3",
+    "pallet_places",
 )
 
 # Fields a copy does not take over (D138): the state and its traces, the links to other orders,
