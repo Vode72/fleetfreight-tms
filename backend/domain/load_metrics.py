@@ -238,3 +238,9 @@ def suggest_load_type(
     if ldm_value <= limits.ptl_max_ldm and weight_value <= limits.ptl_max_kg:
         return LoadType.PTL
     return LoadType.FTL
+
+
+def total_quantity(lines: Sequence[LineLoad]) -> int | None:
+    """The number of packages on the lines (the list's "kpl", D130); None without any quantity."""
+    quantities = [line.quantity for line in lines if line.quantity is not None]
+    return sum(quantities) if quantities else None

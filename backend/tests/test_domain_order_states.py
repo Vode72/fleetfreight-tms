@@ -147,3 +147,65 @@ def test_deletion_is_blocked_while_something_refers_to_the_order() -> None:
     # the state comes first: a confirmed order is not deletable, whatever refers to it
     with pytest.raises(NotDeletable):
         ensure_deletable(OrderStatus.OPEN, split_orders=1)
+
+
+# --- editing (D138)
+
+
+def test_orders_until_delivered_may_change_every_field() -> None:
+    from domain.order_states import ALL_FIELDS, editable_fields, ensure_editable
+
+    for current in (
+        OrderStatus.DRAFT,
+        OrderStatus.QUOTE,
+        OrderStatus.QUOTED,
+        OrderStatus.RECEIVED,
+        OrderStatus.OPEN,
+        OrderStatus.ROUTED,
+        OrderStatus.PLANNED,
+        OrderStatus.IN_TRANSIT,
+    ):
+        assert editable_fields(current) == {ALL_FIELDS}
+        ensure_editable(current, ["load_type", "lines", "pickup_reference"])
+
+
+def test_a_delivered_order_changes_its_references_notes_payer_weight_and_ldm_only() -> None:
+    from domain.order_states import NotEditable, ensure_editable, is_editable
+
+    assert is_editable(OrderStatus.DELIVERED)
+    ensure_editable(OrderStatus.DELIVERED, [])
+    ensure_editable(
+        OrderStatus.DELIVERED,
+        [
+            "customer_reference",
+            "po_number",
+            "pickup_reference",
+            "delivery_reference",
+            "note_internal",
+            "note_carrier",
+            "note_freight_exchange",
+            "payer_customer_id",
+            "payer_source",
+            "lines.weight_kg",
+            "lines.declared_ldm",
+        ],
+    )
+    with pytest.raises(NotEditable) as error:
+        ensure_editable(
+            OrderStatus.DELIVERED,
+            ["note_internal", "lines", "lines.quantity", "load_type", "temperature"],
+        )
+    assert error.value.fields == ("lines", "lines.quantity", "load_type", "temperature")
+    assert {"pickup_reference", "payer_customer_id", "lines.weight_kg"} <= error.value.allowed
+
+
+@pytest.mark.parametrize(
+    "current", [OrderStatus.INVOICED, OrderStatus.CANCELLED, OrderStatus.REJECTED]
+)
+def test_closed_orders_are_not_edited_even_without_changes(current: OrderStatus) -> None:
+    from domain.order_states import NotEditable, ensure_editable, is_editable
+
+    assert not is_editable(current)
+    with pytest.raises(NotEditable) as error:
+        ensure_editable(current, [])
+    assert error.value.allowed == frozenset()

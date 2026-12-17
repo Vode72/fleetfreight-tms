@@ -339,6 +339,201 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/orders": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Orders
+         * @description Orders with their derived totals (D130). Without a status filter, invoiced, cancelled and
+         *     rejected orders are hidden unless `include_closed`; a delivered order shows (it waits for
+         *     invoicing, D138). The pickup filter reads the pickup's Earliest date.
+         */
+        get: operations["list_orders_orders_get"];
+        put?: never;
+        /**
+         * Create
+         * @description Save a new draft (D131); only the orderer is required.
+         */
+        post: operations["create_orders_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/orders/{order_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Order */
+        get: operations["get_order_orders__order_id__get"];
+        /**
+         * Replace
+         * @description Replace the whole order. Lines and dangerous goods rows without an id are added, rows
+         *     left out are removed. Saved only if `expected_updated_at` is the current version.
+         */
+        put: operations["replace_orders__order_id__put"];
+        post?: never;
+        /**
+         * Delete
+         * @description Delete a draft (D131); the change log keeps a deletion mark with the old values. With
+         *     `expected_updated_at` the draft is deleted only if nobody changed it since (409 `stale`).
+         */
+        delete: operations["delete_orders__order_id__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/orders/{order_id}/confirm": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Confirm
+         * @description Draft -> open with the next order code (D130, D131); blocking findings refuse it (422).
+         */
+        post: operations["confirm_orders__order_id__confirm_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/orders/{order_id}/copy": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Copy
+         * @description A new draft from any order (D138): no windows, references, state or holds.
+         */
+        post: operations["copy_orders__order_id__copy_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/orders/{order_id}/cancel": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Cancel
+         * @description Open, routed or planned -> cancelled with a reason (D50).
+         */
+        post: operations["cancel_orders__order_id__cancel_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/orders/{order_id}/history": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * History
+         * @description The order's change log (D129), one group per save, newest first: the order itself and its
+         *     lines, dangerous goods and temperature requirement, removed rows included.
+         */
+        get: operations["history_orders__order_id__history_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/lookups/customers": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Lookup Customers
+         * @description Active customers and the own company (an internal order, D54) by name.
+         */
+        get: operations["lookup_customers_lookups_customers_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/lookups/contacts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Lookup Contacts
+         * @description The customer's active contacts (D123), the primary ones first.
+         */
+        get: operations["lookup_contacts_lookups_contacts_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/lookups/locations": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Lookup Locations
+         * @description Active places by name, city or postal code, with the flags the order form shows:
+         *     a time slot booking (D120) and the loading and unloading references (D138).
+         */
+        get: operations["lookup_locations_lookups_locations_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/health": {
         parameters: {
             query?: never;
@@ -360,6 +555,24 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        /**
+         * Actions
+         * @description What the state allows (`order_states`), so the UI needs no copy of the state machine.
+         */
+        Actions: {
+            /** Can Edit */
+            can_edit: boolean;
+            /** Editable Fields */
+            editable_fields: string[] | null;
+            /** Can Confirm */
+            can_confirm: boolean;
+            /** Can Cancel */
+            can_cancel: boolean;
+            /** Can Delete */
+            can_delete: boolean;
+            /** Can Copy */
+            can_copy: boolean;
+        };
         /** ArchiveState */
         ArchiveState: {
             /**
@@ -395,6 +608,16 @@ export interface components {
          * @enum {string}
          */
         BodyType: "curtainsider" | "mega" | "side_opening" | "box" | "reefer";
+        /** CancelRequest */
+        CancelRequest: {
+            /**
+             * Expected Updated At
+             * Format: date-time
+             */
+            expected_updated_at: string;
+            /** Reason */
+            reason: string;
+        };
         /** CertificateLevel */
         CertificateLevel: {
             scheme: components["schemas"]["ParkingCertificationScheme"];
@@ -444,12 +667,198 @@ export interface components {
              */
             independently_controlled: boolean;
         };
+        /** ConfirmRequest */
+        ConfirmRequest: {
+            /**
+             * Expected Updated At
+             * Format: date-time
+             */
+            expected_updated_at: string;
+        };
+        /** ContactLookup */
+        ContactLookup: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Name */
+            name: string;
+            /** Title */
+            title: string | null;
+            role: components["schemas"]["ContactRole"];
+            /** Phone */
+            phone: string | null;
+            /** Email */
+            email: string | null;
+            /** Language */
+            language: string | null;
+            /** Is Primary */
+            is_primary: boolean;
+        };
+        /**
+         * ContactRole
+         * @description What a contact person is contacted about (D123).
+         * @enum {string}
+         */
+        ContactRole: "orders" | "invoicing" | "operations" | "site" | "other";
         /**
          * CouplingType
          * @description How a trailer is coupled to what pulls it (D55: full trailers are modelled too).
          * @enum {string}
          */
         CouplingType: "semi_trailer" | "full_trailer" | "centre_axle_trailer";
+        /** CustomerLookup */
+        CustomerLookup: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Name */
+            name: string;
+            type: components["schemas"]["CustomerType"];
+            /** Country */
+            country: string;
+            /** City */
+            city: string | null;
+            /** Is Occasional */
+            is_occasional: boolean;
+            /** Po Required */
+            po_required: boolean;
+            /** Customer Reference Required */
+            customer_reference_required: boolean;
+            default_delivery_time_type: components["schemas"]["TimeType"] | null;
+        };
+        /**
+         * CustomerType
+         * @enum {string}
+         */
+        CustomerType: "customer" | "own_company";
+        /** DangerousGoodIn */
+        DangerousGoodIn: {
+            /** Id */
+            id?: string | null;
+            /** Line Index */
+            line_index?: number | null;
+            /** Un Number */
+            un_number?: string | null;
+            /** Proper Shipping Name */
+            proper_shipping_name?: string | null;
+            /** Hazard Class */
+            hazard_class?: string | null;
+            /**
+             * Subsidiary Hazards
+             * @default []
+             */
+            subsidiary_hazards: string[];
+            /** Packing Group */
+            packing_group?: string | null;
+            /** Package Count */
+            package_count?: number | null;
+            /** Package Type */
+            package_type?: string | null;
+            /** Quantity */
+            quantity?: number | string | null;
+            /** Quantity Unit */
+            quantity_unit?: string | null;
+            /** Transport Category */
+            transport_category?: number | null;
+            /** Tunnel Code */
+            tunnel_code?: string | null;
+            /**
+             * Environmentally Hazardous
+             * @default false
+             */
+            environmentally_hazardous: boolean;
+            /**
+             * Limited Quantity
+             * @default false
+             */
+            limited_quantity: boolean;
+            /**
+             * Excepted Quantity
+             * @default false
+             */
+            excepted_quantity: boolean;
+        };
+        /** DangerousGoodOut */
+        DangerousGoodOut: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Line Index */
+            line_index: number | null;
+            /** Un Number */
+            un_number: string | null;
+            /** Proper Shipping Name */
+            proper_shipping_name: string | null;
+            /** Hazard Class */
+            hazard_class: string | null;
+            /** Subsidiary Hazards */
+            subsidiary_hazards: string[];
+            /** Packing Group */
+            packing_group: string | null;
+            /** Package Count */
+            package_count: number | null;
+            /** Package Type */
+            package_type: string | null;
+            /** Quantity */
+            quantity: string | null;
+            /** Quantity Unit */
+            quantity_unit: string | null;
+            /** Transport Category */
+            transport_category: number | null;
+            /** Tunnel Code */
+            tunnel_code: string | null;
+            /** Environmentally Hazardous */
+            environmentally_hazardous: boolean;
+            /** Limited Quantity */
+            limited_quantity: boolean;
+            /** Excepted Quantity */
+            excepted_quantity: boolean;
+        };
+        /** DeclaredValue */
+        "DeclaredValue-Input": {
+            /** Amount */
+            amount: number | string;
+            /** Currency */
+            currency: string;
+        };
+        /** DeclaredValue */
+        "DeclaredValue-Output": {
+            /** Amount */
+            amount: string;
+            /** Currency */
+            currency: string;
+        };
+        /**
+         * Finding
+         * @description A domain finding (`order_validation`); the UI translates the code (D34).
+         */
+        Finding: {
+            /** Code */
+            code: string;
+            severity: components["schemas"]["Severity"];
+            /** Path */
+            path: string | null;
+            /** Detail */
+            detail: string | null;
+        };
+        /**
+         * FreightTerms
+         * @description Who pays the freight on the transport document (D130).
+         * @enum {string}
+         */
+        FreightTerms: "prepaid" | "collect";
+        /**
+         * GoodsCategory
+         * @description Kind of goods (D56, D110): food and feed carry their own rules next to ADR.
+         * @enum {string}
+         */
+        GoodsCategory: "food" | "feed" | "medicine" | "chemical" | "general";
         /** HTTPValidationError */
         HTTPValidationError: {
             /** Detail */
@@ -468,6 +877,111 @@ export interface components {
              */
             database: "ok" | "error";
         };
+        /**
+         * HighValueCategory
+         * @description High-risk goods groups (D121, D135); `goods_category` stays as it is because e.g. alcohol
+         *     is also food in D110's rules.
+         * @enum {string}
+         */
+        HighValueCategory: "alcohol" | "tobacco" | "electronics" | "pharmaceuticals" | "valuables";
+        /** HistoryEntry */
+        HistoryEntry: {
+            /** Entity Type */
+            entity_type: string;
+            /**
+             * Entity Id
+             * Format: uuid
+             */
+            entity_id: string;
+            /** Action */
+            action: string;
+            /** Field */
+            field: string | null;
+            /** Old Value */
+            old_value: unknown;
+            /** New Value */
+            new_value: unknown;
+        };
+        /**
+         * HistoryGroup
+         * @description One save: every change it made, with who made it and when (D129).
+         */
+        HistoryGroup: {
+            /**
+             * Request Id
+             * Format: uuid
+             */
+            request_id: string;
+            /**
+             * Changed At
+             * Format: date-time
+             */
+            changed_at: string;
+            /** Changed By */
+            changed_by: string | null;
+            /** Changed By Email */
+            changed_by_email: string | null;
+            /** Entries */
+            entries: components["schemas"]["HistoryEntry"][];
+        };
+        /** HistoryPage */
+        HistoryPage: {
+            /** Items */
+            items: components["schemas"]["HistoryGroup"][];
+            /** Total */
+            total: number;
+            /** Limit */
+            limit: number;
+            /** Offset */
+            offset: number;
+        };
+        /**
+         * HoldCategory
+         * @enum {string}
+         */
+        HoldCategory: "customs" | "credit" | "documents" | "damage" | "compliance" | "customer_request" | "insurance" | "other";
+        /**
+         * HoldOrigin
+         * @description Where an order's effective hold comes from.
+         * @enum {string}
+         */
+        HoldOrigin: "order" | "customer_as_orderer" | "customer_as_payer";
+        /** HoldOut */
+        HoldOut: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            hold_type: components["schemas"]["HoldType"];
+            category: components["schemas"]["HoldCategory"];
+            /** Reason */
+            reason: string;
+            origin: components["schemas"]["HoldOrigin"];
+        };
+        /**
+         * HoldType
+         * @enum {string}
+         */
+        HoldType: "planning" | "execution" | "invoicing";
+        /**
+         * Incoterm
+         * @description Incoterms 2020 rules (D130).
+         * @enum {string}
+         */
+        Incoterm: "EXW" | "FCA" | "FAS" | "FOB" | "CFR" | "CIF" | "CPT" | "CIP" | "DAP" | "DPU" | "DDP";
+        /**
+         * InstructionVisibility
+         * @description Pickup and delivery instructions (T24): internal only, or also on the printout.
+         * @enum {string}
+         */
+        InstructionVisibility: "internal" | "print";
+        /**
+         * LoadType
+         * @description D37: full load, part load and groupage.
+         * @enum {string}
+         */
+        LoadType: "FTL" | "PTL" | "LTL";
         /** LoadUnitDetail */
         LoadUnitDetail: {
             type: components["schemas"]["LoadUnitType"];
@@ -871,12 +1385,61 @@ export interface components {
          * @enum {string}
          */
         LoadUnitType: "trailer" | "fixed_body";
+        /** LocationLookup */
+        LocationLookup: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Name */
+            name: string;
+            type: components["schemas"]["LocationType"];
+            /** Customer Id */
+            customer_id: string | null;
+            /** Address */
+            address: string | null;
+            /** Postal Code */
+            postal_code: string | null;
+            /** City */
+            city: string | null;
+            /** Country */
+            country: string;
+            /** Timezone */
+            timezone: string;
+            /** Booking Required */
+            booking_required: boolean;
+            /** Requires Pickup Reference */
+            requires_pickup_reference: boolean;
+            /** Requires Delivery Reference */
+            requires_delivery_reference: boolean;
+        };
+        /**
+         * LocationType
+         * @enum {string}
+         */
+        LocationType: "customer_site" | "terminal" | "port" | "depot" | "workshop" | "wash" | "inspection" | "parking" | "rail_terminal" | "fuel" | "customs_office" | "border_crossing";
         /** LoginRequest */
         LoginRequest: {
             /** Email */
             email: string;
             /** Password */
             password: string;
+        };
+        /** LookupPage[ContactLookup] */
+        LookupPage_ContactLookup_: {
+            /** Items */
+            items: components["schemas"]["ContactLookup"][];
+        };
+        /** LookupPage[CustomerLookup] */
+        LookupPage_CustomerLookup_: {
+            /** Items */
+            items: components["schemas"]["CustomerLookup"][];
+        };
+        /** LookupPage[LocationLookup] */
+        LookupPage_LocationLookup_: {
+            /** Items */
+            items: components["schemas"]["LocationLookup"][];
         };
         /** MeResponse */
         MeResponse: {
@@ -892,6 +1455,26 @@ export interface components {
             theme?: string | null;
             /** Language */
             language?: string | null;
+        };
+        /** Metrics */
+        Metrics: {
+            /** Quantity */
+            quantity: number | null;
+            /** Actual Weight Kg */
+            actual_weight_kg: string | null;
+            /** Ldm */
+            ldm: string | null;
+            /** Volume M3 */
+            volume_m3: string | null;
+            /** Pallet Places */
+            pallet_places: number | null;
+            /** Chargeable Weight Kg */
+            chargeable_weight_kg: string | null;
+            /** Lines Without Weight */
+            lines_without_weight: number;
+            /** Lines Without Ldm */
+            lines_without_ldm: number;
+            suggested_load_type: components["schemas"]["LoadType"] | null;
         };
         /**
          * ModelCode
@@ -918,6 +1501,509 @@ export interface components {
             /** Name */
             name: string;
         };
+        /** OrderDetail */
+        OrderDetail: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Order Code */
+            order_code: string | null;
+            status: components["schemas"]["OrderStatus"];
+            source: components["schemas"]["OrderSource"];
+            order_type: components["schemas"]["OrderType"];
+            load_type: components["schemas"]["LoadType"] | null;
+            /**
+             * Customer Id
+             * Format: uuid
+             */
+            customer_id: string;
+            /** Contact Id */
+            contact_id: string | null;
+            /** Payer Customer Id */
+            payer_customer_id: string | null;
+            payer_source: components["schemas"]["PayerSource"];
+            /** Shipper Customer Id */
+            shipper_customer_id: string | null;
+            /** Consignee Customer Id */
+            consignee_customer_id: string | null;
+            /** Pickup Location Id */
+            pickup_location_id: string | null;
+            /** Delivery Location Id */
+            delivery_location_id: string | null;
+            pickup: components["schemas"]["WindowOut"];
+            delivery: components["schemas"]["WindowOut"];
+            delivery_time_type: components["schemas"]["TimeType"] | null;
+            /** Customer Reference */
+            customer_reference: string | null;
+            /** Po Number */
+            po_number: string | null;
+            /** Pickup Reference */
+            pickup_reference: string | null;
+            /** Delivery Reference */
+            delivery_reference: string | null;
+            freight_terms: components["schemas"]["FreightTerms"] | null;
+            incoterms: components["schemas"]["Incoterm"] | null;
+            goods_category: components["schemas"]["GoodsCategory"] | null;
+            high_value_category: components["schemas"]["HighValueCategory"] | null;
+            /** Tail Lift */
+            tail_lift: boolean;
+            /** Xl Certified */
+            xl_certified: boolean;
+            /** Coil Well */
+            coil_well: boolean;
+            /** Tir Cable */
+            tir_cable: boolean;
+            /** Top Loading */
+            top_loading: boolean;
+            /** Customs Required */
+            customs_required: boolean;
+            declared_value: components["schemas"]["DeclaredValue-Output"] | null;
+            /** Note Internal */
+            note_internal: string | null;
+            /** Note Carrier */
+            note_carrier: string | null;
+            /** Note Freight Exchange */
+            note_freight_exchange: string | null;
+            /** Pickup Instruction */
+            pickup_instruction: string | null;
+            pickup_instruction_visibility: components["schemas"]["InstructionVisibility"];
+            /** Delivery Instruction */
+            delivery_instruction: string | null;
+            delivery_instruction_visibility: components["schemas"]["InstructionVisibility"];
+            /** Quote Valid Until */
+            quote_valid_until: string | null;
+            /** Caused By Order Id */
+            caused_by_order_id: string | null;
+            copied_from: components["schemas"]["OrderRef"] | null;
+            /** Split From Order Id */
+            split_from_order_id: string | null;
+            /** Confirmed At */
+            confirmed_at: string | null;
+            /** Confirmed By */
+            confirmed_by: string | null;
+            /** Cancel Reason */
+            cancel_reason: string | null;
+            /** Reject Reason */
+            reject_reason: string | null;
+            /** Created By */
+            created_by: string | null;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Updated By */
+            updated_by: string | null;
+            /**
+             * Updated At
+             * Format: date-time
+             */
+            updated_at: string;
+            /** Lines */
+            lines: components["schemas"]["OrderLineOut"][];
+            /** Dangerous Goods */
+            dangerous_goods: components["schemas"]["DangerousGoodOut"][];
+            temperature: components["schemas"]["TemperatureOut"] | null;
+            metrics: components["schemas"]["Metrics"];
+            /** Findings */
+            findings: components["schemas"]["Finding"][];
+            /** Holds */
+            holds: components["schemas"]["HoldOut"][];
+            payer_suggestion: components["schemas"]["PayerSuggestionOut"] | null;
+            actions: components["schemas"]["Actions"];
+        };
+        /**
+         * OrderIn
+         * @description A whole order. A draft needs only the orderer (`customer_id`, D131).
+         */
+        OrderIn: {
+            /** @default goods */
+            order_type: components["schemas"]["OrderType"];
+            load_type?: components["schemas"]["LoadType"] | null;
+            /**
+             * Customer Id
+             * Format: uuid
+             */
+            customer_id: string;
+            /** Contact Id */
+            contact_id?: string | null;
+            /** Payer Customer Id */
+            payer_customer_id?: string | null;
+            /** @default derived */
+            payer_source: components["schemas"]["PayerSource"];
+            /** Shipper Customer Id */
+            shipper_customer_id?: string | null;
+            /** Consignee Customer Id */
+            consignee_customer_id?: string | null;
+            /** Pickup Location Id */
+            pickup_location_id?: string | null;
+            /** Delivery Location Id */
+            delivery_location_id?: string | null;
+            /** @default {} */
+            pickup: components["schemas"]["WindowIn"];
+            /** @default {} */
+            delivery: components["schemas"]["WindowIn"];
+            delivery_time_type?: components["schemas"]["TimeType"] | null;
+            /** Customer Reference */
+            customer_reference?: string | null;
+            /** Po Number */
+            po_number?: string | null;
+            /** Pickup Reference */
+            pickup_reference?: string | null;
+            /** Delivery Reference */
+            delivery_reference?: string | null;
+            freight_terms?: components["schemas"]["FreightTerms"] | null;
+            incoterms?: components["schemas"]["Incoterm"] | null;
+            goods_category?: components["schemas"]["GoodsCategory"] | null;
+            high_value_category?: components["schemas"]["HighValueCategory"] | null;
+            /**
+             * Tail Lift
+             * @default false
+             */
+            tail_lift: boolean;
+            /**
+             * Xl Certified
+             * @default false
+             */
+            xl_certified: boolean;
+            /**
+             * Coil Well
+             * @default false
+             */
+            coil_well: boolean;
+            /**
+             * Tir Cable
+             * @default false
+             */
+            tir_cable: boolean;
+            /**
+             * Top Loading
+             * @default false
+             */
+            top_loading: boolean;
+            /**
+             * Customs Required
+             * @default false
+             */
+            customs_required: boolean;
+            declared_value?: components["schemas"]["DeclaredValue-Input"] | null;
+            /** Note Internal */
+            note_internal?: string | null;
+            /** Note Carrier */
+            note_carrier?: string | null;
+            /** Note Freight Exchange */
+            note_freight_exchange?: string | null;
+            /** Pickup Instruction */
+            pickup_instruction?: string | null;
+            /** @default internal */
+            pickup_instruction_visibility: components["schemas"]["InstructionVisibility"];
+            /** Delivery Instruction */
+            delivery_instruction?: string | null;
+            /** @default internal */
+            delivery_instruction_visibility: components["schemas"]["InstructionVisibility"];
+            /**
+             * Lines
+             * @default []
+             */
+            lines: components["schemas"]["OrderLineIn"][];
+            /**
+             * Dangerous Goods
+             * @default []
+             */
+            dangerous_goods: components["schemas"]["DangerousGoodIn"][];
+            temperature?: components["schemas"]["TemperatureIn"] | null;
+        };
+        /** OrderLineIn */
+        OrderLineIn: {
+            /** Id */
+            id?: string | null;
+            /** Description */
+            description?: string | null;
+            /** Package Type */
+            package_type?: string | null;
+            /** Quantity */
+            quantity?: number | null;
+            /** Inner Quantity */
+            inner_quantity?: number | null;
+            /** Inner Package Type */
+            inner_package_type?: string | null;
+            pallet_type?: components["schemas"]["PalletType"] | null;
+            /** Length Cm */
+            length_cm?: number | null;
+            /** Width Cm */
+            width_cm?: number | null;
+            /** Height Cm */
+            height_cm?: number | null;
+            /** Weight Kg */
+            weight_kg?: number | string | null;
+            /** Volume M3 */
+            volume_m3?: number | string | null;
+            /** Declared Ldm */
+            declared_ldm?: number | string | null;
+            /** Declared Pallet Places */
+            declared_pallet_places?: number | null;
+            /**
+             * Stackable
+             * @default false
+             */
+            stackable: boolean;
+            /** Marks */
+            marks?: string | null;
+            /**
+             * Odour Emitting
+             * @default false
+             */
+            odour_emitting: boolean;
+            /**
+             * Odour Sensitive
+             * @default false
+             */
+            odour_sensitive: boolean;
+        };
+        /** OrderLineOut */
+        OrderLineOut: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Line No */
+            line_no: number;
+            /** Description */
+            description: string | null;
+            /** Package Type */
+            package_type: string | null;
+            /** Quantity */
+            quantity: number | null;
+            /** Inner Quantity */
+            inner_quantity: number | null;
+            /** Inner Package Type */
+            inner_package_type: string | null;
+            pallet_type: components["schemas"]["PalletType"] | null;
+            /** Length Cm */
+            length_cm: number | null;
+            /** Width Cm */
+            width_cm: number | null;
+            /** Height Cm */
+            height_cm: number | null;
+            /** Weight Kg */
+            weight_kg: string | null;
+            /** Volume M3 */
+            volume_m3: string | null;
+            /** Declared Ldm */
+            declared_ldm: string | null;
+            /** Declared Pallet Places */
+            declared_pallet_places: number | null;
+            /** Stackable */
+            stackable: boolean;
+            /** Marks */
+            marks: string | null;
+            /** Odour Emitting */
+            odour_emitting: boolean;
+            /** Odour Sensitive */
+            odour_sensitive: boolean;
+            /** Ldm */
+            ldm: string | null;
+            /** Pallet Places */
+            pallet_places: number | null;
+            /** Computed Volume M3 */
+            computed_volume_m3: string | null;
+        };
+        /** OrderListItem */
+        OrderListItem: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Order Code */
+            order_code: string | null;
+            status: components["schemas"]["OrderStatus"];
+            order_type: components["schemas"]["OrderType"];
+            load_type: components["schemas"]["LoadType"] | null;
+            /**
+             * Customer Id
+             * Format: uuid
+             */
+            customer_id: string;
+            /** Customer Name */
+            customer_name: string;
+            /** Customer Reference */
+            customer_reference: string | null;
+            /** Po Number */
+            po_number: string | null;
+            /** Pickup Reference */
+            pickup_reference: string | null;
+            /** Delivery Reference */
+            delivery_reference: string | null;
+            pickup: components["schemas"]["PlaceSummary"];
+            pickup_window: components["schemas"]["WindowOut"];
+            delivery: components["schemas"]["PlaceSummary"];
+            delivery_window: components["schemas"]["WindowOut"];
+            delivery_time_type: components["schemas"]["TimeType"] | null;
+            /** Quantity */
+            quantity: number | null;
+            /** Weight Kg */
+            weight_kg: string | null;
+            /** Ldm */
+            ldm: string | null;
+            /** Chargeable Weight Kg */
+            chargeable_weight_kg: string | null;
+            /** Has Dangerous Goods */
+            has_dangerous_goods: boolean;
+            /** Has Temperature */
+            has_temperature: boolean;
+            /** Has Active Hold */
+            has_active_hold: boolean;
+            /**
+             * Updated At
+             * Format: date-time
+             */
+            updated_at: string;
+        };
+        /** OrderPage */
+        OrderPage: {
+            /** Items */
+            items: components["schemas"]["OrderListItem"][];
+            /** Total */
+            total: number;
+            /** Limit */
+            limit: number;
+            /** Offset */
+            offset: number;
+        };
+        /** OrderRef */
+        OrderRef: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Order Code */
+            order_code: string | null;
+        };
+        /**
+         * OrderSource
+         * @description Where the order came from (D124). A copy stays `manual` (D130).
+         * @enum {string}
+         */
+        OrderSource: "manual" | "template" | "email" | "agent" | "edi";
+        /**
+         * OrderStatus
+         * @enum {string}
+         */
+        OrderStatus: "draft" | "quote" | "quoted" | "received" | "rejected" | "open" | "routed" | "planned" | "in_transit" | "delivered" | "invoiced" | "cancelled";
+        /**
+         * OrderType
+         * @description Every drive is an order (D54); only goods orders carry a load type and goods lines.
+         * @enum {string}
+         */
+        OrderType: "goods" | "empty_load_unit" | "maintenance" | "washing" | "inspection" | "transfer";
+        /** OrderUpdate */
+        OrderUpdate: {
+            /** @default goods */
+            order_type: components["schemas"]["OrderType"];
+            load_type?: components["schemas"]["LoadType"] | null;
+            /**
+             * Customer Id
+             * Format: uuid
+             */
+            customer_id: string;
+            /** Contact Id */
+            contact_id?: string | null;
+            /** Payer Customer Id */
+            payer_customer_id?: string | null;
+            /** @default derived */
+            payer_source: components["schemas"]["PayerSource"];
+            /** Shipper Customer Id */
+            shipper_customer_id?: string | null;
+            /** Consignee Customer Id */
+            consignee_customer_id?: string | null;
+            /** Pickup Location Id */
+            pickup_location_id?: string | null;
+            /** Delivery Location Id */
+            delivery_location_id?: string | null;
+            /** @default {} */
+            pickup: components["schemas"]["WindowIn"];
+            /** @default {} */
+            delivery: components["schemas"]["WindowIn"];
+            delivery_time_type?: components["schemas"]["TimeType"] | null;
+            /** Customer Reference */
+            customer_reference?: string | null;
+            /** Po Number */
+            po_number?: string | null;
+            /** Pickup Reference */
+            pickup_reference?: string | null;
+            /** Delivery Reference */
+            delivery_reference?: string | null;
+            freight_terms?: components["schemas"]["FreightTerms"] | null;
+            incoterms?: components["schemas"]["Incoterm"] | null;
+            goods_category?: components["schemas"]["GoodsCategory"] | null;
+            high_value_category?: components["schemas"]["HighValueCategory"] | null;
+            /**
+             * Tail Lift
+             * @default false
+             */
+            tail_lift: boolean;
+            /**
+             * Xl Certified
+             * @default false
+             */
+            xl_certified: boolean;
+            /**
+             * Coil Well
+             * @default false
+             */
+            coil_well: boolean;
+            /**
+             * Tir Cable
+             * @default false
+             */
+            tir_cable: boolean;
+            /**
+             * Top Loading
+             * @default false
+             */
+            top_loading: boolean;
+            /**
+             * Customs Required
+             * @default false
+             */
+            customs_required: boolean;
+            declared_value?: components["schemas"]["DeclaredValue-Input"] | null;
+            /** Note Internal */
+            note_internal?: string | null;
+            /** Note Carrier */
+            note_carrier?: string | null;
+            /** Note Freight Exchange */
+            note_freight_exchange?: string | null;
+            /** Pickup Instruction */
+            pickup_instruction?: string | null;
+            /** @default internal */
+            pickup_instruction_visibility: components["schemas"]["InstructionVisibility"];
+            /** Delivery Instruction */
+            delivery_instruction?: string | null;
+            /** @default internal */
+            delivery_instruction_visibility: components["schemas"]["InstructionVisibility"];
+            /**
+             * Lines
+             * @default []
+             */
+            lines: components["schemas"]["OrderLineIn"][];
+            /**
+             * Dangerous Goods
+             * @default []
+             */
+            dangerous_goods: components["schemas"]["DangerousGoodIn"][];
+            temperature?: components["schemas"]["TemperatureIn"] | null;
+            /**
+             * Expected Updated At
+             * Format: date-time
+             */
+            expected_updated_at: string;
+        };
         /**
          * Ownership
          * @description Who owns the load unit, relative to its holder (`load_units.carrier_id`).
@@ -930,6 +2016,12 @@ export interface components {
          * @enum {string}
          */
         Ownership: "own" | "leased" | "rented" | "partner" | "customer_owned";
+        /**
+         * PalletType
+         * @description Pallet type of an order line until a `pallet_types` register exists (D135).
+         * @enum {string}
+         */
+        PalletType: "EUR" | "FIN" | "OTHER";
         /**
          * ParkingCertificationLevel
          * @enum {string}
@@ -1090,6 +2182,46 @@ export interface components {
          */
         ParkingService: "shower" | "toilet" | "restaurant" | "fuel" | "accommodation" | "security_staff";
         /**
+         * PayerBasis
+         * @enum {string}
+         */
+        PayerBasis: "internal" | "freight_terms" | "incoterms" | "orderer" | "orderer_fallback";
+        /** PayerNoteOut */
+        PayerNoteOut: {
+            /** Warning */
+            warning: string;
+            /** Detail */
+            detail: string | null;
+        };
+        /**
+         * PayerSource
+         * @description Whether the payer was derived from the terms or set by hand (D130).
+         * @enum {string}
+         */
+        PayerSource: "derived" | "manual";
+        /** PayerSuggestionOut */
+        PayerSuggestionOut: {
+            /**
+             * Customer Id
+             * Format: uuid
+             */
+            customer_id: string;
+            basis: components["schemas"]["PayerBasis"];
+            /** Notes */
+            notes: components["schemas"]["PayerNoteOut"][];
+        };
+        /** PlaceSummary */
+        PlaceSummary: {
+            /** Location Id */
+            location_id: string | null;
+            /** Name */
+            name: string | null;
+            /** City */
+            city: string | null;
+            /** Country */
+            country: string | null;
+        };
+        /**
          * PowerSource
          * @enum {string}
          */
@@ -1148,6 +2280,47 @@ export interface components {
          * @enum {string}
          */
         Role: "admin" | "planner" | "viewer";
+        /**
+         * Severity
+         * @enum {string}
+         */
+        Severity: "blocking" | "warning";
+        /** TemperatureIn */
+        TemperatureIn: {
+            /** Temp Setpoint C */
+            temp_setpoint_c?: number | string | null;
+            /** Temp Min C */
+            temp_min_c?: number | string | null;
+            /** Temp Max C */
+            temp_max_c?: number | string | null;
+            /** Temp Tolerance Min */
+            temp_tolerance_min?: number | null;
+            /**
+             * Precool Required
+             * @default false
+             */
+            precool_required: boolean;
+            /**
+             * Gdp
+             * @default false
+             */
+            gdp: boolean;
+        };
+        /** TemperatureOut */
+        TemperatureOut: {
+            /** Temp Setpoint C */
+            temp_setpoint_c: string | null;
+            /** Temp Min C */
+            temp_min_c: string | null;
+            /** Temp Max C */
+            temp_max_c: string | null;
+            /** Temp Tolerance Min */
+            temp_tolerance_min: number | null;
+            /** Precool Required */
+            precool_required: boolean;
+            /** Gdp */
+            gdp: boolean;
+        };
         /** TerminalDetail */
         TerminalDetail: {
             /** Name */
@@ -1328,6 +2501,12 @@ export interface components {
             /** Mobile Ramp Available */
             mobile_ramp_available?: boolean | null;
         };
+        /**
+         * TimeType
+         * @description Delivery time type (D80). Pickup has no time type.
+         * @enum {string}
+         */
+        TimeType: "FIX" | "TERMIN" | "ETA" | "TO_BE_AGREED";
         /** TruckDetail */
         TruckDetail: {
             /** Registration */
@@ -1502,6 +2681,31 @@ export interface components {
             input?: unknown;
             /** Context */
             ctx?: Record<string, never>;
+        };
+        /**
+         * WindowIn
+         * @description Earliest and Latest (D80): a date and an optional local clock time each.
+         */
+        WindowIn: {
+            /** Earliest Date */
+            earliest_date?: string | null;
+            /** Earliest Time */
+            earliest_time?: string | null;
+            /** Latest Date */
+            latest_date?: string | null;
+            /** Latest Time */
+            latest_time?: string | null;
+        };
+        /** WindowOut */
+        WindowOut: {
+            /** Earliest Date */
+            earliest_date: string | null;
+            /** Earliest Time */
+            earliest_time: string | null;
+            /** Latest Date */
+            latest_date: string | null;
+            /** Latest Time */
+            latest_time: string | null;
         };
     };
     responses: never;
@@ -2315,6 +3519,506 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ParkingDetail"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_orders_orders_get: {
+        parameters: {
+            query?: {
+                status?: components["schemas"]["OrderStatus"][] | null;
+                customer_id?: string | null;
+                load_type?: components["schemas"]["LoadType"] | null;
+                pickup_from?: string | null;
+                pickup_to?: string | null;
+                search?: string | null;
+                include_closed?: boolean;
+                limit?: number;
+                offset?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OrderPage"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    create_orders_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["OrderIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OrderDetail"];
+                };
+            };
+            /** @description order not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description stale, not_editable, not_deletable, deletion_blocked or forbidden_transition */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description validation_failed (findings), reason_required or a reference code */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    get_order_orders__order_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                order_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OrderDetail"];
+                };
+            };
+            /** @description order not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description stale, not_editable, not_deletable, deletion_blocked or forbidden_transition */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description validation_failed (findings), reason_required or a reference code */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    replace_orders__order_id__put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                order_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["OrderUpdate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OrderDetail"];
+                };
+            };
+            /** @description order not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description stale, not_editable, not_deletable, deletion_blocked or forbidden_transition */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description validation_failed (findings), reason_required or a reference code */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    delete_orders__order_id__delete: {
+        parameters: {
+            query?: {
+                expected_updated_at?: string | null;
+            };
+            header?: never;
+            path: {
+                order_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description order not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description stale, not_editable, not_deletable, deletion_blocked or forbidden_transition */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description validation_failed (findings), reason_required or a reference code */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    confirm_orders__order_id__confirm_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                order_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ConfirmRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OrderDetail"];
+                };
+            };
+            /** @description order not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description stale, not_editable, not_deletable, deletion_blocked or forbidden_transition */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description validation_failed (findings), reason_required or a reference code */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    copy_orders__order_id__copy_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                order_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OrderDetail"];
+                };
+            };
+            /** @description order not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description stale, not_editable, not_deletable, deletion_blocked or forbidden_transition */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description validation_failed (findings), reason_required or a reference code */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    cancel_orders__order_id__cancel_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                order_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CancelRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OrderDetail"];
+                };
+            };
+            /** @description order not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description stale, not_editable, not_deletable, deletion_blocked or forbidden_transition */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description validation_failed (findings), reason_required or a reference code */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    history_orders__order_id__history_get: {
+        parameters: {
+            query?: {
+                limit?: number;
+                offset?: number;
+            };
+            header?: never;
+            path: {
+                order_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HistoryPage"];
+                };
+            };
+            /** @description order not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description stale, not_editable, not_deletable, deletion_blocked or forbidden_transition */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description validation_failed (findings), reason_required or a reference code */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    lookup_customers_lookups_customers_get: {
+        parameters: {
+            query?: {
+                search?: string | null;
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LookupPage_CustomerLookup_"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    lookup_contacts_lookups_contacts_get: {
+        parameters: {
+            query: {
+                customer_id: string;
+                role?: components["schemas"]["ContactRole"] | null;
+                search?: string | null;
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LookupPage_ContactLookup_"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    lookup_locations_lookups_locations_get: {
+        parameters: {
+            query?: {
+                search?: string | null;
+                customer_id?: string | null;
+                type?: components["schemas"]["LocationType"] | null;
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LookupPage_LocationLookup_"];
                 };
             };
             /** @description Validation Error */

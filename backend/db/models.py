@@ -315,6 +315,8 @@ class Customer(Base):
     default_delivery_time_type: Mapped[str | None] = mapped_column(String(20))
     # D130 (T60): every order of this customer needs a PO number to be confirmed.
     po_required: Mapped[bool] = mapped_column(Boolean, server_default=text("false"))
+    # D138: the customer wants its own reference on every order (a warning at confirmation).
+    customer_reference_required: Mapped[bool] = mapped_column(Boolean, server_default=text("false"))
     # D130 (T11): an occasional customer, not a regular one.
     is_occasional: Mapped[bool] = mapped_column(Boolean, server_default=text("false"))
     archived_at: Mapped[datetime | None] = _archived_at()
@@ -423,6 +425,9 @@ class Location(Base):
     # Weekly opening hours in local time; shape in domain.locations.validate_opening_hours.
     opening_hours: Mapped[dict[str, Any] | None] = mapped_column(JSONB(none_as_null=True))
     booking_required: Mapped[bool] = mapped_column(Boolean, server_default=text("false"))
+    # D138: the place asks for a loading (pickup) or unloading (delivery) reference.
+    requires_pickup_reference: Mapped[bool] = mapped_column(Boolean, server_default=text("false"))
+    requires_delivery_reference: Mapped[bool] = mapped_column(Boolean, server_default=text("false"))
     # D121: internal note and a note printed on documents.
     note_internal: Mapped[str | None] = mapped_column(Text)
     note_documents: Mapped[str | None] = mapped_column(Text)
@@ -2746,6 +2751,12 @@ class Order(Base):
             _not_blank("customer_reference"), name="ck_orders_customer_reference_not_blank"
         ),
         CheckConstraint(_not_blank("po_number"), name="ck_orders_po_number_not_blank"),
+        CheckConstraint(
+            _not_blank("pickup_reference"), name="ck_orders_pickup_reference_not_blank"
+        ),
+        CheckConstraint(
+            _not_blank("delivery_reference"), name="ck_orders_delivery_reference_not_blank"
+        ),
         Index("ix_orders_status", "status"),
         Index("ix_orders_customer_id", "customer_id"),
         Index("ix_orders_customer_reference", "customer_id", "customer_reference"),
@@ -2809,6 +2820,10 @@ class Order(Base):
     delivery_time_type: Mapped[str | None] = mapped_column(String(20))
     customer_reference: Mapped[str | None] = mapped_column(String(100))
     po_number: Mapped[str | None] = mapped_column(String(100))
+    # D138: the loading and unloading reference the pickup and delivery places ask for (not the
+    # booking number of a time slot, D120); `customer_reference` is the orderer's own reference.
+    pickup_reference: Mapped[str | None] = mapped_column(String(100))
+    delivery_reference: Mapped[str | None] = mapped_column(String(100))
     freight_terms: Mapped[str | None] = mapped_column(String(10))
     incoterms: Mapped[str | None] = mapped_column(String(3))
     goods_category: Mapped[str | None] = mapped_column(String(20))
@@ -3123,6 +3138,10 @@ class AuditLog(Base):
             name="ck_audit_log_shape",
         ),
         Index("ix_audit_log_entity", "entity_type", "entity_id", "changed_at"),
+        # D138: an order's history finds the rows of its lines, dangerous goods and temperature
+        # requirement, removed ones included, by the order id in their create and delete values.
+        Index("ix_audit_log_new_order_id", text("(new_value ->> 'order_id')")),
+        Index("ix_audit_log_old_order_id", text("(old_value ->> 'order_id')")),
         Index("ix_audit_log_request_id", "request_id"),
     )
 

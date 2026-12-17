@@ -140,3 +140,85 @@ def is_valid_un_number(value: str) -> bool:
 def is_valid_adr_class(value: str) -> bool:
     """Class 1 is a valid value in the database; D110 stops it at confirmation."""
     return value in ADR_CLASSES
+
+
+# The original values kept at confirmation (`orders.confirmed_snapshot`, T7, D138): what the
+# history compares later changes of the agreed transport against. The order columns first, then
+# the temperature limits and the values derived from the rows at confirmation. No references, PO
+# or notes (they belong to one shipment and change freely); the price gets a snapshot of its own
+# in phase 3.
+CONFIRMED_SNAPSHOT_FIELDS: tuple[str, ...] = (
+    "order_type",
+    "customer_id",
+    "shipper_customer_id",
+    "consignee_customer_id",
+    "load_type",
+    "payer_customer_id",
+    "pickup_location_id",
+    "pickup_earliest_date",
+    "pickup_earliest_time",
+    "pickup_latest_date",
+    "pickup_latest_time",
+    "delivery_location_id",
+    "delivery_earliest_date",
+    "delivery_earliest_time",
+    "delivery_latest_date",
+    "delivery_latest_time",
+    "delivery_time_type",
+    "goods_category",
+    "freight_terms",
+    "incoterms",
+    "declared_value_cents",
+    "declared_value_currency",
+    "high_value_category",
+)
+# From `temperature_requirements` (None without a requirement).
+CONFIRMED_SNAPSHOT_TEMPERATURE_FIELDS: tuple[str, ...] = ("temp_min_c", "temp_max_c")
+# Derived at confirmation: whether the order has dangerous goods rows, and the load totals of
+# `load_metrics` (package count, actual and chargeable weight, LDM, m3, pallet places).
+CONFIRMED_SNAPSHOT_DERIVED_FIELDS: tuple[str, ...] = (
+    "has_dg",
+    "total_quantity",
+    "actual_weight_kg",
+    "chargeable_weight_kg",
+    "ldm",
+    "volume_m3",
+    "pallet_places",
+)
+
+# Fields a copy does not take over (D138): the state and its traces, the links to other orders,
+# and what belongs to one shipment only (the windows and the references). Holds are rows of their
+# own and never copied either.
+NOT_COPIED_FIELDS: frozenset[str] = frozenset(
+    {
+        "id",
+        "order_code",
+        "status",
+        "source",
+        "quote_valid_until",
+        "confirmed_at",
+        "confirmed_by",
+        "confirmed_snapshot",
+        "cancel_reason",
+        "reject_reason",
+        "caused_by_order_id",
+        "copied_from_order_id",
+        "split_from_order_id",
+        "pickup_earliest_date",
+        "pickup_earliest_time",
+        "pickup_latest_date",
+        "pickup_latest_time",
+        "delivery_earliest_date",
+        "delivery_earliest_time",
+        "delivery_latest_date",
+        "delivery_latest_time",
+        "customer_reference",
+        "po_number",
+        "pickup_reference",
+        "delivery_reference",
+        "created_by",
+        "created_at",
+        "updated_by",
+        "updated_at",
+    }
+)

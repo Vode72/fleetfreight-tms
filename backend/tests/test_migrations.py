@@ -1131,3 +1131,25 @@ def test_orders_downgrade_is_refused_with_holds(test_engine: Engine) -> None:
     finally:
         command.upgrade(cfg, "head")
         _clean_order_data(test_engine)
+
+
+def test_reference_migration_adds_and_removes_the_columns(test_engine: Engine) -> None:
+    """D138: the downgrade drops the references and the flags (no orders are needed for it)."""
+    cfg = _config(test_engine)
+    command.upgrade(cfg, "head")
+
+    def columns(table: str) -> set[str]:
+        return {c["name"] for c in inspect(test_engine).get_columns(table)}
+
+    try:
+        assert {"pickup_reference", "delivery_reference"} <= columns("orders")
+        assert {"requires_pickup_reference", "requires_delivery_reference"} <= columns("locations")
+        assert "customer_reference_required" in columns("customers")
+        command.downgrade(cfg, "f0973a95e87f")
+        assert not {"pickup_reference", "delivery_reference"} & columns("orders")
+        assert not {"requires_pickup_reference", "requires_delivery_reference"} & columns(
+            "locations"
+        )
+        assert "customer_reference_required" not in columns("customers")
+    finally:
+        command.upgrade(cfg, "head")

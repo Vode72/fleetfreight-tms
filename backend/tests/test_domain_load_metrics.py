@@ -210,3 +210,11 @@ def test_suggestion_compares_the_actual_weight_not_the_chargeable_one() -> None:
 def test_limits_are_parameters() -> None:
     limits = LoadTypeLimits(ltl_max_ldm=D("3"), ltl_max_kg=D("3000"))
     assert suggest_load_type(D("2.8"), D("2800"), limits) is LoadType.LTL
+
+
+def test_total_quantity_counts_the_packages_of_the_lines() -> None:
+    from domain.load_metrics import total_quantity
+
+    assert total_quantity([]) is None
+    assert total_quantity([LineLoad()]) is None
+    assert total_quantity([LineLoad(quantity=20), LineLoad(), LineLoad(quantity=3)]) == 23

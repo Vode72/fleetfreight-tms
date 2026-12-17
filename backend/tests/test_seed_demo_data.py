@@ -2008,3 +2008,55 @@ def test_seed_orders_pass_the_confirmation_rules() -> None:
     ]
     assert all(spec.reference.startswith("DEMO-REF-") for spec in seed.ORDERS)
     assert seed.ORDERS[0].lines[0].quantity == 20 and seed.ORDERS[0].lines[0].weight_kg == "5000"
+
+
+def test_seed_has_places_and_a_customer_that_ask_for_references(test_engine: Engine) -> None:
+    """D138: a pickup place asking for a loading reference, a delivery place asking for an
+    unloading reference and a customer asking for its own reference."""
+    _run(test_engine)
+    assert _rows(test_engine, "SELECT name FROM locations WHERE requires_pickup_reference") == [
+        ("Demo Paper Mill Site",)
+    ]
+    assert _rows(test_engine, "SELECT name FROM locations WHERE requires_delivery_reference") == [
+        ("Demo Papier Lager Site",)
+    ]
+    assert _rows(test_engine, "SELECT name FROM customers WHERE customer_reference_required") == [
+        ("Demo Paper Oy",)
+    ]
+    # the demo example carries its loading reference, so confirming it gave no warning about it
+    assert _rows(
+        test_engine, "SELECT pickup_reference FROM orders WHERE order_code = 'FF-000001'"
+    ) == [("DEMO-LOAD-7001",)]
+
+
+def test_the_demo_snapshots_hold_the_extended_values(test_engine: Engine) -> None:
+    """D138 (17.12.2026): the parties, the goods and the load totals at confirmation."""
+    from domain.orders import (
+        CONFIRMED_SNAPSHOT_DERIVED_FIELDS,
+        CONFIRMED_SNAPSHOT_FIELDS,
+        CONFIRMED_SNAPSHOT_TEMPERATURE_FIELDS,
+    )
+
+    _run(test_engine)
+    expected = {
+        *CONFIRMED_SNAPSHOT_FIELDS,
+        *CONFIRMED_SNAPSHOT_TEMPERATURE_FIELDS,
+        *CONFIRMED_SNAPSHOT_DERIVED_FIELDS,
+    }
+    snapshots: dict[str, dict[str, Any]] = {
+        str(r[0]): dict(cast(dict[str, Any], r[1]))
+        for r in _rows(
+            test_engine,
+            "SELECT order_code, confirmed_snapshot FROM orders"
+            " WHERE confirmed_snapshot IS NOT NULL",
+        )
+    }
+    assert len(snapshots) == 4
+    assert all(set(s) == expected for s in snapshots.values())
+    example = snapshots["FF-000001"]
+    # 20 EUR pallets, 5 000 kg (D130): 8.00 LDM, chargeable 14 800 kg
+    assert (example["total_quantity"], example["ldm"], example["chargeable_weight_kg"]) == (
+        20,
+        "8.00",
+        "14800.00",
+    )

@@ -553,6 +553,19 @@ def test_free_text_hints_are_quiet_when_the_fields_are_filled() -> None:
     assert confirm(order) == []  # temperature given, a reference and a PO number given
 
 
+def test_loading_and_unloading_reference_hints_follow_their_own_fields() -> None:
+    texts = {"note_carrier": "lastausviite 4455-A, purkuviite 99001"}
+    # a customer reference and a PO number do not quiet them
+    order = demo_order(texts=texts)
+    assert codes(confirm(order)) == {
+        C.FREE_TEXT_PICKUP_REFERENCE,
+        C.FREE_TEXT_DELIVERY_REFERENCE,
+    }
+    assert not has_blocking(confirm(order))
+    filled = replace(order, pickup_reference="DEMO-LOAD-1", delivery_reference="DEMO-UNLOAD-1")
+    assert confirm(filled) == []
+
+
 def test_one_warning_per_kind() -> None:
     texts = {"a": "a@b.example.com", "b": "c@d.example.com"}
     assert [f.code for f in confirm(demo_order(texts=texts))] == [C.FREE_TEXT_EMAIL]
@@ -695,3 +708,51 @@ def test_valid_subsidiary_hazards_and_units_pass() -> None:
 def test_pointing_at_another_order_is_fine() -> None:
     other = uuid.uuid4()
     assert validate_for_save(demo_order(order_id=OWN_ID, copied_from_order_id=other)) == []
+
+
+# --- loading and unloading references (D138)
+
+
+def test_a_missing_loading_reference_is_a_warning_when_the_pickup_place_asks_for_it() -> None:
+    asking = Place(True, HEL, reference_required=True)
+    found = [
+        f for f in confirm(demo_order(pickup_place=asking)) if f.code is C.PICKUP_REFERENCE_MISSING
+    ]
+    assert found == [Finding(C.PICKUP_REFERENCE_MISSING, "pickup_reference")]
+    assert found[0].severity is Severity.WARNING
+    assert C.PICKUP_REFERENCE_MISSING not in codes(
+        confirm(demo_order(pickup_place=asking, pickup_reference="DEMO-LOAD-1"))
+    )
+    assert C.PICKUP_REFERENCE_MISSING not in codes(confirm(demo_order()))
+
+
+def test_the_unloading_reference_is_not_checked_at_confirmation() -> None:
+    asking = Place(True, BER, reference_required=True)
+    assert codes(confirm(demo_order(delivery_place=asking))) == set()
+
+
+def test_a_missing_customer_reference_is_a_warning_when_the_customer_asks_for_it() -> None:
+    order = demo_order(customer_reference=None, customer_reference_required=True)
+    found = [f for f in confirm(order) if f.code is C.CUSTOMER_REFERENCE_MISSING]
+    assert found == [Finding(C.CUSTOMER_REFERENCE_MISSING, "customer_reference")]
+    assert found[0].severity is Severity.WARNING
+    assert C.CUSTOMER_REFERENCE_MISSING not in codes(confirm(demo_order(customer_reference=None)))
+    assert not codes(confirm(demo_order(customer_reference_required=True)))
+
+
+def test_the_references_apply_only_to_goods_orders() -> None:
+    wash = demo_order(
+        order_type=OrderType.WASHING,
+        load_type=None,
+        lines=(),
+        pickup_place=Place(True, HEL, reference_required=True),
+        customer_reference=None,
+        customer_reference_required=True,
+    )
+    assert confirm(wash) == []
+
+
+@pytest.mark.parametrize("name", ["pickup_reference", "delivery_reference"])
+def test_a_blank_reference_is_a_contradiction(name: str) -> None:
+    findings = validate_for_save(demo_order(**{name: " "}))
+    assert findings == [Finding(C.TEXT_BLANK, name)]
