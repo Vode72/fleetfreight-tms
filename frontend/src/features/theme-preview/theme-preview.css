@@ -24,6 +24,7 @@
   font-weight: 600;
 }
 
+.chip[data-tone="status-open"] { --tone: var(--status-open); --tone-bg: var(--status-open-bg); }
 .chip[data-tone="status-planned"] { --tone: var(--status-planned); --tone-bg: var(--status-planned-bg); }
 .chip[data-tone="status-confirmed"] { --tone: var(--status-confirmed); --tone-bg: var(--status-confirmed-bg); }
 .chip[data-tone="status-in-progress"] { --tone: var(--status-in-progress); --tone-bg: var(--status-in-progress-bg); }

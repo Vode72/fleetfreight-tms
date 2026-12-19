@@ -9,6 +9,7 @@ interface Sample {
 }
 
 const STATUSES: readonly Sample[] = [
+  { tone: "status-open", labelKey: "preview.statuses.open" },
   { tone: "status-planned", labelKey: "preview.statuses.planned" },
   { tone: "status-confirmed", labelKey: "preview.statuses.confirmed" },
   { tone: "status-in-progress", labelKey: "preview.statuses.inProgress" },

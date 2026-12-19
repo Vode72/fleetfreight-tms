@@ -199,7 +199,7 @@ export function RegisterList<T extends RowBase>({
   );
 }
 
-function Pager({
+export function Pager({
   total,
   offset,
   limit,

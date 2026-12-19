@@ -4,6 +4,8 @@ import { Route, Routes } from "react-router";
 import { AuthProvider } from "./auth/AuthProvider";
 import { RequireAuth } from "./auth/RequireAuth";
 import { RequireRole } from "./auth/RequireRole";
+import { OrderDetailPage } from "./features/orders/OrderDetailPage";
+import { OrdersPage } from "./features/orders/OrdersPage";
 import { ParkingsPage } from "./features/parkings/ParkingsPage";
 import { RegistersPage } from "./features/registers/RegistersPage";
 import { AppLayout } from "./layout/AppLayout";
@@ -17,6 +19,7 @@ import { PwaNotices } from "./pwa/PwaNotices";
 
 /** Views that are built; every other navigation item shows a placeholder for now. */
 const PAGES: Partial<Record<string, ReactNode>> = {
+  "/orders": <OrdersPage />,
   "/registers": <RegistersPage />,
   "/parkings": <ParkingsPage />,
 };
@@ -50,6 +53,7 @@ export function App() {
                 );
               },
             )}
+            <Route path="/orders/:orderId" element={<OrderDetailPage />} />
             <Route path="*" element={<NotFoundPage />} />
           </Route>
         </Route>

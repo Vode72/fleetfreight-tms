@@ -346,6 +346,34 @@ class OrderRef(BaseModel):
     order_code: str | None
 
 
+class NamedRef(BaseModel):
+    """A customer or contact the order points to, for display. An archived row keeps its name
+    (D72): an old order never shows a blank."""
+
+    id: UUID
+    name: str
+    archived: bool
+
+
+class PlaceRef(NamedRef):
+    city: str | None
+    country: str
+    # The location's IANA time zone: the order's windows are local times there.
+    timezone: str
+
+
+class OrderNames(BaseModel):
+    """Display names for the ids in OrderDetail (customer, contact, parties, places)."""
+
+    customer: NamedRef
+    contact: NamedRef | None
+    payer: NamedRef | None
+    shipper: NamedRef | None
+    consignee: NamedRef | None
+    pickup_location: PlaceRef | None
+    delivery_location: PlaceRef | None
+
+
 class OrderDetail(BaseModel):
     id: UUID
     order_code: str | None
@@ -402,6 +430,7 @@ class OrderDetail(BaseModel):
     lines: list[OrderLineOut]
     dangerous_goods: list[DangerousGoodOut]
     temperature: TemperatureOut | None
+    names: OrderNames
     metrics: Metrics
     findings: list[Finding]
     holds: list[HoldOut]

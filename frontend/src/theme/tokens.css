@@ -71,7 +71,9 @@
   --shadow-md: 0 4px 12px rgb(31 41 51 / 16%);
   --overlay-bg: rgb(31 41 51 / 40%);
 
-  /* Order, trip and job status */
+  /* Order, trip and job status (D51 colour groups) */
+  --status-open: #0d6b63;
+  --status-open-bg: #d3eeea;
   --status-planned: #475569;
   --status-planned-bg: #e4e0d6;
   --status-confirmed: #0b5cad;
@@ -134,7 +136,9 @@
   --shadow-md: 0 4px 12px rgb(0 0 0 / 55%);
   --overlay-bg: rgb(0 0 0 / 60%);
 
-  /* Order, trip and job status */
+  /* Order, trip and job status (D51 colour groups) */
+  --status-open: #5eead4;
+  --status-open-bg: #133f3b;
   --status-planned: #a9b6ca;
   --status-planned-bg: #2f3d54;
   --status-confirmed: #6cb0ff;

@@ -28,7 +28,7 @@ function contrastRatio(a: string, b: string): number {
 }
 
 const SURFACES = ["--bg-main", "--panel-bg", "--panel-header"] as const;
-const STATUSES = ["planned", "confirmed", "in-progress", "delivered", "invoiced", "cancelled"];
+const STATUSES = ["open", "planned", "confirmed", "in-progress", "delivered", "invoiced", "cancelled"];
 const SEVERITIES = ["red", "orange", "yellow"];
 const BADGES = ["adr", "gdp", "thermo"];
 const CAPACITY = ["ok", "warn", "over"];
