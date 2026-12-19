@@ -12,14 +12,14 @@ from sqlalchemy import Connection, Engine, create_engine, text
 from sqlalchemy.engine import make_url
 from sqlalchemy.orm import Session, sessionmaker
 
-from app.config import Settings
+from app.config import DEFAULT_DATABASE_CONNECT_TIMEOUT_SECONDS, Settings
 from app.main import create_app
 from db.models import User
 from db.session import get_session, make_engine
 from domain.passwords import PasswordService
 from domain.roles import Role
 
-DEFAULT_TEST_URL = "postgresql+psycopg://fleetfreight:change-me@localhost:5432/fleetfreight_test"
+DEFAULT_TEST_URL = "postgresql+psycopg://fleetfreight:change-me@127.0.0.1:5432/fleetfreight_test"
 
 
 def _test_url() -> str:
@@ -36,7 +36,11 @@ def _test_url() -> str:
 def _ensure_database(url: str) -> None:
     """Create the dedicated test database if it does not exist yet."""
     parsed = make_url(url)
-    admin = create_engine(parsed.set(database="postgres"), isolation_level="AUTOCOMMIT")
+    admin = create_engine(
+        parsed.set(database="postgres"),
+        isolation_level="AUTOCOMMIT",
+        connect_args={"connect_timeout": DEFAULT_DATABASE_CONNECT_TIMEOUT_SECONDS},
+    )
     with admin.connect() as conn:
         exists = conn.execute(
             text("SELECT 1 FROM pg_database WHERE datname = :n"), {"n": parsed.database}
