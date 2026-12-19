@@ -288,19 +288,21 @@ Kaikki komponentit käyttävät vain muuttujia. Värit ovat nykyisten sovelluste
 
 | Token | Business Light | Control Dark (Freight Planner) |
 |---|---|---|
-| `--bg-main` | `#f3efe7` | `#0f172a` |
-| `--panel-bg` | `#fbf8f1` | `#1e293b` |
-| `--panel-header` | `#e6ded2` | `#334155` |
-| `--border` | `#c9bfb0` | `#334155` |
+| `--bg-main` | `#ebe5d8` | `#0f172a` |
+| `--panel-bg` | `#fcfaf6` | `#1e293b` |
+| `--panel-header` | `#e3dacb` | `#334155` |
+| `--border` | `#a89c8a` | `#4b5b72` |
 | `--text-main` | `#1f2933` | `#f1f5f9` |
-| `--text-muted` | `#6b7280` | `#94a3b8` |
+| `--text-muted` | `#565d69` | `#a7b4c7` |
 | `--accent` | `#0a6ed1` | `#f97316` |
 
 Lisäksi yhteiset semanttiset tokenit molempiin teemoihin: tilavärit väriryhminä (D51: Avoin, Suunniteltu, Vahvistettu, Käynnissä, Valmis, Lukittu, Peruttu) ja poikkeamamerkki, kapasiteettipalkit (vihreä / oranssi / punainen), rajoitusten vakavuus (red / orange / yellow) sekä ADR-, GDP- ja thermo-merkit. Näin värikoodaus toimii samoin kummassakin teemassa.
 
-Johdetut tokenit (molemmissa teemoissa): `--text-muted-strong`, `--accent-text`, `--accent-contrast` (teksti aksenttivärin päällä), `--border-strong`, `--surface-hover` ja `--surface-selected`.
+Johdetut tokenit (molemmissa teemoissa): `--input-bg` (syöttökenttien pinta), `--text-muted-strong`, `--accent-text`, `--accent-contrast` (teksti aksenttivärin päällä), `--border-strong`, `--surface-hover` ja `--surface-selected`.
 
-Sääntö (WCAG AA, 4.5:1 tekstille): perusarvot `--text-muted` ja `--accent` kelpaavat tekstinä vain pinnoilla, joilla ne läpäisevät AA:n (`--panel-bg`, Control Darkissa myös `--bg-main`). Muilla pinnoilla (esim. `--panel-header`) käytetään johdettuja `--text-muted-strong` ja `--accent-text`. Kontrastitesti valvoo tätä.
+**Kontrastikorjaus I97 (19.12.2026):** Business Lightin pinnat erotettiin toisistaan (sivun tausta tummempi beige, paneeli ja kortti vaaleampi, syöttökenttä valkoinen) ja reunat ja toissijainen teksti tummennettiin; Control Darkin reunat ja toissijainen teksti vaalennettiin. Värimaailma säilyi. Taulukon perusarvot ovat korjauksen jälkeiset; alkuperäiset arvot olivat Business Light `--bg-main` `#f3efe7`, `--panel-bg` `#fbf8f1`, `--panel-header` `#e6ded2`, `--border` `#c9bfb0`, `--text-muted` `#6b7280` ja Control Dark `--border` `#334155`, `--text-muted` `#94a3b8`.
+
+Säännöt (WCAG 2.2 AA, kontrastitesti valvoo jokaista tokeniparia): kaikki tekstitokenit (`--text-main`, `--text-muted`, `--text-muted-strong`, `--accent-text`) vähintään 4,5:1 jokaisella pinnalla (`--bg-main`, `--panel-bg`, `--panel-header`, `--input-bg`, `--surface-hover`, `--surface-selected`); käyttöliittymäkomponenttien värit (`--border-strong` kenttien ja painikkeiden reunoina, `--accent` täyttönä, `--focus-ring`) vähintään 3:1 jokaisella pinnalla; koristeellinen reuna `--border` (kortit ja taulukot) projektin sääntönä vähintään 2:1 sivun taustalla ja paneelilla; semanttiset värit 4,5:1 omalla sävytaustallaan, paneelilla ja sivun taustalla. Testi tarkistaa myös, että jokainen teeman väritoken kuuluu johonkin tarkistettuun pariin.
 
 Tiiviys pysyy samana molemmissa: business-UI, paljon tietoa yhdellä ruudulla.
 
