@@ -40,6 +40,11 @@ select {
   padding: var(--space-2) var(--space-3);
 }
 
+/* Fields have their own surface so they stand out from panels and the page (I97). */
+select {
+  background: var(--input-bg);
+}
+
 button {
   cursor: pointer;
 }

@@ -5,13 +5,17 @@
  * Base colours come from docs/suunnitelma.md, chapter 3 "Teemat (D9, D10)".
  * The theme is selected with the data-theme attribute on <html>.
  *
- * Contrast rules (enforced by contrast.test.ts, WCAG 2.x AA):
- *  - --text-main reaches 4.5:1 on every surface.
- *  - --text-muted and --accent (the planned base colours) reach 4.5:1 only on --panel-bg
- *    (and on --bg-main in Control Dark). On other surfaces use --text-muted-strong and
- *    --accent-text, which reach 4.5:1 on every surface.
- *  - Semantic tokens: the colour reaches 4.5:1 as text on its own --*-bg tint and on
- *    --panel-bg, and 3:1 as a fill. Never rely on colour alone: pair it with a label or icon.
+ * Contrast rules (enforced by contrast.test.ts, WCAG 2.2 AA; tightened in I97):
+ *  - Surfaces: --bg-main (page), --panel-bg (panels, cards), --panel-header, --input-bg (fields),
+ *    --surface-hover and --surface-selected. Page, panel and field each have their own shade.
+ *  - Text (--text-main, --text-muted, --text-muted-strong, --accent-text) reaches 4.5:1 on every
+ *    surface (1.4.3), so any text token can be used anywhere.
+ *  - Non-text UI colours (--border-strong for field and button borders, --accent as a fill,
+ *    --focus-ring) reach 3:1 on every surface (1.4.11).
+ *  - --border is a decorative separator for cards and tables: project rule 2:1 on --bg-main and
+ *    --panel-bg so cards stay visibly apart.
+ *  - Semantic tokens: the colour reaches 4.5:1 as text on its own --*-bg tint, on --panel-bg and
+ *    on --bg-main; capacity bars 3:1. Never rely on colour alone: pair it with a label or icon.
  */
 
 /* Shared, theme independent tokens */
@@ -49,21 +53,22 @@
   color-scheme: light;
 
   /* Base (plan) */
-  --bg-main: #f3efe7;
-  --panel-bg: #fbf8f1;
-  --panel-header: #e6ded2;
-  --border: #c9bfb0;
+  --bg-main: #ebe5d8;
+  --panel-bg: #fcfaf6;
+  --panel-header: #e3dacb;
+  --border: #a89c8a;
   --text-main: #1f2933;
-  --text-muted: #6b7280;
+  --text-muted: #565d69;
   --accent: #0a6ed1;
 
   /* Derived surfaces and text */
-  --surface-hover: #efe9dc;
+  --input-bg: #ffffff;
+  --surface-hover: #f2ede3;
   --surface-selected: #dce8f6;
-  --text-muted-strong: #565d69;
-  --accent-text: #0a5fb8;
+  --text-muted-strong: #474e59;
+  --accent-text: #0957a8;
   --accent-contrast: #ffffff;
-  --border-strong: #8f8576;
+  --border-strong: #7a6f5f;
 
   /* Focus and shadows */
   --focus-ring: #0a6ed1;
@@ -88,7 +93,7 @@
   --status-cancelled-bg: #f6dddd;
 
   /* Capacity bars */
-  --capacity-track: #efe9dc;
+  --capacity-track: #ebe5d8;
   --capacity-ok: #23823f;
   --capacity-warn: #c05f00;
   --capacity-over: #c9302c;
@@ -117,18 +122,19 @@
   --bg-main: #0f172a;
   --panel-bg: #1e293b;
   --panel-header: #334155;
-  --border: #334155;
+  --border: #4b5b72;
   --text-main: #f1f5f9;
-  --text-muted: #94a3b8;
+  --text-muted: #a7b4c7;
   --accent: #f97316;
 
   /* Derived surfaces and text */
+  --input-bg: #152033;
   --surface-hover: #273449;
   --surface-selected: #3a2a1c;
-  --text-muted-strong: #a9b6ca;
+  --text-muted-strong: #bcc7d7;
   --accent-text: #fb923c;
   --accent-contrast: #0f172a;
-  --border-strong: #64748b;
+  --border-strong: #8191a7;
 
   /* Focus and shadows */
   --focus-ring: #f97316;

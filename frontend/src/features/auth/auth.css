@@ -39,7 +39,7 @@
 .auth-field input {
   font: inherit;
   color: var(--text-main);
-  background: var(--bg-main);
+  background: var(--input-bg);
   border: 1px solid var(--border-strong);
   border-radius: var(--radius-md);
   padding: var(--space-3);
