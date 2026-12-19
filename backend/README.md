@@ -53,6 +53,12 @@ uv run uvicorn app.main:app --reload   # with ENVIRONMENT=development and SESSIO
 Settings are read from environment variables, then from `.env` in the repository root or in `backend/`.
 If the database password contains URL special characters (`@`, `:`, `/`, `#`), URL-encode it in `DATABASE_URL`.
 
+Use `127.0.0.1`, not `localhost`, as the host in `DATABASE_URL` and `TEST_DATABASE_URL` when the
+database runs in Docker. Compose publishes PostgreSQL on `127.0.0.1` only, and `localhost` may
+resolve first to the IPv6 address `::1`, which then has to time out before `127.0.0.1` is tried.
+Each connection attempt is bounded by `DATABASE_CONNECT_TIMEOUT_SECONDS` (default 5, min. 2), so an
+unreachable database fails fast (`/health` answers 503) instead of stalling the request.
+
 ## Authentication
 
 Server-side sessions: `POST /auth/login` (JSON `email`, `password`) answers 204 and sets an httpOnly,
