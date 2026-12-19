@@ -114,6 +114,7 @@ _OUTPUT_ONLY = {
     "reject_reason",
     "created_by",
     "created_at",
+    "names",
     "updated_by",
     "updated_at",
     "metrics",
