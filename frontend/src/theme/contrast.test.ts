@@ -3,13 +3,23 @@ import { describe, expect, it } from "vitest";
 import { THEMES } from "./theme";
 import css from "./tokens.css?raw";
 
+/** Translucent tokens (scrims) that are not a text or control colour and so have no contrast pair. */
+const NON_CONTRAST_TOKENS = new Set(["--overlay-bg"]);
+
 /** Extracts `--name: #rrggbb;` declarations from the block of one theme. */
 function themeTokens(theme: string): Record<string, string> {
   const block = new RegExp(`\\[data-theme="${theme}"\\]\\s*\\{([\\s\\S]*?)\\n\\}`).exec(css)?.[1];
   if (block === undefined) throw new Error(`Theme block not found: ${theme}`);
   const tokens: Record<string, string> = {};
-  for (const [, name, value] of block.matchAll(/(--[\w-]+):\s*(#[0-9a-fA-F]{6})\s*;/g)) {
-    if (name !== undefined && value !== undefined) tokens[name] = value;
+  for (const [, name, value] of block.matchAll(/(--[\w-]+):\s*([^;]+);/g)) {
+    if (name === undefined || value === undefined) continue;
+    const trimmed = value.trim();
+    // A colour written in any other form would silently drop out of the checks below.
+    if (NON_CONTRAST_TOKENS.has(name)) continue;
+    if (/^(#|rgb|hsl|hwb|lab|lch|oklab|oklch|color\()/i.test(trimmed) && !/^#[0-9a-fA-F]{6}$/.test(trimmed)) {
+      throw new Error(`${theme} ${name}: write colour tokens as #rrggbb, got "${trimmed}"`);
+    }
+    if (/^#[0-9a-fA-F]{6}$/.test(trimmed)) tokens[name] = trimmed;
   }
   return tokens;
 }
