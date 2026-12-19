@@ -1491,6 +1491,22 @@ export interface components {
          * @enum {string}
          */
         ModelCode: "FB" | "FD" | "FS" | "CS" | "MEGA" | "COIL";
+        /**
+         * NamedRef
+         * @description A customer or contact the order points to, for display. An archived row keeps its name
+         *     (D72): an old order never shows a blank.
+         */
+        NamedRef: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Name */
+            name: string;
+            /** Archived */
+            archived: boolean;
+        };
         /** Option */
         Option: {
             /**
@@ -1606,6 +1622,7 @@ export interface components {
             /** Dangerous Goods */
             dangerous_goods: components["schemas"]["DangerousGoodOut"][];
             temperature: components["schemas"]["TemperatureOut"] | null;
+            names: components["schemas"]["OrderNames"];
             metrics: components["schemas"]["Metrics"];
             /** Findings */
             findings: components["schemas"]["Finding"][];
@@ -1862,6 +1879,19 @@ export interface components {
              * Format: date-time
              */
             updated_at: string;
+        };
+        /**
+         * OrderNames
+         * @description Display names for the ids in OrderDetail (customer, contact, parties, places).
+         */
+        OrderNames: {
+            customer: components["schemas"]["NamedRef"];
+            contact: components["schemas"]["NamedRef"] | null;
+            payer: components["schemas"]["NamedRef"] | null;
+            shipper: components["schemas"]["NamedRef"] | null;
+            consignee: components["schemas"]["NamedRef"] | null;
+            pickup_location: components["schemas"]["PlaceRef"] | null;
+            delivery_location: components["schemas"]["PlaceRef"] | null;
         };
         /** OrderPage */
         OrderPage: {
@@ -2209,6 +2239,24 @@ export interface components {
             basis: components["schemas"]["PayerBasis"];
             /** Notes */
             notes: components["schemas"]["PayerNoteOut"][];
+        };
+        /** PlaceRef */
+        PlaceRef: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Name */
+            name: string;
+            /** Archived */
+            archived: boolean;
+            /** City */
+            city: string | null;
+            /** Country */
+            country: string;
+            /** Timezone */
+            timezone: string;
         };
         /** PlaceSummary */
         PlaceSummary: {

@@ -1,3 +1,4 @@
+import type { TFunction } from "i18next";
 import { useId, useRef, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 
@@ -348,7 +349,7 @@ function ResultList({
   );
 }
 
-function yesNo(value: boolean | null, t: ReturnType<typeof useTranslation>["t"]): string {
+function yesNo(value: boolean | null, t: TFunction): string {
   if (value === null) return t("parkings.unknown");
   return value ? t("parkings.yes") : t("parkings.no");
 }

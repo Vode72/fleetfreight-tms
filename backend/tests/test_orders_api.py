@@ -114,6 +114,7 @@ _OUTPUT_ONLY = {
     "reject_reason",
     "created_by",
     "created_at",
+    "names",
     "updated_by",
     "updated_at",
     "metrics",
@@ -405,6 +406,65 @@ def test_archived_rows_are_not_chosen_anew_but_stay_where_they_were(
     assert response.json()["detail"] == {"code": "location_invalid", "field": "pickup_location_id"}
     response = client.post("/orders", json=_example(world, contact_id=str(other)))
     assert response.status_code == 422
+
+
+def test_the_detail_names_its_references_archived_ones_included(
+    client: TestClient, planner: User, world: dict[str, uuid.UUID], test_engine: Engine
+) -> None:
+    contact = _contact(test_engine, world["customer"])
+    order = _create(client, _example(world, contact_id=str(contact)))
+    names = order["names"]
+    assert names["customer"] == {
+        "id": str(world["customer"]),
+        "name": "Demo Paper Oy",
+        "archived": False,
+    }
+    assert names["shipper"]["name"] == "Demo Paper Oy"
+    assert names["consignee"]["name"] == "Demo Papier GmbH"
+    assert names["contact"] == {"id": str(contact), "name": "Demo Contact", "archived": False}
+    assert names["payer"]["id"] == order["payer_customer_id"]
+    assert names["delivery_location"] == {
+        "id": str(world["warehouse"]),
+        "name": "Demo Papier Lager Site",
+        "archived": False,
+        "city": None,
+        "country": "DE",
+        "timezone": "Europe/Berlin",
+    }
+    # D72: an archived row keeps its name on the order, marked as archived
+    with test_engine.begin() as conn:
+        for table, row in (
+            ("customers", world["consignee"]),
+            ("locations", world["mill"]),
+            ("contacts", contact),
+        ):
+            conn.execute(
+                text(f"UPDATE {table} SET archived_at = now() WHERE id = :id"), {"id": row}
+            )
+    names = client.get(f"/orders/{order['id']}").json()["names"]
+    assert names["consignee"] == {
+        "id": str(world["consignee"]),
+        "name": "Demo Papier GmbH",
+        "archived": True,
+    }
+    assert names["pickup_location"]["name"] == "Demo Paper Mill Site"
+    assert names["pickup_location"]["archived"] is True
+    assert names["contact"]["archived"] is True
+
+
+def test_a_draft_without_references_names_only_the_customer_and_payer(
+    client: TestClient, planner: User, world: dict[str, uuid.UUID]
+) -> None:
+    names = _create(client, {"customer_id": str(world["customer"])})["names"]
+    assert names["customer"]["name"] == "Demo Paper Oy"
+    assert names["payer"] == names["customer"]  # derived: the orderer (D136)
+    assert {k: v for k, v in names.items() if k not in ("customer", "payer")} == {
+        "contact": None,
+        "shipper": None,
+        "consignee": None,
+        "pickup_location": None,
+        "delivery_location": None,
+    }
 
 
 def test_a_contact_must_be_the_orderers(
