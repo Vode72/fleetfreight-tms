@@ -12,6 +12,10 @@ from domain.sessions import SessionPolicy
 _BACKEND_DIR = Path(__file__).resolve().parents[1]
 ENV_FILES = (_BACKEND_DIR.parent / ".env", _BACKEND_DIR / ".env")
 
+# Seconds one connection attempt to PostgreSQL may take (libpq `connect_timeout`). Without it
+# psycopg waits up to 130 seconds per address, so an unreachable database stalls a request.
+DEFAULT_DATABASE_CONNECT_TIMEOUT_SECONDS = 5
+
 
 class Settings(BaseSettings):
     """Application settings, read from environment variables (and an optional .env file)."""
@@ -19,8 +23,12 @@ class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file=ENV_FILES, extra="ignore")
 
     database_url: str = Field(
-        default="postgresql+psycopg://fleetfreight:change-me@localhost:5432/fleetfreight",
+        default="postgresql+psycopg://fleetfreight:change-me@127.0.0.1:5432/fleetfreight",
         description="SQLAlchemy URL (psycopg 3 driver).",
+    )
+    # psycopg applies it to each address of the host separately and enforces at least 2 seconds.
+    database_connect_timeout_seconds: int = Field(
+        default=DEFAULT_DATABASE_CONNECT_TIMEOUT_SECONDS, ge=2, le=60
     )
     app_name: str = "FleetFreight TMS"
 
