@@ -39,9 +39,12 @@ interface Filters {
 }
 
 const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 function readFilters(params: URLSearchParams): Filters {
-  const customerId = params.get("customer");
+  // A malformed id from an edited link is dropped instead of failing the list with a 422.
+  const rawCustomer = params.get("customer");
+  const customerId = rawCustomer && UUID.test(rawCustomer) ? rawCustomer : null;
   const pickup = params.get("pickup");
   const loadType = LOAD_TYPES.find((v) => v === params.get("load_type"));
   const offset = Number(params.get("offset"));

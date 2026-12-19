@@ -7,7 +7,7 @@ import type { components } from "../../api/schema";
 import { PHONE_QUERY, useMediaQuery } from "../../layout/useMediaQuery";
 import { formatDecimal, formatInteger, formatRange } from "../registers/format";
 import "../registers/registers.css";
-import { formatWindow } from "./format";
+import { formatDate, formatWindow } from "./format";
 import { fieldLabel, findingLabel, payerWarningLabel } from "./labels";
 import { OrderHistory } from "./OrderHistory";
 import { OrderMarks, StatusBadge } from "./OrderMarks";
@@ -88,6 +88,7 @@ function useFormat() {
         value
           ? new Intl.DateTimeFormat(language, { dateStyle: "short", timeStyle: "short" }).format(new Date(value))
           : none,
+      date: (value: string | null) => (value ? formatDate(value, language) : none),
       window: (value: OrderDetail["pickup"]) => formatWindow(value, language) ?? none,
       range: (min: string | null, max: string | null) => formatRange(min, max, language) ?? none,
     };
@@ -199,7 +200,7 @@ function OrderView({ order }: { order: OrderDetail }) {
             [label("incoterms"), f.text(order.incoterms)],
             [label("source"), t(`orders.source.${order.source}`)],
             [label("confirmed_at"), f.dateTime(order.confirmed_at)],
-            ...(order.quote_valid_until ? [[label("quote_valid_until"), order.quote_valid_until] as [string, ReactNode]] : []),
+            ...(order.quote_valid_until ? [[label("quote_valid_until"), f.date(order.quote_valid_until)] as [string, ReactNode]] : []),
             ...(order.cancel_reason ? [[label("cancel_reason"), order.cancel_reason] as [string, ReactNode]] : []),
             ...(order.reject_reason ? [[label("reject_reason"), order.reject_reason] as [string, ReactNode]] : []),
             [label("note_internal"), f.text(order.note_internal)],

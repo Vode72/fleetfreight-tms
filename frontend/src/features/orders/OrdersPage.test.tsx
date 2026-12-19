@@ -174,6 +174,16 @@ describe("orders list", () => {
     expect(screen.getByText("Demo Paper Oy")).toBeInTheDocument();
   });
 
+  it("ignores a malformed customer id in the URL", async () => {
+    const backend = mockBackend();
+    backend.routes["GET /orders"] = (call) => page([], call);
+    await renderApp("/orders?customer=not-an-id&customer_name=Demo", { backend });
+    await screen.findByText(en.orders.empty);
+
+    expect(lastOrderCall(backend).has("customer_id")).toBe(false);
+    expect(screen.getByLabelText(en.orders.filters.customer)).toHaveValue("");
+  });
+
   it("picks a customer from the lookup and clears it", async () => {
     const backend = mockBackend();
     backend.routes["GET /orders"] = (call) => page([listItem()], call);
