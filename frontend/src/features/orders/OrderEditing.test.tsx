@@ -108,8 +108,8 @@ describe.each([
     expect(screen.getByText(f.hint.poRequired)).toBeInTheDocument();
     // The orderer's default delivery time type is filled in (D80).
     expect(screen.getByLabelText(en.orders.detail.field.delivery_time_type)).toHaveValue("TERMIN");
-    await user.type(screen.getByLabelText(en.orders.detail.field.quantity), "20");
-    await user.type(screen.getByLabelText(en.orders.detail.field.weight_kg), "5000");
+    await user.type(screen.getByLabelText(en.orders.form.lineField.quantity), "20");
+    await user.type(screen.getByLabelText(en.orders.form.lineField.weight_kg), "5000");
     await user.click(within(editBar()).getByRole("button", { name: f.saveDraft }));
 
     await screen.findByText(en.orders.notice.created);
@@ -123,11 +123,11 @@ describe.each([
     const backend = backendWith(detail(DRAFT));
     await renderApp(`/orders/${ORDER_ID}?edit=1`, { backend });
     const user = userEvent.setup();
-    const weight = await screen.findByLabelText(en.orders.detail.field.weight_kg);
+    const weight = await screen.findByLabelText(en.orders.form.lineField.weight_kg);
     await user.clear(weight);
     await user.type(weight, "5 t");
     await user.click(within(editBar()).getByRole("button", { name: f.save }));
-    expect(screen.getByRole("alert")).toHaveTextContent(`${en.orders.detail.field.line_no} 1: ${en.orders.detail.field.weight_kg}`);
+    expect(screen.getByRole("alert")).toHaveTextContent(`${en.orders.detail.field.line_no} 1: ${en.orders.form.lineField.weight_kg}`);
     expect(weight).toHaveAttribute("aria-invalid", "true");
     expect(backend.callsTo("PUT", `/orders/${ORDER_ID}`)).toHaveLength(0);
   });
@@ -161,10 +161,18 @@ describe.each([
     const alert = await screen.findByRole("alert");
     expect(alert).toHaveTextContent(en.orders.problem.stale);
     const loads = backend.callsTo("GET", `/orders/${ORDER_ID}`).length;
+    backend.routes[`GET /orders/${ORDER_ID}`] = () => json(detail({ ...DRAFT, po_number: "DEMO-PO-NEW", updated_at: SAVED_AT }));
     await user.click(within(alert).getByRole("button", { name: en.orders.problem.reload }));
     await waitFor(() => {
       expect(backend.callsTo("GET", `/orders/${ORDER_ID}`).length).toBe(loads + 1);
     });
+    // The reload shows what the server has now, and the next save sends its version.
+    expect(await screen.findByLabelText(en.orders.detail.field.po_number)).toHaveValue("DEMO-PO-NEW");
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    backend.routes[`PUT /orders/${ORDER_ID}`] = () => json(detail({ ...DRAFT, updated_at: "2026-12-12T12:00:00Z" }));
+    await user.click(within(editBar()).getByRole("button", { name: f.save }));
+    await screen.findByText(en.orders.notice.saved);
+    expect(body(backend, "PUT", `/orders/${ORDER_ID}`)).toMatchObject({ expected_updated_at: SAVED_AT, po_number: "DEMO-PO-NEW" });
   });
 
   it("422 validation_failed: shows the server's findings at the field and in the panel", async () => {
@@ -204,9 +212,12 @@ describe.each([
     expect(await screen.findByText(f.limitedEditing)).toBeInTheDocument();
     const field = en.orders.detail.field;
     expect(screen.getByLabelText(field.customer_reference)).toBeEnabled();
-    expect(screen.getByLabelText(field.weight_kg)).toBeEnabled();
-    expect(screen.getByLabelText(field.declared_ldm)).toBeEnabled();
-    expect(screen.getByLabelText(field.quantity)).toBeDisabled();
+    expect(screen.getByLabelText(en.orders.form.lineField.weight_kg)).toBeEnabled();
+    expect(screen.getByLabelText(en.orders.form.lineField.declared_ldm)).toBeEnabled();
+    // The declared value's amount and currency are separate inputs, both locked here.
+    expect(screen.getByLabelText(f.declaredAmount)).toBeDisabled();
+    expect(screen.getByLabelText(f.declaredCurrency)).toHaveValue("EUR");
+    expect(screen.getByLabelText(en.orders.form.lineField.quantity)).toBeDisabled();
     expect(screen.getByLabelText(field.load_type)).toBeDisabled();
     expect(screen.getByLabelText(field.pickup_earliest_date)).toBeDisabled();
     expect(screen.getByLabelText(f.temperatureRequired)).toBeDisabled();
@@ -236,6 +247,51 @@ describe.each([
     expect(screen.getAllByText(f.hint.pickupReferenceRequired)).toHaveLength(2);
   });
 
+  it("a place found by search shows its street address and type; the saved totals stay in view (D136)", async () => {
+    const backend = backendWith(detail(DRAFT));
+    backend.routes["GET /lookups/locations"] = () =>
+      json({
+        items: [
+          {
+            id: "00000000-0000-4000-8000-0000000000c9",
+            name: "Demo Paper Mill North Gate",
+            type: "customer_site",
+            customer_id: CUSTOMER_ID,
+            address: "Demokatu 2",
+            postal_code: "48100",
+            city: "Kotka",
+            country: "FI",
+            timezone: "Europe/Helsinki",
+            booking_required: false,
+            requires_pickup_reference: false,
+            requires_delivery_reference: false,
+          },
+        ],
+      });
+    await renderApp(`/orders/${ORDER_ID}?edit=1`, { backend });
+    const user = userEvent.setup();
+
+    const totals = await screen.findByRole("region", { name: f.savedTotals });
+    expect(totals).toHaveTextContent(f.savedTotalsHint);
+    expect(totals).toHaveTextContent(en.orders.detail.metrics.suggested_load_type);
+    await user.click(screen.getByRole("button", { name: `${f.change} ${en.orders.detail.field.pickup_location_id}` }));
+    await user.type(screen.getByLabelText(en.orders.detail.field.pickup_location_id), "North");
+    const result = await screen.findByRole("button", { name: /^Demo Paper Mill North Gate/ });
+    expect(result).toHaveTextContent(`${f.placeType.customer_site}, Demokatu 2, 48100 Kotka, FI`);
+  });
+
+  it("a flag hint gives way to the server's finding on the same field", async () => {
+    const customer = { ...detail().names.customer, po_required: true };
+    const finding = { code: "po_required", severity: "blocking" as const, path: "po_number", detail: null };
+    const order = detail({ ...DRAFT, findings: [finding] });
+    order.names.customer = customer;
+    order.names.payer = customer;
+    await renderApp(`/orders/${ORDER_ID}?edit=1`, { backend: backendWith(order) });
+    const po = await screen.findByLabelText(en.orders.detail.field.po_number);
+    expect(po).not.toHaveAccessibleDescription(expect.stringContaining(f.hint.poRequired));
+    expect(screen.queryByText(f.hint.poRequired)).not.toBeInTheDocument();
+  });
+
   it("asks before discarding unsaved changes", async () => {
     await renderApp(`/orders/${ORDER_ID}?edit=1`, { backend: backendWith(detail(DRAFT)) });
     const user = userEvent.setup();
@@ -258,7 +314,7 @@ describe.each([
     expect(confirm).toHaveAccessibleDescription(a.confirmWithWarnings_one.replace("{{count}}", "1"));
     await user.click(confirm);
     expect(await screen.findByRole("heading", { level: 1, name: "FF-000009" })).toBeInTheDocument();
-    expect(screen.getByText(en.orders.notice.confirmed)).toBeInTheDocument();
+    expect(screen.getByText(en.orders.notice.confirmed.replace("{{code}}", "FF-000009"))).toBeInTheDocument();
     expect(body(backend, "POST", `/orders/${ORDER_ID}/confirm`)).toEqual({ expected_updated_at: "2026-12-12T10:00:00Z" });
   });
 
@@ -280,10 +336,23 @@ describe.each([
     const user = userEvent.setup();
 
     await user.click(await within(actionBar()).findByRole("button", { name: a.copy }));
-    expect(await screen.findByText("A new draft was copied from FF-000001. Fill in the windows and references and save it.")).toBeInTheDocument();
+    expect(await screen.findByText(en.orders.notice.copied.replace("{{code}}", "FF-000001"))).toBeInTheDocument();
     expect(currentLocation()).toBe(`/orders/${NEW_ID}?edit=1`);
     expect(screen.getByLabelText(en.orders.detail.field.pickup_earliest_date)).toHaveValue("");
     expect(screen.getAllByRole("group", { name: f.editActions })).toHaveLength(2);
+  });
+
+  it("copying a draft says so without an order code", async () => {
+    const backend = backendWith(detail(DRAFT));
+    const copy = detail({ ...DRAFT, id: NEW_ID });
+    backend.routes[`POST /orders/${ORDER_ID}/copy`] = () => json(copy, 201);
+    backend.routes[`GET /orders/${NEW_ID}`] = () => json(copy);
+    backend.routes[`GET /orders/${NEW_ID}/history`] = () => json(HISTORY);
+    await renderApp(`/orders/${ORDER_ID}`, { backend });
+    const user = userEvent.setup();
+
+    await user.click(await within(actionBar()).findByRole("button", { name: a.copy }));
+    expect(await screen.findByText(en.orders.notice.copiedDraft)).toBeInTheDocument();
   });
 
   it("cancel needs a reason and sends it", async () => {

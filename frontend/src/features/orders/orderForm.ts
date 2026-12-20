@@ -58,6 +58,10 @@ export interface PlaceChoice {
   booking_required: boolean;
   requires_pickup_reference: boolean;
   requires_delivery_reference: boolean;
+  /** Street address, postal code and type: known only for a place just found by search. */
+  address?: string | null;
+  postal_code?: string | null;
+  type?: string;
 }
 
 export interface WindowDraft {
@@ -374,6 +378,47 @@ export interface FormReading {
   invalid: string[];
 }
 
+/** A new line with nothing filled in: the form starts with one, so it is not sent (D130). */
+export function isBlankLine(line: LineDraft): boolean {
+  return (
+    line.id === null &&
+    !line.stackable &&
+    !line.odour_emitting &&
+    !line.odour_sensitive &&
+    line.pallet_type === "" &&
+    [
+      line.description,
+      line.package_type,
+      line.quantity,
+      line.inner_quantity,
+      line.inner_package_type,
+      line.length_cm,
+      line.width_cm,
+      line.height_cm,
+      line.weight_kg,
+      line.volume_m3,
+      line.declared_ldm,
+      line.declared_pallet_places,
+      line.marks,
+    ].every((v) => v.trim() === "")
+  );
+}
+
+/**
+ * The lines to send: blank new lines at the end are left out, unless an ADR line points to one,
+ * so the earlier lines keep their indexes and the server's finding paths still match the form.
+ */
+function sentLineCount(form: OrderForm): number {
+  const pointed = new Set(form.dangerous_goods.map((dg) => dg.line_index).filter((v) => v !== ""));
+  let count = form.lines.length;
+  while (count > 0) {
+    const last = form.lines[count - 1];
+    if (!last || !isBlankLine(last) || pointed.has(String(count - 1))) break;
+    count -= 1;
+  }
+  return count;
+}
+
 const INTEGER = /^-?\d+$/;
 const DECIMAL = /^-?\d+(\.\d+)?$/;
 
@@ -417,7 +462,7 @@ export function readForm(form: OrderForm): FormReading {
   if (amount !== null && currency !== "") declared = { amount, currency };
   else if ((amount !== null || currency !== "") && !invalid.includes("declared_value")) invalid.push("declared_value");
 
-  const lines = form.lines.map((line, i) => {
+  const lines = form.lines.slice(0, sentLineCount(form)).map((line, i) => {
     const base = `lines[${String(i)}]`;
     return {
       id: line.id,
@@ -535,7 +580,8 @@ export function isEditable(editable: readonly string[] | null | undefined, field
  * window's missing bound (`pickup.earliest`) → its date input (`pickup.earliest_date`).
  */
 export function fieldOfPath(path: string): string {
-  if (path.startsWith("declared_value")) return "declared_value";
+  // The amount input; the currency has its own (`declared_value_currency`).
+  if (path === "declared_value_cents") return "declared_value";
   if (/^(pickup|delivery)\.(earliest|latest)$/.test(path)) return `${path}_date`;
   return path;
 }

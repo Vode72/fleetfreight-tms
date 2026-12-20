@@ -566,9 +566,9 @@
     },
     "timeType": {
       "FIX": "FIX",
-      "TERMIN": "TERMIN",
+      "TERMIN": "Termin",
       "ETA": "ETA",
-      "TO_BE_AGREED": "Sovitaan"
+      "TO_BE_AGREED": "Sovittava"
     },
     "freightTerms": {
       "prepaid": "Prepaid (lähettäjä maksaa)",
@@ -695,7 +695,7 @@
         "coil_well": "Kelakouru",
         "tir_cable": "TIR-vaijeri",
         "top_loading": "Ylhäältä lastaus",
-        "customs_required": "Tulli",
+        "customs_required": "Tullattava",
         "declared_value": "Ilmoitettu arvo",
         "declared_value_cents": "Ilmoitettu arvo",
         "declared_value_currency": "Ilmoitetun arvon valuutta",
@@ -733,7 +733,7 @@
         "declared_ldm": "Ilmoitettu LDM",
         "declared_pallet_places": "Ilmoitetut lavapaikat",
         "stackable": "Pinottava",
-        "marks": "Merkinnät",
+        "marks": "Merkit ja numerot",
         "odour_emitting": "Hajua levittävä",
         "odour_sensitive": "Hajuherkkä",
         "ldm": "LDM",
@@ -751,10 +751,10 @@
         "limited_quantity": "Rajoitettu määrä (LQ)",
         "excepted_quantity": "Vapautettu määrä (EQ)",
         "line_index": "Rivi",
-        "temp_setpoint_c": "Asetusarvo (°C)",
+        "temp_setpoint_c": "Asetuslämpö (°C)",
         "temp_min_c": "Min (°C)",
         "temp_max_c": "Max (°C)",
-        "temp_tolerance_min": "Toleranssi (min)",
+        "temp_tolerance_min": "Sallittu ylitysaika (min)",
         "precool_required": "Esijäähdytys",
         "gdp": "GDP"
       },
@@ -802,7 +802,7 @@
       "delivery_latest_before_earliest": "Toimitus: viimeistään on ennen aikaisintaan-aikaa",
       "fix_days_differ": "FIX-toimitus: aikaisintaan ja viimeistään eri päivinä",
       "fix_clock_time_mismatch": "FIX-toimitus: kellonajat eivät täsmää",
-      "termin_needs_clock_time": "TERMIN-toimitus tarvitsee kellonajan",
+      "termin_needs_clock_time": "Termin-toimitus tarvitsee kellonajan",
       "pickup_time_skipped_by_dst": "Noutoaikaa ei ole (kesäaikasiirto)",
       "delivery_time_skipped_by_dst": "Toimitusaikaa ei ole (kesäaikasiirto)",
       "temperature_empty": "Lämpötilavaatimuksessa ei ole arvoja",
@@ -879,7 +879,7 @@
       "editActions": "Tallenna tai peruuta",
       "save": "Tallenna",
       "saveDraft": "Tallenna luonnos",
-      "cancelEdit": "Peruuta muokkaus",
+      "cancelEdit": "Sulje tallentamatta",
       "discardTitle": "Hylätäänkö muutokset?",
       "discardText": "Tekemiäsi muutoksia ei ole tallennettu.",
       "discard": "Hylkää muutokset",
@@ -906,7 +906,7 @@
       "hint": {
         "customerReferenceRequired": "Maksaja vaatii asiakkaan viitteen.",
         "poRequired": "Maksaja vaatii PO-numeron.",
-        "bookingRequired": "Paikka vaatii aikavarauksen.",
+        "bookingRequired": "Paikka vaatii aikavarauksen; varaus kirjataan tripin Nodelle.",
         "pickupReferenceRequired": "Paikka vaatii lastausviitteen.",
         "deliveryReferenceRequired": "Paikka vaatii purkuviitteen."
       },
@@ -921,7 +921,36 @@
       "subsidiaryHint": "Erota pilkuilla, esim. 6.1, 8",
       "addDangerousGood": "Lisää ADR-rivi",
       "removeDangerousGood": "Poista ADR-rivi {{n}}",
-      "temperatureRequired": "Lämpötilavaatimus"
+      "temperatureRequired": "Lämpötilavaatimus",
+      "placeType": {
+        "customer_site": "Asiakkaan paikka",
+        "terminal": "Terminaali",
+        "port": "Satama",
+        "depot": "Varikko",
+        "workshop": "Korjaamo",
+        "wash": "Pesupaikka",
+        "inspection": "Katsastusasema",
+        "parking": "Pysäköinti",
+        "rail_terminal": "Junaterminaali",
+        "fuel": "Tankkauspiste",
+        "customs_office": "Tullitoimipaikka",
+        "border_crossing": "Rajanylitys"
+      },
+      "lineField": {
+        "quantity": "Kpl",
+        "weight_kg": "Bruttopaino yhteensä (kg)",
+        "length_cm": "Kollin pituus (cm)",
+        "width_cm": "Kollin leveys (cm)",
+        "height_cm": "Kollin korkeus (cm)",
+        "declared_ldm": "Ilmoitettu LDM (rivi yhteensä)",
+        "volume_m3": "Tilavuus yhteensä (m³)",
+        "declared_pallet_places": "Ilmoitetut lavapaikat (rivi yhteensä)",
+        "inner_quantity": "Sisäpakkauksia (kpl)",
+        "inner_package_type": "Sisäpakkauksen tyyppi"
+      },
+      "palletHint": "Ilman mittoja LDM ja lavapaikat lasketaan lavatyypistä.",
+      "savedTotals": "Tallennettu yhteenveto",
+      "savedTotalsHint": "Viimeksi tallennetun mukaan: päivittyy tallennettaessa."
     },
     "actions": {
       "label": "Orderin toiminnot",
@@ -931,8 +960,8 @@
       "cancel": "Peruuta order",
       "delete": "Poista luonnos",
       "confirmReady": "Ei löydöksiä: vahvistus antaa orderille tilauskoodin.",
-      "confirmWithWarnings_one": "Yllä {{count}} varoitus: vahvistus on sinun päätöksesi, erillistä kuittausta ei ole.",
-      "confirmWithWarnings_other": "Yllä {{count}} varoitusta: vahvistus on sinun päätöksesi, erillistä kuittausta ei ole.",
+      "confirmWithWarnings_one": "Yllä {{count}} varoitus: tarkista se ennen vahvistusta.",
+      "confirmWithWarnings_other": "Yllä {{count}} varoitusta: tarkista ne ennen vahvistusta.",
       "confirmBlocked_one": "Yllä {{count}} estävä löydös: korjaa se ennen vahvistusta.",
       "confirmBlocked_other": "Yllä {{count}} estävää löydöstä: korjaa ne ennen vahvistusta.",
       "deleteTitle": "Poistetaanko luonnos?",
@@ -945,11 +974,12 @@
     },
     "notice": {
       "created": "Luonnos tallennettu.",
-      "copied": "Uusi luonnos monistettiin orderista {{code}}. Täytä aikaikkunat ja viitteet ja tallenna.",
+      "copied": "Uusi luonnos monistettiin orderista {{code}}. Täytä aikaikkunat ja viitteet ja tallenna; poista luonnos, jos et tarvitse sitä.",
       "deleted": "Luonnos poistettiin.",
       "saved": "Muutokset tallennettu.",
-      "confirmed": "Order vahvistettu.",
-      "cancelled": "Order peruttu."
+      "confirmed": "Order vahvistettu: {{code}}.",
+      "cancelled": "Order peruttu.",
+      "copiedDraft": "Uusi luonnos monistettiin. Täytä aikaikkunat ja viitteet ja tallenna; poista luonnos, jos et tarvitse sitä."
     },
     "problem": {
       "stale": "Order on muuttunut sen jälkeen, kun avasit sen. Lataa se uudelleen nähdäksesi uusimman version; tallentamattomat muutoksesi menetetään.",

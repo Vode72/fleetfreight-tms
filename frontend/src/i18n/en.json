@@ -733,7 +733,7 @@
         "declared_ldm": "Declared LDM",
         "declared_pallet_places": "Declared pallet places",
         "stackable": "Stackable",
-        "marks": "Marks",
+        "marks": "Marks and numbers",
         "odour_emitting": "Emits odour",
         "odour_sensitive": "Odour sensitive",
         "ldm": "LDM",
@@ -754,7 +754,7 @@
         "temp_setpoint_c": "Setpoint (°C)",
         "temp_min_c": "Min (°C)",
         "temp_max_c": "Max (°C)",
-        "temp_tolerance_min": "Tolerance (min)",
+        "temp_tolerance_min": "Allowed excursion (min)",
         "precool_required": "Pre-cooling",
         "gdp": "GDP"
       },
@@ -879,7 +879,7 @@
       "editActions": "Save or cancel",
       "save": "Save",
       "saveDraft": "Save draft",
-      "cancelEdit": "Cancel editing",
+      "cancelEdit": "Close without saving",
       "discardTitle": "Discard changes?",
       "discardText": "The changes you made are not saved.",
       "discard": "Discard changes",
@@ -906,7 +906,7 @@
       "hint": {
         "customerReferenceRequired": "The payer requires the customer's reference.",
         "poRequired": "The payer requires a PO number.",
-        "bookingRequired": "The location requires a time slot booking.",
+        "bookingRequired": "The place needs a time slot booking; it is recorded on the trip's stop.",
         "pickupReferenceRequired": "The location requires a loading reference.",
         "deliveryReferenceRequired": "The location requires an unloading reference."
       },
@@ -921,7 +921,36 @@
       "subsidiaryHint": "Separate with commas, e.g. 6.1, 8",
       "addDangerousGood": "Add ADR line",
       "removeDangerousGood": "Remove ADR line {{n}}",
-      "temperatureRequired": "Temperature requirement"
+      "temperatureRequired": "Temperature requirement",
+      "placeType": {
+        "customer_site": "Customer site",
+        "terminal": "Terminal",
+        "port": "Port",
+        "depot": "Depot",
+        "workshop": "Workshop",
+        "wash": "Wash",
+        "inspection": "Inspection station",
+        "parking": "Parking",
+        "rail_terminal": "Rail terminal",
+        "fuel": "Fuel station",
+        "customs_office": "Customs office",
+        "border_crossing": "Border crossing"
+      },
+      "lineField": {
+        "quantity": "Packages (pcs)",
+        "weight_kg": "Gross weight, line total (kg)",
+        "length_cm": "Package length (cm)",
+        "width_cm": "Package width (cm)",
+        "height_cm": "Package height (cm)",
+        "declared_ldm": "Declared LDM, line total",
+        "volume_m3": "Volume, line total (m³)",
+        "declared_pallet_places": "Declared pallet places, line total",
+        "inner_quantity": "Inner packages (pcs)",
+        "inner_package_type": "Inner package type"
+      },
+      "palletHint": "Without dimensions, LDM and pallet places come from the pallet type.",
+      "savedTotals": "Saved totals",
+      "savedTotalsHint": "As last saved: updates when you save."
     },
     "actions": {
       "label": "Order actions",
@@ -931,8 +960,8 @@
       "cancel": "Cancel order",
       "delete": "Delete draft",
       "confirmReady": "No findings: confirming gives the order its order code.",
-      "confirmWithWarnings_one": "{{count}} warning above: confirming is your decision, there is no separate acknowledgement.",
-      "confirmWithWarnings_other": "{{count}} warnings above: confirming is your decision, there is no separate acknowledgement.",
+      "confirmWithWarnings_one": "{{count}} warning above: check it before confirming.",
+      "confirmWithWarnings_other": "{{count}} warnings above: check them before confirming.",
       "confirmBlocked_one": "{{count}} blocking finding above: fix it before confirming.",
       "confirmBlocked_other": "{{count}} blocking findings above: fix them before confirming.",
       "deleteTitle": "Delete the draft?",
@@ -945,11 +974,12 @@
     },
     "notice": {
       "created": "Draft saved.",
-      "copied": "A new draft was copied from {{code}}. Fill in the windows and references and save it.",
+      "copied": "A new draft was copied from {{code}}. Fill in the windows and references and save it; delete it if you do not need it.",
       "deleted": "The draft was deleted.",
       "saved": "Changes saved.",
-      "confirmed": "Order confirmed.",
-      "cancelled": "Order cancelled."
+      "confirmed": "Order confirmed: {{code}}.",
+      "cancelled": "Order cancelled.",
+      "copiedDraft": "A new draft was copied. Fill in the windows and references and save it; delete it if you do not need it."
     },
     "problem": {
       "stale": "The order has changed since you opened it. Reload it to see the latest version; your unsaved changes are lost.",

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { CUSTOMER_ID, detail, MILL_ID, WAREHOUSE_ID } from "./fixtures";
-import { emptyForm, fieldElementId, findingsAt, findingsUnder, formFromDetail, isEditable, readForm } from "./orderForm";
+import { emptyDangerousGood, emptyForm, emptyLine, fieldElementId, findingsAt, findingsUnder, formFromDetail, isEditable, readForm } from "./orderForm";
 import { problemOf } from "./problems";
 
 describe("order form conversions", () => {
@@ -52,6 +52,48 @@ describe("order form conversions", () => {
       quantity: "40.000",
       transport_category: 3,
     });
+  });
+
+  it("leaves out the blank new lines at the end, so an empty line never counts as a goods line (D130)", () => {
+    const customer = { id: CUSTOMER_ID, name: "Demo Paper Oy", archived: false, po_required: false, customer_reference_required: false };
+    const filled = { ...emptyLine(), quantity: "20", pallet_type: "EUR" as const };
+    const base = { ...emptyForm(), customer, payer: customer };
+    expect(readForm(base).input?.lines).toEqual([]);
+    expect(readForm({ ...base, lines: [filled, emptyLine(), emptyLine()] }).input?.lines).toHaveLength(1);
+    // A blank line between filled ones keeps its place, so the indexes still match the form.
+    expect(readForm({ ...base, lines: [emptyLine(), filled] }).input?.lines).toHaveLength(2);
+    // A blank line that an ADR line points to is sent, and so is a saved one (it has an id).
+    const pointed = { ...base, lines: [filled, emptyLine()], dangerous_goods: [{ ...emptyDangerousGood(), line_index: "1" }] };
+    expect(readForm(pointed).input?.lines).toHaveLength(2);
+    expect(readForm({ ...base, lines: [{ ...emptyLine(), id: "00000000-0000-4000-8000-0000000000aa" }] }).input?.lines).toHaveLength(1);
+  });
+
+  it("an unchanged delivered order is sent back as it was saved, so no field counts as changed (D138)", () => {
+    const order = detail({
+      status: "delivered",
+      po_number: "DEMO-PO-1",
+      note_internal: "  keep spaces  ",
+      incoterms: "DAP",
+      temperature: { temp_setpoint_c: "4.0", temp_min_c: null, temp_max_c: null, temp_tolerance_min: null, precool_required: false, gdp: true },
+    });
+    const { input } = readForm(formFromDetail(order));
+    if (!input) throw new Error("the form reads");
+    const sent = input as unknown as Record<string, unknown>;
+    const saved = order as unknown as Record<string, unknown>;
+    const ignored = new Set(["pickup", "delivery", "lines", "dangerous_goods", "temperature", "declared_value"]);
+    for (const [name, value] of Object.entries(sent)) {
+      if (!ignored.has(name)) expect([name, value]).toEqual([name, saved[name]]);
+    }
+    expect(input.declared_value).toEqual(order.declared_value);
+    expect(input.temperature).toEqual(order.temperature);
+    // Clock times lose only the seconds the API adds back (06:00 = 06:00:00).
+    expect(input.pickup).toEqual({ earliest_date: "2026-12-15", earliest_time: "06:00", latest_date: "2026-12-15", latest_time: "12:00" });
+    const [line] = order.lines;
+    if (!line) throw new Error("fixture has a line");
+    // Every input field of the line as stored (the computed ones are not sent).
+    const sentLine = input.lines[0] ?? {};
+    for (const [name, value] of Object.entries(sentLine)) expect([name, value]).toEqual([name, (line as Record<string, unknown>)[name]]);
+    expect(Object.keys(sentLine)).toHaveLength(18);
   });
 
   it("names the inputs that are not numbers and sends nothing then", () => {

@@ -4,7 +4,7 @@ import { useTranslation } from "react-i18next";
 import { api } from "../../api/client";
 import { CheckInput, FindingMessages, FormContext, SelectInput, TextArea, TextInput } from "./FormFields";
 import { DangerousGoodsEditor, LineEditor, TemperatureEditor } from "./GoodsEditors";
-import { fieldLabel } from "./labels";
+import { fieldLabel, placeTypeLabel } from "./labels";
 import { LookupField } from "./LookupField";
 import {
   FREIGHT_TERMS,
@@ -56,6 +56,9 @@ async function searchPlaces(search: string, signal: AbortSignal): Promise<PlaceO
     city: p.city,
     country: p.country,
     timezone: p.timezone,
+    address: p.address,
+    postal_code: p.postal_code,
+    type: p.type,
     booking_required: p.booking_required,
     requires_pickup_reference: p.requires_pickup_reference,
     requires_delivery_reference: p.requires_delivery_reference,
@@ -73,7 +76,6 @@ function searchContacts(customerId: string) {
   };
 }
 
-const placeText = (p: PlaceChoice) => [p.city, p.country].filter(Boolean).join(", ");
 
 function Section({ id, title, children }: { id: string; title: string; children: ReactNode }) {
   return (
@@ -132,6 +134,20 @@ const enumOptions = <V extends string>(values: readonly V[], label: (v: V) => st
  */
 export function OrderFormSections({ form, setForm }: { form: Form; setForm: (update: (form: Form) => Form) => void }) {
   const { t } = useTranslation();
+  const { findings } = useContext(FormContext);
+  // A field's flag hint gives way to the server's finding on the same field, so it is not said twice.
+  const fieldHints = (path: string, items: (string | false | null | undefined)[]) =>
+    findingsAt(findings, path).length > 0 ? undefined : hints(items);
+  // The street address tells apart a customer's sites in one city (shown when the search gave it).
+  const placeText = (p: PlaceChoice) =>
+    [
+      placeTypeLabel(t, p.type),
+      p.address,
+      [p.postal_code, p.city].filter(Boolean).join(" "),
+      p.country,
+    ]
+      .filter(Boolean)
+      .join(", ");
   const label = (field: string) => fieldLabel(t, field);
   const set = (patch: Partial<Form>) => {
     setForm((f) => ({ ...f, ...patch }));
@@ -174,7 +190,11 @@ export function OrderFormSections({ form, setForm }: { form: Form; setForm: (upd
             describe={(c) => ("place" in c ? c.place : null)}
             onChange={(c) => {
               setForm((f) => {
-                const next: Form = { ...f, customer: c, contact: c?.id === f.customer?.id ? f.contact : null };
+                const same = c?.id === f.customer?.id;
+                const next: Form = { ...f, customer: c, contact: same ? f.contact : null };
+                // A derived payer follows the orderer: the server derives it again on save, so the
+                // old one (and its flags as hints) no longer applies (D130, D138).
+                if (!same && f.payer_source === "derived") next.payer = null;
                 // POST fills it too (D80); the form shows the orderer's default at once.
                 if (c && "default_delivery_time_type" in c && c.default_delivery_time_type && f.delivery_time_type === "")
                   next.delivery_time_type = c.default_delivery_time_type;
@@ -251,7 +271,7 @@ export function OrderFormSections({ form, setForm }: { form: Form; setForm: (upd
             label={label("customer_reference")}
             value={form.customer_reference}
             maxLength={100}
-            hint={hints([billed?.customer_reference_required && t("orders.form.hint.customerReferenceRequired")])}
+            hint={fieldHints("customer_reference", [billed?.customer_reference_required && t("orders.form.hint.customerReferenceRequired")])}
             onChange={(v) => {
               set({ customer_reference: v });
             }}
@@ -261,7 +281,7 @@ export function OrderFormSections({ form, setForm }: { form: Form; setForm: (upd
             label={label("po_number")}
             value={form.po_number}
             maxLength={100}
-            hint={hints([billed?.po_required && t("orders.form.hint.poRequired")])}
+            hint={fieldHints("po_number", [billed?.po_required && t("orders.form.hint.poRequired")])}
             onChange={(v) => {
               set({ po_number: v });
             }}
@@ -346,7 +366,7 @@ export function OrderFormSections({ form, setForm }: { form: Form; setForm: (upd
               label={label("pickup_reference")}
               value={form.pickup_reference}
               maxLength={100}
-              hint={hints([pickup?.requires_pickup_reference && t("orders.form.hint.pickupReferenceRequired")])}
+              hint={fieldHints("pickup_reference", [pickup?.requires_pickup_reference && t("orders.form.hint.pickupReferenceRequired")])}
               onChange={(v) => {
                 set({ pickup_reference: v });
               }}
@@ -410,7 +430,7 @@ export function OrderFormSections({ form, setForm }: { form: Form; setForm: (upd
               label={label("delivery_reference")}
               value={form.delivery_reference}
               maxLength={100}
-              hint={hints([delivery?.requires_delivery_reference && t("orders.form.hint.deliveryReferenceRequired")])}
+              hint={fieldHints("delivery_reference", [delivery?.requires_delivery_reference && t("orders.form.hint.deliveryReferenceRequired")])}
               onChange={(v) => {
                 set({ delivery_reference: v });
               }}
@@ -469,7 +489,7 @@ export function OrderFormSections({ form, setForm }: { form: Form; setForm: (upd
             }}
           />
           <TextInput
-            path="declared_value.currency"
+            path="declared_value_currency"
             rule="declared_value"
             label={t("orders.form.declaredCurrency")}
             value={form.declared_currency}

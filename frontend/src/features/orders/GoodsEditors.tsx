@@ -2,7 +2,7 @@ import { useContext } from "react";
 import { useTranslation } from "react-i18next";
 
 import { CheckInput, FindingMessages, FormContext, SelectInput, TextInput } from "./FormFields";
-import { fieldLabel } from "./labels";
+import { fieldLabel, lineFieldLabel } from "./labels";
 import {
   emptyDangerousGood,
   emptyLine,
@@ -27,10 +27,36 @@ function RowFindings({ prefix }: { prefix: string }) {
   return <FindingMessages findings={rowOnly} />;
 }
 
-const LINE_TEXT = ["description", "package_type", "inner_package_type", "marks"] as const;
-const LINE_INTEGERS = ["quantity", "inner_quantity", "length_cm", "width_cm", "height_cm", "declared_pallet_places"] as const;
-const LINE_DECIMALS = ["weight_kg", "volume_m3", "declared_ldm"] as const;
-const LINE_FLAGS = ["stackable", "odour_emitting", "odour_sensitive"] as const;
+/**
+ * A line's fields in the order they are keyed in from a transport order: count and packaging,
+ * description, gross weight, package dimensions, the line's declared totals, inner packages,
+ * marks and numbers, odour (D136: weight is the line's gross total, dimensions per package).
+ */
+type LineFieldSpec =
+  | { kind: "text"; name: "description" | "package_type" | "inner_package_type" | "marks"; max: number; wide?: boolean }
+  | { kind: "integer" | "decimal"; name: "quantity" | "inner_quantity" | "length_cm" | "width_cm" | "height_cm" | "declared_pallet_places" | "weight_kg" | "volume_m3" | "declared_ldm" }
+  | { kind: "pallet" }
+  | { kind: "flag"; name: "stackable" | "odour_emitting" | "odour_sensitive" };
+
+const LINE_FIELDS: LineFieldSpec[] = [
+  { kind: "integer", name: "quantity" },
+  { kind: "pallet" },
+  { kind: "text", name: "package_type", max: 30 },
+  { kind: "flag", name: "stackable" },
+  { kind: "text", name: "description", max: 2000, wide: true },
+  { kind: "decimal", name: "weight_kg" },
+  { kind: "integer", name: "length_cm" },
+  { kind: "integer", name: "width_cm" },
+  { kind: "integer", name: "height_cm" },
+  { kind: "decimal", name: "declared_ldm" },
+  { kind: "decimal", name: "volume_m3" },
+  { kind: "integer", name: "declared_pallet_places" },
+  { kind: "integer", name: "inner_quantity" },
+  { kind: "text", name: "inner_package_type", max: 30 },
+  { kind: "text", name: "marks", max: 2000, wide: true },
+  { kind: "flag", name: "odour_emitting" },
+  { kind: "flag", name: "odour_sensitive" },
+];
 
 /**
  * Rivieditori (D130): one card per line with every line field. Adding and removing lines follows
@@ -41,7 +67,7 @@ export function LineEditor({ form, setForm }: { form: OrderForm; setForm: SetFor
   const { t } = useTranslation();
   const ctx = useContext(FormContext);
   const structural = !ctx.busy && isEditable(ctx.editable, "lines");
-  const label = (name: string) => fieldLabel(t, name);
+  const label = (name: string) => lineFieldLabel(t, name);
 
   const setLine = (index: number, patch: Partial<LineDraft>) => {
     setForm((f) => ({ ...f, lines: f.lines.map((line, i) => (i === index ? { ...line, ...patch } : line)) }));
@@ -75,69 +101,54 @@ export function LineEditor({ form, setForm }: { form: OrderForm; setForm: SetFor
                 <legend>{title}</legend>
                 <RowFindings prefix={base} />
                 <div className="order-editor-grid">
-                  {LINE_TEXT.map((name) => (
-                    <TextInput
-                      key={name}
-                      path={`${base}.${name}`}
-                      rule={`lines.${name}`}
-                      label={label(name)}
-                      value={line[name]}
-                      maxLength={name === "description" || name === "marks" ? 2000 : 30}
-                      wide={name === "description"}
-                      onChange={(v) => {
-                        setLine(index, { [name]: v });
-                      }}
-                    />
-                  ))}
-                  {LINE_INTEGERS.map((name) => (
-                    <TextInput
-                      key={name}
-                      path={`${base}.${name}`}
-                      rule={`lines.${name}`}
-                      label={label(name)}
-                      value={line[name]}
-                      inputMode="numeric"
-                      onChange={(v) => {
-                        setLine(index, { [name]: v });
-                      }}
-                    />
-                  ))}
-                  {LINE_DECIMALS.map((name) => (
-                    <TextInput
-                      key={name}
-                      path={`${base}.${name}`}
-                      rule={`lines.${name}`}
-                      label={label(name)}
-                      value={line[name]}
-                      inputMode="decimal"
-                      onChange={(v) => {
-                        setLine(index, { [name]: v });
-                      }}
-                    />
-                  ))}
-                  <SelectInput
-                    path={`${base}.pallet_type`}
-                    rule="lines.pallet_type"
-                    label={label("pallet_type")}
-                    value={line.pallet_type}
-                    emptyLabel={t("orders.none")}
-                    options={PALLET_TYPES.map((v) => ({ value: v, label: t(`orders.palletType.${v}`) }))}
-                    onChange={(v) => {
-                      setLine(index, { pallet_type: v });
-                    }}
-                  />
-                  {LINE_FLAGS.map((name) => (
-                    <CheckInput
-                      key={name}
-                      path={`${base}.${name}`}
-                      rule={`lines.${name}`}
-                      label={label(name)}
-                      checked={line[name]}
-                      onChange={(v) => {
-                        setLine(index, { [name]: v });
-                      }}
-                    />
-                  ))}
+                  {LINE_FIELDS.map((spec) => {
+                    if (spec.kind === "pallet") {
+                      return (
+                        <SelectInput
+                          key="pallet_type"
+                          path={`${base}.pallet_type`}
+                          rule="lines.pallet_type"
+                          label={label("pallet_type")}
+                          value={line.pallet_type}
+                          emptyLabel={t("orders.none")}
+                          hint={t("orders.form.palletHint")}
+                          options={PALLET_TYPES.map((v) => ({ value: v, label: t(`orders.palletType.${v}`) }))}
+                          onChange={(v) => {
+                            setLine(index, { pallet_type: v });
+                          }}
+                        />
+                      );
+                    }
+                    if (spec.kind === "flag") {
+                      return (
+                        <CheckInput
+                          key={spec.name}
+                          path={`${base}.${spec.name}`}
+                          rule={`lines.${spec.name}`}
+                          label={label(spec.name)}
+                          checked={line[spec.name]}
+                          onChange={(v) => {
+                            setLine(index, { [spec.name]: v });
+                          }}
+                        />
+                      );
+                    }
+                    return (
+                      <TextInput
+                        key={spec.name}
+                        path={`${base}.${spec.name}`}
+                        rule={`lines.${spec.name}`}
+                        label={label(spec.name)}
+                        value={line[spec.name]}
+                        maxLength={spec.kind === "text" ? spec.max : undefined}
+                        wide={spec.kind === "text" && spec.wide}
+                        inputMode={spec.kind === "integer" ? "numeric" : spec.kind === "decimal" ? "decimal" : undefined}
+                        onChange={(v) => {
+                          setLine(index, { [spec.name]: v });
+                        }}
+                      />
+                    );
+                  })}
                 </div>
                 {structural && (
                   <button

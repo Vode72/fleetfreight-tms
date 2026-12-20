@@ -2,7 +2,7 @@ import type { TFunction } from "i18next";
 import { useTranslation } from "react-i18next";
 
 import en from "../../i18n/en.json";
-import { fieldLabel } from "./labels";
+import { fieldLabel, lineFieldLabel } from "./labels";
 import { fieldOfPath } from "./orderForm";
 import type { Problem } from "./problems";
 
@@ -12,7 +12,7 @@ type StatusKey = keyof typeof en.orders.status;
 
 const has = <K extends string>(table: Record<K, string>, key: string): key is K => Object.hasOwn(table, key);
 
-/** `lines[0].weight_kg` → "No. 1: Weight (kg)"; `lines.weight_kg` → "No.: Weight (kg)"; `lines` → "Lines". */
+/** `lines[0].weight_kg` → "No. 1: Gross weight, line total (kg)"; `lines.weight_kg` → "No.: Gross weight, line total (kg)"; `lines` → "Lines". */
 export function pathLabel(t: TFunction, finding: string): string {
   const path = fieldOfPath(finding);
   const row = /^(lines|dangerous_goods)(?:\[(\d+)\])?\.?(.*)$/.exec(path);
@@ -22,14 +22,14 @@ export function pathLabel(t: TFunction, finding: string): string {
     if (index === undefined && rest === "") return t(group === "lines" ? "orders.detail.lines" : "orders.detail.dangerousGoods");
     const groupLabel = group === "lines" ? fieldLabel(t, "line_no") : t("orders.form.dangerousGoodShort");
     const head = index === undefined ? groupLabel : `${groupLabel} ${String(Number(index) + 1)}`;
-    return rest ? `${head}: ${fieldLabel(t, rest)}` : head;
+    return rest ? `${head}: ${group === "lines" ? lineFieldLabel(t, rest) : fieldLabel(t, rest)}` : head;
   }
   // A stop's own findings are about its place or its window (D80, D120).
   if (path === "pickup" || path === "delivery") return t(`orders.columns.${path}`);
   const [head = path, tail] = path.split(".");
   if (head === "temperature") return tail ? `${t("orders.detail.temperature")}: ${fieldLabel(t, tail)}` : t("orders.detail.temperature");
   if ((head === "pickup" || head === "delivery") && tail) return fieldLabel(t, `${head}_${tail}`);
-  return fieldLabel(t, head.startsWith("declared_value") ? "declared_value" : head);
+  return fieldLabel(t, head);
 }
 
 const status = (t: TFunction, value: string) => (has<StatusKey>(en.orders.status, value) ? t(`orders.status.${value}`) : value);

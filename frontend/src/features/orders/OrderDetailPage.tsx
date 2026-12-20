@@ -33,7 +33,7 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 /** What the page tells after an action that leaves it (router state). */
 export interface OrderNotice {
-  notice: "created" | "copied" | "deleted";
+  notice: "created" | "copied" | "copiedDraft" | "deleted";
   code?: string | null;
 }
 
@@ -257,7 +257,7 @@ function OrderScreen({ initial, onReload }: { initial: OrderDetail | null; onRel
         case "copy": {
           const result = await api.POST("/orders/{order_id}/copy", { params: { path } });
           if (result.data) {
-            void navigate(`/orders/${result.data.id}?edit=1`, { state: { notice: "copied", code: order.order_code } satisfies OrderNotice });
+            void navigate(`/orders/${result.data.id}?edit=1`, { state: { notice: order.order_code ? "copied" : "copiedDraft", code: order.order_code } satisfies OrderNotice });
             return true;
           }
           fail(result.response.status, result.error);
@@ -316,7 +316,10 @@ function OrderScreen({ initial, onReload }: { initial: OrderDetail | null; onRel
       <OrderHeader order={order} title={t("orders.form.newTitle")} />
       {notice && (
         <p role="status" className="order-notice">
-          {t(`orders.notice.${notice}`, { code: (location.state as OrderNotice | null)?.code ?? "" })}
+          {t(`orders.notice.${notice}`, {
+            // The order code is told to the customer, so the confirmation shows it.
+            code: (notice === "confirmed" ? order?.order_code : (location.state as OrderNotice | null)?.code) ?? "",
+          })}
         </p>
       )}
       <FindingsPanel order={order} findings={findings} editing={editing} />
@@ -340,6 +343,12 @@ function OrderScreen({ initial, onReload }: { initial: OrderDetail | null; onRel
               }}
             />
           </form>
+          {order && (
+            <Section id="order-saved-totals" title={t("orders.form.savedTotals")}>
+              <p className="order-hint">{t("orders.form.savedTotalsHint")}</p>
+              <GoodsTotals order={order} />
+            </Section>
+          )}
           {editBar}
         </FormContext.Provider>
       ) : (
@@ -668,12 +677,43 @@ function FindingsPanel({ order, findings, editing }: { order: OrderDetail | null
   );
 }
 
+/** The order's totals as the server last computed them (D136); the form never recomputes them. */
+function GoodsTotals({ order }: { order: OrderDetail }) {
+  const { t } = useTranslation();
+  const f = useFormat();
+  const m = order.metrics;
+  return (
+    <>
+      <Fields
+        items={[
+          [t("orders.detail.metrics.quantity"), f.integer(m.quantity)],
+          [t("orders.detail.metrics.actual_weight_kg"), f.decimal(m.actual_weight_kg)],
+          [t("orders.detail.metrics.ldm"), f.decimal(m.ldm)],
+          [t("orders.detail.metrics.volume_m3"), f.decimal(m.volume_m3)],
+          [t("orders.detail.metrics.pallet_places"), f.integer(m.pallet_places)],
+          [t("orders.detail.metrics.chargeable_weight_kg"), f.decimal(m.chargeable_weight_kg)],
+          [t("orders.detail.metrics.suggested_load_type"), f.text(m.suggested_load_type)],
+        ]}
+      />
+      {(m.lines_without_weight > 0 || m.lines_without_ldm > 0) && (
+        <p className="order-hint">
+          {[
+            m.lines_without_weight > 0 && t("orders.detail.metrics.lines_without_weight", { count: m.lines_without_weight }),
+            m.lines_without_ldm > 0 && t("orders.detail.metrics.lines_without_ldm", { count: m.lines_without_ldm }),
+          ]
+            .filter(Boolean)
+            .join(" · ")}
+        </p>
+      )}
+    </>
+  );
+}
+
 function GoodsSection({ order }: { order: OrderDetail }) {
   const { t } = useTranslation();
   const f = useFormat();
   const phone = useMediaQuery(PHONE_QUERY);
   const label = (field: string) => fieldLabel(t, field);
-  const m = order.metrics;
   const requirements = (
     ["tail_lift", "xl_certified", "coil_well", "tir_cable", "top_loading", "customs_required"] as const
   )
@@ -762,27 +802,7 @@ function GoodsSection({ order }: { order: OrderDetail }) {
       )}
 
       <h3>{t("orders.detail.totals")}</h3>
-      <Fields
-        items={[
-          [t("orders.detail.metrics.quantity"), f.integer(m.quantity)],
-          [t("orders.detail.metrics.actual_weight_kg"), f.decimal(m.actual_weight_kg)],
-          [t("orders.detail.metrics.ldm"), f.decimal(m.ldm)],
-          [t("orders.detail.metrics.volume_m3"), f.decimal(m.volume_m3)],
-          [t("orders.detail.metrics.pallet_places"), f.integer(m.pallet_places)],
-          [t("orders.detail.metrics.chargeable_weight_kg"), f.decimal(m.chargeable_weight_kg)],
-          [t("orders.detail.metrics.suggested_load_type"), f.text(m.suggested_load_type)],
-        ]}
-      />
-      {(m.lines_without_weight > 0 || m.lines_without_ldm > 0) && (
-        <p className="order-hint">
-          {[
-            m.lines_without_weight > 0 && t("orders.detail.metrics.lines_without_weight", { count: m.lines_without_weight }),
-            m.lines_without_ldm > 0 && t("orders.detail.metrics.lines_without_ldm", { count: m.lines_without_ldm }),
-          ]
-            .filter(Boolean)
-            .join(" · ")}
-        </p>
-      )}
+      <GoodsTotals order={order} />
 
       {order.dangerous_goods.length > 0 && (
         <>
