@@ -1,17 +1,26 @@
-import { useCallback, useMemo, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
-import { Link, useParams } from "react-router";
+import { Link, useLocation, useNavigate, useParams, useSearchParams } from "react-router";
 
 import { api } from "../../api/client";
 import type { components } from "../../api/schema";
+import { useAuth } from "../../auth/useAuth";
+import { hasRole } from "../../auth/roles";
 import { PHONE_QUERY, useMediaQuery } from "../../layout/useMediaQuery";
+import { ConfirmPanel } from "../registers/EditPanel";
 import { formatDecimal, formatInteger, formatRange } from "../registers/format";
 import "../registers/registers.css";
 import { formatDate, formatWindow } from "./format";
+import { FormContext } from "./FormFields";
 import { fieldLabel, findingLabel, payerWarningLabel } from "./labels";
+import { OrderActions, type ActionName } from "./OrderActions";
+import { OrderFormSections } from "./OrderForm";
+import { emptyForm, fieldElementId, formFromDetail, readForm, type OrderForm } from "./orderForm";
 import { OrderHistory } from "./OrderHistory";
 import { OrderMarks, StatusBadge } from "./OrderMarks";
 import "./orders.css";
+import { pathLabel, ProblemNotice } from "./ProblemNotice";
+import { problemOf, type Problem } from "./problems";
 import { useLoad } from "./useLoad";
 
 type OrderDetail = components["schemas"]["OrderDetail"];
@@ -22,15 +31,31 @@ type OrderLine = components["schemas"]["OrderLineOut"];
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
+/** What the page tells after an action that leaves it (router state). */
+export interface OrderNotice {
+  notice: "created" | "copied" | "deleted";
+  code?: string | null;
+}
+
+function useCanWrite(): boolean {
+  const { user } = useAuth();
+  return hasRole(user, ["admin", "planner"]);
+}
+
 /**
- * Orderin avausnäkymä, read only (D130 thin v1, 2C-1c-1): header with marks, findings panel and
- * the sections Basics, Pickup and delivery, Goods and History on one page. Editing and the
- * actions (confirm, copy, cancel, delete) come with the form in 2C-1c-2.
+ * Orderin avausnäkymä (D130 thin v1): the header with marks, the findings panel, the actions and the
+ * sections Basics, Pickup and delivery, Goods and History on one page. The same page creates
+ * (`/orders/new`) and edits (Muokkaa, or `?edit=1` after Monista) the order; admins and planners
+ * write, viewers read (the API's `actions` do not know the role).
  */
 export function OrderDetailPage() {
   const { t } = useTranslation();
   const { orderId = "" } = useParams();
+  const canWrite = useCanWrite();
+  const isNew = orderId === "new";
   const valid = UUID.test(orderId);
+  // A reload after a refusal remounts the order with what the server has now.
+  const [generation, setGeneration] = useState(0);
 
   const loader = useCallback(
     async (signal: AbortSignal): Promise<OrderDetail | null> => {
@@ -45,31 +70,307 @@ export function OrderDetailPage() {
     },
     [orderId, valid],
   );
-  const { state, retry } = useLoad(orderId, loader);
+  const { state, retry } = useLoad(isNew ? "new" : `${orderId}#${String(generation)}`, loader);
+  const reload = useCallback(() => {
+    setGeneration((g) => g + 1);
+  }, []);
 
   return (
     <div className="order-detail">
       <Link to="/orders" className="order-back">
         {t("orders.detail.back")}
       </Link>
-      {state.status === "loading" && (
-        <p role="status" className="muted">
-          {t("orders.detail.loading")}
+      {isNew ? (
+        canWrite ? (
+          <OrderScreen key="new" initial={null} onReload={reload} />
+        ) : (
+          <p role="alert">{t("orders.problem.forbidden")}</p>
+        )
+      ) : (
+        <>
+          {state.status === "loading" && (
+            <p role="status" className="muted">
+              {t("orders.detail.loading")}
+            </p>
+          )}
+          {state.status === "error" &&
+            (state.notFound ? (
+              <p role="alert">{t("orders.detail.notFound")}</p>
+            ) : (
+              <div role="alert" className="register-error">
+                <span>{t("orders.detail.error")}</span>
+                <button type="button" onClick={retry}>
+                  {t("orders.retry")}
+                </button>
+              </div>
+            ))}
+          {state.status === "ok" && <OrderScreen key={`${orderId}#${String(generation)}`} initial={state.data} onReload={reload} />}
+        </>
+      )}
+    </div>
+  );
+}
+
+/** Warns before the page is left with unsaved changes (closing or reloading the tab). */
+function useLeaveWarning(active: boolean) {
+  useEffect(() => {
+    if (!active) return;
+    const warn = (event: BeforeUnloadEvent) => {
+      event.preventDefault();
+    };
+    window.addEventListener("beforeunload", warn);
+    return () => {
+      window.removeEventListener("beforeunload", warn);
+    };
+  }, [active]);
+}
+
+/**
+ * One order: read or edit. `initial` null = a new order. The order shown is replaced by each
+ * answer the API gives, so a save or an action needs no reload.
+ */
+function OrderScreen({ initial, onReload }: { initial: OrderDetail | null; onReload: () => void }) {
+  const { t } = useTranslation();
+  const navigate = useNavigate();
+  const location = useLocation();
+  const [searchParams, setSearchParams] = useSearchParams();
+  const canWrite = useCanWrite();
+  const [order, setOrder] = useState<OrderDetail | null>(initial);
+  const startEditing = initial === null || (canWrite && initial.actions.can_edit && searchParams.get("edit") === "1");
+  const [form, setForm] = useState<OrderForm | null>(() => (startEditing ? (initial ? formFromDetail(initial) : emptyForm()) : null));
+  const [pristine, setPristine] = useState(() => (form ? JSON.stringify(form) : ""));
+  const [busy, setBusy] = useState(false);
+  const [problem, setProblem] = useState<Problem | null>(null);
+  const [invalid, setInvalid] = useState<string[]>([]);
+  // The findings of a refused save or confirmation; else the saved order's.
+  const [refused, setRefused] = useState<Finding[] | null>(null);
+  const [discarding, setDiscarding] = useState<"view" | "list" | null>(null);
+  const [notice, setNotice] = useState<OrderNotice["notice"] | "saved" | "confirmed" | "cancelled" | null>(
+    () => (location.state as OrderNotice | null)?.notice ?? null,
+  );
+  const dirty = form !== null && JSON.stringify(form) !== pristine;
+  useLeaveWarning(dirty);
+
+  const editing = form !== null;
+  const findings = refused ?? order?.findings ?? [];
+
+  const fail = (status: number, body: unknown) => {
+    const p = problemOf(status, body);
+    setProblem(p);
+    setRefused(p.kind === "validation_failed" ? p.findings : null);
+  };
+
+  const run = async (request: () => Promise<boolean>) => {
+    setBusy(true);
+    setProblem(null);
+    setNotice(null);
+    try {
+      return await request();
+    } catch {
+      setProblem({ kind: "failed" });
+      return false;
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const showSaved = (saved: OrderDetail, message: typeof notice) => {
+    setOrder(saved);
+    setForm(null);
+    setRefused(null);
+    setInvalid([]);
+    setNotice(message);
+    if (searchParams.has("edit")) setSearchParams({}, { replace: true });
+  };
+
+  const edit = () => {
+    if (!order) return;
+    const next = formFromDetail(order);
+    setForm(next);
+    setPristine(JSON.stringify(next));
+    setProblem(null);
+    setNotice(null);
+  };
+
+  const leaveEditing = (to: "view" | "list") => {
+    setDiscarding(null);
+    if (to === "list" || !order) {
+      void navigate("/orders");
+      return;
+    }
+    setForm(null);
+    setRefused(null);
+    setInvalid([]);
+    setProblem(null);
+    if (searchParams.has("edit")) setSearchParams({}, { replace: true });
+  };
+
+  const save = async () => {
+    if (!form) return;
+    const reading = readForm(form);
+    setInvalid(reading.invalid);
+    const input = reading.input;
+    if (!input) {
+      setProblem({ kind: "invalid_input", fields: reading.invalid });
+      return;
+    }
+    await run(async () => {
+      if (!order) {
+        const result = await api.POST("/orders", { body: input });
+        if (result.data) {
+          void navigate(`/orders/${result.data.id}`, { replace: true, state: { notice: "created" } satisfies OrderNotice });
+          return true;
+        }
+        fail(result.response.status, result.error);
+        return false;
+      }
+      const result = await api.PUT("/orders/{order_id}", {
+        params: { path: { order_id: order.id } },
+        body: { ...input, expected_updated_at: order.updated_at },
+      });
+      if (result.data) {
+        showSaved(result.data, "saved");
+        return true;
+      }
+      fail(result.response.status, result.error);
+      return false;
+    });
+  };
+
+  const act = async (action: ActionName, reason?: string): Promise<boolean> => {
+    if (!order) return false;
+    const path = { order_id: order.id };
+    return run(async () => {
+      switch (action) {
+        case "confirm": {
+          const result = await api.POST("/orders/{order_id}/confirm", {
+            params: { path },
+            body: { expected_updated_at: order.updated_at },
+          });
+          if (result.data) {
+            showSaved(result.data, "confirmed");
+            return true;
+          }
+          fail(result.response.status, result.error);
+          return false;
+        }
+        case "copy": {
+          const result = await api.POST("/orders/{order_id}/copy", { params: { path } });
+          if (result.data) {
+            void navigate(`/orders/${result.data.id}?edit=1`, { state: { notice: "copied", code: order.order_code } satisfies OrderNotice });
+            return true;
+          }
+          fail(result.response.status, result.error);
+          return false;
+        }
+        case "cancel": {
+          const result = await api.POST("/orders/{order_id}/cancel", {
+            params: { path },
+            body: { expected_updated_at: order.updated_at, reason: reason ?? "" },
+          });
+          if (result.data) {
+            showSaved(result.data, "cancelled");
+            return true;
+          }
+          fail(result.response.status, result.error);
+          return false;
+        }
+        case "delete": {
+          const result = await api.DELETE("/orders/{order_id}", {
+            params: { path, query: { expected_updated_at: order.updated_at } },
+          });
+          if (result.response.ok) {
+            void navigate("/orders", { state: { notice: "deleted" } satisfies OrderNotice });
+            return true;
+          }
+          fail(result.response.status, result.error);
+          return false;
+        }
+      }
+    });
+  };
+
+  const editBar = (
+    <div className="order-actions order-edit-bar" role="group" aria-label={t("orders.form.editActions")}>
+      <div className="order-actions-buttons">
+        <button type="button" className="edit-primary" disabled={busy} onClick={() => void save()}>
+          {order ? t("orders.form.save") : t("orders.form.saveDraft")}
+        </button>
+        <button
+          type="button"
+          disabled={busy}
+          onClick={() => {
+            const to = order ? "view" : "list";
+            if (dirty) setDiscarding(to);
+            else leaveEditing(to);
+          }}
+        >
+          {t("orders.form.cancelEdit")}
+        </button>
+      </div>
+    </div>
+  );
+
+  return (
+    <>
+      <OrderHeader order={order} title={t("orders.form.newTitle")} />
+      {notice && (
+        <p role="status" className="order-notice">
+          {t(`orders.notice.${notice}`, { code: (location.state as OrderNotice | null)?.code ?? "" })}
         </p>
       )}
-      {state.status === "error" &&
-        (state.notFound ? (
-          <p role="alert">{t("orders.detail.notFound")}</p>
-        ) : (
-          <div role="alert" className="register-error">
-            <span>{t("orders.detail.error")}</span>
-            <button type="button" onClick={retry}>
-              {t("orders.retry")}
-            </button>
-          </div>
-        ))}
-      {state.status === "ok" && <OrderView order={state.data} />}
-    </div>
+      <FindingsPanel order={order} findings={findings} editing={editing} />
+      {problem && <ProblemNotice problem={problem} onReload={order ? onReload : undefined} />}
+      {editing ? (
+        <FormContext.Provider value={{ editable: order?.actions.editable_fields ?? null, findings, invalid, busy }}>
+          {editBar}
+          {order?.actions.editable_fields && <p className="order-hint">{t("orders.form.limitedEditing")}</p>}
+          <form
+            className="order-form"
+            aria-label={order ? t("orders.form.editLabel") : t("orders.form.newTitle")}
+            onSubmit={(event) => {
+              event.preventDefault();
+              void save();
+            }}
+          >
+            <OrderFormSections
+              form={form}
+              setForm={(update) => {
+                setForm((f) => (f ? update(f) : f));
+              }}
+            />
+          </form>
+          {editBar}
+        </FormContext.Provider>
+      ) : (
+        order && (
+          <>
+            {canWrite && <OrderActions order={order} busy={busy} onEdit={edit} onAction={act} />}
+            <ReadSections order={order} />
+          </>
+        )
+      )}
+      {order && (
+        <Section id="order-history" title={t("orders.detail.sections.history")}>
+          <OrderHistory order={order} />
+        </Section>
+      )}
+      {discarding && (
+        <ConfirmPanel
+          title={t("orders.form.discardTitle")}
+          text={t("orders.form.discardText")}
+          confirmLabel={t("orders.form.discard")}
+          error={null}
+          busy={false}
+          onClose={() => {
+            setDiscarding(null);
+          }}
+          onConfirm={() => {
+            leaveEditing(discarding);
+          }}
+        />
+      )}
+    </>
   );
 }
 
@@ -140,7 +441,47 @@ function Section({ id, title, children }: { id: string; title: string; children:
   );
 }
 
-function OrderView({ order }: { order: OrderDetail }) {
+function OrderHeader({ order, title }: { order: OrderDetail | null; title?: string }) {
+  const { t } = useTranslation();
+  if (!order) {
+    return (
+      <header className="order-header">
+        <h1 className="page-title">{title}</h1>
+      </header>
+    );
+  }
+  const { names } = order;
+  return (
+    <header className="order-header">
+      <h1 className="page-title">{order.order_code ?? t("orders.detail.draftTitle")}</h1>
+      <div className="order-header-marks">
+        <StatusBadge status={order.status} />
+        {order.load_type && <span className="order-chip" data-tone="neutral">{order.load_type}</span>}
+        <OrderMarks
+          adr={order.dangerous_goods.length > 0}
+          thermo={order.temperature !== null}
+          hold={order.holds.length > 0}
+        />
+      </div>
+      <p className="muted order-header-meta">
+        <Name value={names.customer} />
+        {order.copied_from && (
+          <>
+            {" · "}
+            <Link to={`/orders/${order.copied_from.id}`}>
+              {order.copied_from.order_code
+                ? t("orders.detail.copiedFrom", { code: order.copied_from.order_code })
+                : t("orders.detail.copiedFromDraft")}
+            </Link>
+          </>
+        )}
+      </p>
+    </header>
+  );
+}
+
+/** The order's sections, read only (2C-1c-1). */
+function ReadSections({ order }: { order: OrderDetail }) {
   const { t } = useTranslation();
   const f = useFormat();
   const { names } = order;
@@ -150,34 +491,6 @@ function OrderView({ order }: { order: OrderDetail }) {
 
   return (
     <>
-      <header className="order-header">
-        <h1 className="page-title">{order.order_code ?? t("orders.detail.draftTitle")}</h1>
-        <div className="order-header-marks">
-          <StatusBadge status={order.status} />
-          {order.load_type && <span className="order-chip" data-tone="neutral">{order.load_type}</span>}
-          <OrderMarks
-            adr={order.dangerous_goods.length > 0}
-            thermo={order.temperature !== null}
-            hold={order.holds.length > 0}
-          />
-        </div>
-        <p className="muted order-header-meta">
-          <Name value={names.customer} />
-          {order.copied_from && (
-            <>
-              {" · "}
-              <Link to={`/orders/${order.copied_from.id}`}>
-                {order.copied_from.order_code
-                  ? t("orders.detail.copiedFrom", { code: order.copied_from.order_code })
-                  : t("orders.detail.copiedFromDraft")}
-              </Link>
-            </>
-          )}
-        </p>
-      </header>
-
-      <FindingsPanel order={order} />
-
       <Section id="order-basics" title={t("orders.detail.sections.basics")}>
         <Fields
           items={[
@@ -248,9 +561,6 @@ function OrderView({ order }: { order: OrderDetail }) {
         <GoodsSection order={order} />
       </Section>
 
-      <Section id="order-history" title={t("orders.detail.sections.history")}>
-        <OrderHistory order={order} />
-      </Section>
     </>
   );
 }
@@ -266,7 +576,7 @@ function Window({ text, place }: { text: string; place: PlaceRef | null }) {
   );
 }
 
-function FindingList({ title, findings }: { title: string; findings: Finding[] }) {
+function FindingList({ title, findings, linked }: { title: string; findings: readonly Finding[]; linked: boolean }) {
   const { t } = useTranslation();
   if (findings.length === 0) return null;
   return (
@@ -277,6 +587,15 @@ function FindingList({ title, findings }: { title: string; findings: Finding[] }
           <li key={`${finding.code}-${finding.path ?? ""}-${String(index)}`}>
             {findingLabel(t, finding.code)}
             {finding.detail && <span className="muted">{` · ${finding.detail}`}</span>}
+            {/* The field the finding is about (D130): a link to the input while editing. */}
+            {finding.path &&
+              (linked ? (
+                <a className="order-finding-field" href={`#${fieldElementId(finding.path)}`}>
+                  {pathLabel(t, finding.path)}
+                </a>
+              ) : (
+                <span className="order-finding-field">{pathLabel(t, finding.path)}</span>
+              ))}
           </li>
         ))}
       </ul>
@@ -284,34 +603,41 @@ function FindingList({ title, findings }: { title: string; findings: Finding[] }
   );
 }
 
-/** Findings panel (D130): blocking findings, warnings, active holds and the payer suggestion. */
-function FindingsPanel({ order }: { order: OrderDetail }) {
+/**
+ * Findings panel (D130): blocking findings, warnings, active holds and the payer suggestion. The
+ * findings are the server's, of the saved order or of a refused save; while editing they link to
+ * the fields and say that they change only when the order is saved.
+ */
+function FindingsPanel({ order, findings, editing }: { order: OrderDetail | null; findings: readonly Finding[]; editing: boolean }) {
   const { t } = useTranslation();
-  const blocking = order.findings.filter((x) => x.severity === "blocking");
-  const warnings = order.findings.filter((x) => x.severity === "warning");
-  const suggestion = order.payer_suggestion;
-  const { names } = order;
-  const suggested = suggestion
-    ? [names.customer, names.payer, names.shipper, names.consignee].find((n) => n?.id === suggestion.customer_id)
-    : undefined;
+  const blocking = findings.filter((x) => x.severity === "blocking");
+  const warnings = findings.filter((x) => x.severity === "warning");
+  const holds = order?.holds ?? [];
+  const suggestion = order?.payer_suggestion ?? null;
+  const names = order?.names;
+  const suggested =
+    suggestion && names
+      ? [names.customer, names.payer, names.shipper, names.consignee].find((n) => n?.id === suggestion.customer_id)
+      : undefined;
 
   return (
     <Section id="order-findings" title={t("orders.detail.sections.findings")}>
-      {blocking.length === 0 && warnings.length === 0 && order.holds.length === 0 && (
+      {editing && <p className="order-hint">{t("orders.form.findingsOnSave")}</p>}
+      {blocking.length === 0 && warnings.length === 0 && holds.length === 0 && (
         <p className="muted">{t("orders.detail.noFindings")}</p>
       )}
       <div className="order-findings">
         <div className="order-findings-group" data-tone="severity-red" hidden={blocking.length === 0}>
-          <FindingList title={t("orders.detail.blocking")} findings={blocking} />
+          <FindingList title={t("orders.detail.blocking")} findings={blocking} linked={editing} />
         </div>
         <div className="order-findings-group" data-tone="severity-orange" hidden={warnings.length === 0}>
-          <FindingList title={t("orders.detail.warnings")} findings={warnings} />
+          <FindingList title={t("orders.detail.warnings")} findings={warnings} linked={editing} />
         </div>
-        {order.holds.length > 0 && (
+        {holds.length > 0 && (
           <div className="order-findings-group" data-tone="severity-red">
             <h3>{t("orders.detail.holds")}</h3>
             <ul>
-              {order.holds.map((hold) => (
+              {holds.map((hold) => (
                 <li key={hold.id}>
                   {t("orders.detail.holdLine", {
                     type: t(`orders.detail.holdType.${hold.hold_type}`),

@@ -126,11 +126,11 @@ export function detail(overrides: Partial<OrderDetail> = {}): OrderDetail {
     dangerous_goods: [],
     temperature: null,
     names: {
-      customer: { id: CUSTOMER_ID, name: "Demo Paper Oy", archived: false },
+      customer: { id: CUSTOMER_ID, name: "Demo Paper Oy", archived: false, po_required: false, customer_reference_required: false },
       contact: null,
-      payer: { id: CUSTOMER_ID, name: "Demo Paper Oy", archived: false },
-      shipper: { id: CUSTOMER_ID, name: "Demo Paper Oy", archived: false },
-      consignee: { id: CONSIGNEE_ID, name: "Demo Papier GmbH", archived: true },
+      payer: { id: CUSTOMER_ID, name: "Demo Paper Oy", archived: false, po_required: false, customer_reference_required: false },
+      shipper: { id: CUSTOMER_ID, name: "Demo Paper Oy", archived: false, po_required: false, customer_reference_required: false },
+      consignee: { id: CONSIGNEE_ID, name: "Demo Papier GmbH", archived: true, po_required: false, customer_reference_required: false },
       pickup_location: {
         id: MILL_ID,
         name: "Demo Paper Mill Site",
@@ -138,6 +138,9 @@ export function detail(overrides: Partial<OrderDetail> = {}): OrderDetail {
         city: "Kotka",
         country: "FI",
         timezone: "Europe/Helsinki",
+        booking_required: false,
+        requires_pickup_reference: false,
+        requires_delivery_reference: false,
       },
       delivery_location: {
         id: WAREHOUSE_ID,
@@ -146,6 +149,9 @@ export function detail(overrides: Partial<OrderDetail> = {}): OrderDetail {
         city: null,
         country: "DE",
         timezone: "Europe/Berlin",
+        booking_required: false,
+        requires_pickup_reference: false,
+        requires_delivery_reference: false,
       },
     },
     metrics: {

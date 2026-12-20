@@ -125,6 +125,8 @@
 
 .order-detail {
   display: grid;
+  /* One column no wider than the page: a wide child (a full-width button row) must not widen it. */
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--space-5);
   max-width: 72rem;
 }
@@ -257,6 +259,202 @@
 }
 
 /* Tablet (D81): pickup and delivery stacked. Breakpoint matches TABLET_QUERY in useMediaQuery.ts. */
+/* --- Order form and actions (2C-1c-2). Theme tokens only; fields on --input-bg (I97). --- */
+
+.order-list-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+}
+
+/* A link that looks like the primary button (registers' .edit-primary). */
+.order-new-link {
+  display: inline-flex;
+  align-items: center;
+  padding: var(--space-2) var(--space-4);
+  font-weight: 600;
+  color: var(--accent-contrast);
+  text-decoration: none;
+  background: var(--accent);
+  border-radius: var(--radius-md);
+}
+
+.order-notice {
+  padding: var(--space-3) var(--space-4);
+  color: var(--text-main);
+  background: var(--status-open-bg);
+  border-left: 4px solid var(--status-open);
+  border-radius: var(--radius-sm);
+}
+
+.order-problem {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-3);
+}
+
+.order-actions {
+  display: grid;
+  gap: var(--space-3);
+  margin: 0 0 var(--space-5);
+}
+
+.order-actions-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+}
+
+.order-confirm-note {
+  margin: 0;
+  font-size: var(--font-size-sm);
+  color: var(--text-muted-strong);
+}
+
+.order-form-grid {
+  margin-bottom: var(--space-5);
+}
+
+.order-form-stop {
+  display: grid;
+  gap: var(--space-4);
+  align-content: start;
+}
+
+.order-form-stop h3 {
+  margin: 0;
+}
+
+.edit-field textarea {
+  font: inherit;
+  font-size: var(--font-size-md);
+  color: var(--text-main);
+  background: var(--input-bg);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-md);
+  padding: var(--space-2) var(--space-3);
+  resize: vertical;
+}
+
+.edit-field textarea[aria-invalid="true"] {
+  border-color: var(--severity-red);
+  border-width: 2px;
+}
+
+.edit-field select:disabled,
+.edit-field textarea:disabled {
+  color: var(--text-muted);
+}
+
+.order-lookup,
+.order-lookup-search {
+  position: relative;
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+}
+
+.order-lookup-search input {
+  flex: 1;
+  min-width: 10rem;
+}
+
+.order-lookup-value {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  min-height: 2.25rem;
+  padding: var(--space-2) var(--space-3);
+  background: var(--input-bg);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-md);
+  font-size: var(--font-size-md);
+}
+
+.order-lookup-buttons {
+  display: flex;
+  gap: var(--space-2);
+}
+
+.order-flag-hint {
+  display: block;
+  font-weight: 600;
+  color: var(--severity-orange);
+}
+
+.order-link-button {
+  padding: 0;
+  margin-left: var(--space-3);
+  color: var(--accent-text);
+  text-decoration: underline;
+  background: transparent;
+  border: 0;
+}
+
+.order-field-findings {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.order-field-findings li[data-tone="severity-red"] { color: var(--severity-red); }
+.order-field-findings li[data-tone="severity-orange"] { color: var(--severity-orange); }
+
+.order-finding-field {
+  margin-left: var(--space-3);
+  font-size: var(--font-size-sm);
+  color: var(--accent-text);
+}
+
+span.order-finding-field {
+  color: var(--text-muted-strong);
+}
+
+.order-window {
+  grid-template-columns: 1fr 1fr;
+}
+
+.order-editor {
+  margin-top: var(--space-5);
+}
+
+.order-editor-rows {
+  display: grid;
+  gap: var(--space-4);
+  margin: 0 0 var(--space-4);
+  padding: 0;
+  list-style: none;
+}
+
+.order-editor-row {
+  margin: 0;
+  padding: var(--space-4);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+}
+
+.order-editor-row > legend {
+  padding: 0 var(--space-2);
+  font-weight: 600;
+}
+
+/* Many columns on a wide screen, one on a phone: a line has too many fields for a table row. */
+.order-editor-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(11rem, 1fr));
+  gap: var(--space-4);
+  align-items: start;
+}
+
+.order-editor-remove {
+  margin-top: var(--space-4);
+}
+
 @media (max-width: 1024px) {
   .order-stops {
     grid-template-columns: 1fr;
@@ -293,5 +491,24 @@
   .order-customer-results {
     position: static;
     box-shadow: none;
+  }
+
+  .order-window,
+  .order-editor-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .order-new-link,
+  .order-actions-buttons button,
+  .order-lookup-buttons button,
+  .order-lookup-search button,
+  .order-editor-remove,
+  .order-editor button,
+  .edit-field textarea {
+    min-height: var(--touch-target);
+  }
+
+  .order-actions-buttons button {
+    flex: 1 1 100%;
   }
 }

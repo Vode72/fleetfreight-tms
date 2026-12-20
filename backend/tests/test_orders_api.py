@@ -418,6 +418,8 @@ def test_the_detail_names_its_references_archived_ones_included(
         "id": str(world["customer"]),
         "name": "Demo Paper Oy",
         "archived": False,
+        "po_required": False,
+        "customer_reference_required": False,
     }
     assert names["shipper"]["name"] == "Demo Paper Oy"
     assert names["consignee"]["name"] == "Demo Papier GmbH"
@@ -430,6 +432,9 @@ def test_the_detail_names_its_references_archived_ones_included(
         "city": None,
         "country": "DE",
         "timezone": "Europe/Berlin",
+        "booking_required": False,
+        "requires_pickup_reference": False,
+        "requires_delivery_reference": False,
     }
     # D72: an archived row keeps its name on the order, marked as archived
     with test_engine.begin() as conn:
@@ -446,10 +451,52 @@ def test_the_detail_names_its_references_archived_ones_included(
         "id": str(world["consignee"]),
         "name": "Demo Papier GmbH",
         "archived": True,
+        "po_required": False,
+        "customer_reference_required": False,
     }
     assert names["pickup_location"]["name"] == "Demo Paper Mill Site"
     assert names["pickup_location"]["archived"] is True
     assert names["contact"]["archived"] is True
+
+
+def test_the_names_carry_the_flags_archived_rows_included(
+    client: TestClient, planner: User, world: dict[str, uuid.UUID], test_engine: Engine
+) -> None:
+    """The form shows the payer's and places' flags as hints (D130, D138), also for archived
+    rows (D72), without a lookup by name."""
+    order = _create(client, _example(world))
+    with test_engine.begin() as conn:
+        conn.execute(
+            text(
+                "UPDATE customers SET po_required = true, customer_reference_required = true,"
+                " archived_at = now() WHERE id = :id"
+            ),
+            {"id": uuid.UUID(order["payer_customer_id"])},
+        )
+        conn.execute(
+            text(
+                "UPDATE locations SET booking_required = true, requires_pickup_reference = true,"
+                " archived_at = now() WHERE id = :id"
+            ),
+            {"id": world["mill"]},
+        )
+        conn.execute(
+            text("UPDATE locations SET requires_delivery_reference = true WHERE id = :id"),
+            {"id": world["warehouse"]},
+        )
+    names = client.get(f"/orders/{order['id']}").json()["names"]
+    payer = names["payer"]
+    assert (payer["archived"], payer["po_required"], payer["customer_reference_required"]) == (
+        True,
+        True,
+        True,
+    )
+    pickup, delivery = names["pickup_location"], names["delivery_location"]
+    assert pickup["archived"] is True
+    assert (pickup["booking_required"], pickup["requires_pickup_reference"]) == (True, True)
+    assert pickup["requires_delivery_reference"] is False
+    assert delivery["requires_delivery_reference"] is True
+    assert delivery["booking_required"] is False
 
 
 def test_a_draft_without_references_names_only_the_customer_and_payer(

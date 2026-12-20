@@ -351,10 +351,22 @@ def _detail(session: Session, order: Order) -> s.OrderDetail:
     )
 
 
-def _named(row: Customer | Contact | None) -> s.NamedRef | None:
+def _named(row: Contact | None) -> s.NamedRef | None:
     if row is None:
         return None
     return s.NamedRef(id=row.id, name=row.name, archived=row.archived_at is not None)
+
+
+def _customer(row: Customer | None) -> s.CustomerRef | None:
+    if row is None:
+        return None
+    return s.CustomerRef(
+        id=row.id,
+        name=row.name,
+        archived=row.archived_at is not None,
+        po_required=row.po_required,
+        customer_reference_required=row.customer_reference_required,
+    )
 
 
 def _place(row: Location | None) -> s.PlaceRef | None:
@@ -367,6 +379,9 @@ def _place(row: Location | None) -> s.PlaceRef | None:
         city=row.city,
         country=row.country,
         timezone=row.timezone,
+        booking_required=row.booking_required,
+        requires_pickup_reference=row.requires_pickup_reference,
+        requires_delivery_reference=row.requires_delivery_reference,
     )
 
 
@@ -374,8 +389,8 @@ def _names(session: Session, order: Order) -> s.OrderNames:
     """Names for the order's references, archived rows included (D72). `session.get` reads the
     identity map first, so rows already loaded for validation are not queried again."""
 
-    def customer(customer_id: UUID | None) -> s.NamedRef | None:
-        return _named(session.get(Customer, customer_id)) if customer_id else None
+    def customer(customer_id: UUID | None) -> s.CustomerRef | None:
+        return _customer(session.get(Customer, customer_id)) if customer_id else None
 
     def place(location_id: UUID | None) -> s.PlaceRef | None:
         return _place(session.get(Location, location_id)) if location_id else None

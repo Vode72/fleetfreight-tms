@@ -355,21 +355,34 @@ class NamedRef(BaseModel):
     archived: bool
 
 
+class CustomerRef(NamedRef):
+    """A customer party with the flags the form shows as hints (D130, D138): the payer's flags
+    decide whether a PO or the customer's reference is required."""
+
+    po_required: bool
+    customer_reference_required: bool
+
+
 class PlaceRef(NamedRef):
     city: str | None
     country: str
     # The location's IANA time zone: the order's windows are local times there.
     timezone: str
+    # Hints for the form (D120, D138); the confirmation's findings stay the server's.
+    booking_required: bool
+    requires_pickup_reference: bool
+    requires_delivery_reference: bool
 
 
 class OrderNames(BaseModel):
-    """Display names for the ids in OrderDetail (customer, contact, parties, places)."""
+    """Display names for the ids in OrderDetail (customer, contact, parties, places), with the
+    customers' and places' flags; archived rows included (D72)."""
 
-    customer: NamedRef
+    customer: CustomerRef
     contact: NamedRef | None
-    payer: NamedRef | None
-    shipper: NamedRef | None
-    consignee: NamedRef | None
+    payer: CustomerRef | None
+    shipper: CustomerRef | None
+    consignee: CustomerRef | None
     pickup_location: PlaceRef | None
     delivery_location: PlaceRef | None
 

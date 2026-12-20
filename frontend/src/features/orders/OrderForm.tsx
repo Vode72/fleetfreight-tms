@@ -1,0 +1,502 @@
+import { useContext, type ReactNode } from "react";
+import { useTranslation } from "react-i18next";
+
+import { api } from "../../api/client";
+import { CheckInput, FindingMessages, FormContext, SelectInput, TextArea, TextInput } from "./FormFields";
+import { DangerousGoodsEditor, LineEditor, TemperatureEditor } from "./GoodsEditors";
+import { fieldLabel } from "./labels";
+import { LookupField } from "./LookupField";
+import {
+  FREIGHT_TERMS,
+  GOODS_CATEGORIES,
+  HIGH_VALUE_CATEGORIES,
+  INCOTERMS,
+  LOAD_TYPES,
+  ORDER_TYPES,
+  REQUIREMENTS,
+  TIME_TYPES,
+  fieldElementId,
+  findingsAt,
+  type ContactChoice,
+  type CustomerChoice,
+  type InstructionVisibility,
+  type OrderForm as Form,
+  type PlaceChoice,
+  type TimeType,
+  type WindowDraft,
+} from "./orderForm";
+
+const LOOKUP_LIMIT = 8;
+
+/** A customer from the lookup, with the orderer's default delivery time type (D80). */
+type CustomerOption = CustomerChoice & { place: string | null; default_delivery_time_type: TimeType | null };
+type PlaceOption = PlaceChoice;
+
+async function searchCustomers(search: string, signal: AbortSignal): Promise<CustomerOption[]> {
+  const { data, error } = await api.GET("/lookups/customers", { params: { query: { search, limit: LOOKUP_LIMIT } }, signal });
+  if (error) throw new Error("lookup failed");
+  return data.items.map((c) => ({
+    id: c.id,
+    name: c.name,
+    archived: false,
+    po_required: c.po_required,
+    customer_reference_required: c.customer_reference_required,
+    default_delivery_time_type: c.default_delivery_time_type,
+    place: [c.city, c.country].filter(Boolean).join(", "),
+  }));
+}
+
+async function searchPlaces(search: string, signal: AbortSignal): Promise<PlaceOption[]> {
+  const { data, error } = await api.GET("/lookups/locations", { params: { query: { search, limit: LOOKUP_LIMIT } }, signal });
+  if (error) throw new Error("lookup failed");
+  return data.items.map((p) => ({
+    id: p.id,
+    name: p.name,
+    archived: false,
+    city: p.city,
+    country: p.country,
+    timezone: p.timezone,
+    booking_required: p.booking_required,
+    requires_pickup_reference: p.requires_pickup_reference,
+    requires_delivery_reference: p.requires_delivery_reference,
+  }));
+}
+
+function searchContacts(customerId: string) {
+  return async (search: string, signal: AbortSignal): Promise<ContactChoice[]> => {
+    const { data, error } = await api.GET("/lookups/contacts", {
+      params: { query: { customer_id: customerId, search: search || undefined, limit: LOOKUP_LIMIT } },
+      signal,
+    });
+    if (error) throw new Error("lookup failed");
+    return data.items.map((c) => ({ id: c.id, name: c.title ? `${c.name} (${c.title})` : c.name, archived: false }));
+  };
+}
+
+const placeText = (p: PlaceChoice) => [p.city, p.country].filter(Boolean).join(", ");
+
+function Section({ id, title, children }: { id: string; title: string; children: ReactNode }) {
+  return (
+    <section className="order-section" aria-labelledby={id}>
+      <h2 id={id}>{title}</h2>
+      {children}
+    </section>
+  );
+}
+
+/** Hints from the chosen rows' flags (D120, D138), or nothing. The findings stay the server's. */
+function hints(items: (string | false | null | undefined)[]): ReactNode {
+  const shown = items.filter((x): x is string => Boolean(x));
+  if (shown.length === 0) return undefined;
+  return shown.map((text) => (
+    <span key={text} className="order-flag-hint">
+      {text}
+    </span>
+  ));
+}
+
+function WindowEditor({ stop, value, onChange, place }: { stop: "pickup" | "delivery"; value: WindowDraft; onChange: (value: WindowDraft) => void; place: PlaceChoice | null }) {
+  const { t } = useTranslation();
+  const { findings } = useContext(FormContext);
+  const label = (name: string) => fieldLabel(t, `${stop}_${name}`);
+  const parts = ["earliest_date", "earliest_time", "latest_date", "latest_time"] as const;
+  return (
+    <fieldset className="edit-zone order-window" id={fieldElementId(stop)}>
+      <legend>{fieldLabel(t, `${stop}_window`)}</legend>
+      {parts.map((name) => (
+        <TextInput
+          key={name}
+          path={`${stop}.${name}`}
+          rule={stop}
+          type={name.endsWith("date") ? "date" : "time"}
+          label={label(name)}
+          value={value[name]}
+          onChange={(v) => {
+            onChange({ ...value, [name]: v });
+          }}
+        />
+      ))}
+      <div className="edit-wide">
+        {place && <span className="order-hint">{t("orders.detail.timezoneNote", { timezone: place.timezone })}</span>}
+        <FindingMessages findings={findingsAt(findings, stop)} />
+      </div>
+    </fieldset>
+  );
+}
+
+const enumOptions = <V extends string>(values: readonly V[], label: (v: V) => string) => values.map((value) => ({ value, label: label(value) }));
+
+/**
+ * Orderin lomake (D130 thin v1): the sections of the order view as inputs on the same page.
+ * `setForm` takes an updater; the page keeps the form and sends it.
+ */
+export function OrderFormSections({ form, setForm }: { form: Form; setForm: (update: (form: Form) => Form) => void }) {
+  const { t } = useTranslation();
+  const label = (field: string) => fieldLabel(t, field);
+  const set = (patch: Partial<Form>) => {
+    setForm((f) => ({ ...f, ...patch }));
+  };
+  const none = t("orders.none");
+  // D138: the payer's flags decide (the orderer's while there is no payer).
+  const billed = form.payer ?? form.customer;
+  const pickup = form.pickup_location;
+  const delivery = form.delivery_location;
+
+  return (
+    <>
+      <Section id="order-basics" title={t("orders.detail.sections.basics")}>
+        <div className="edit-grid order-form-grid">
+          <SelectInput
+            path="order_type"
+            label={label("order_type")}
+            value={form.order_type}
+            options={enumOptions(ORDER_TYPES, (v) => t(`orders.orderType.${v}`))}
+            onChange={(v) => {
+              if (v !== "") set({ order_type: v });
+            }}
+          />
+          <SelectInput
+            path="load_type"
+            label={label("load_type")}
+            value={form.load_type}
+            emptyLabel={none}
+            options={enumOptions(LOAD_TYPES, (v) => v)}
+            onChange={(v) => {
+              set({ load_type: v });
+            }}
+          />
+          <LookupField<CustomerOption | CustomerChoice>
+            path="customer_id"
+            label={label("customer_id")}
+            value={form.customer}
+            clearable={false}
+            search={searchCustomers}
+            describe={(c) => ("place" in c ? c.place : null)}
+            onChange={(c) => {
+              setForm((f) => {
+                const next: Form = { ...f, customer: c, contact: c?.id === f.customer?.id ? f.contact : null };
+                // POST fills it too (D80); the form shows the orderer's default at once.
+                if (c && "default_delivery_time_type" in c && c.default_delivery_time_type && f.delivery_time_type === "")
+                  next.delivery_time_type = c.default_delivery_time_type;
+                return next;
+              });
+            }}
+          />
+          {form.customer ? (
+            <LookupField<ContactChoice>
+              path="contact_id"
+              label={label("contact_id")}
+              value={form.contact}
+              minSearch={0}
+              searchKey={form.customer.id}
+              search={searchContacts(form.customer.id)}
+              onChange={(c) => {
+                set({ contact: c });
+              }}
+            />
+          ) : (
+            <div className="edit-field">
+              <span className="order-filter-label">{label("contact_id")}</span>
+              <span className="muted">{t("orders.form.contactNeedsCustomer")}</span>
+            </div>
+          )}
+          <LookupField<CustomerOption | CustomerChoice>
+            path="payer_customer_id"
+            label={label("payer_customer_id")}
+            value={form.payer}
+            search={searchCustomers}
+            describe={(c) => ("place" in c ? c.place : null)}
+            hint={
+              <>
+                <span>{t(form.payer_source === "derived" ? "orders.form.payerDerived" : "orders.form.payerManual")}</span>
+                {form.payer_source === "manual" && (
+                  <button
+                    type="button"
+                    className="order-link-button"
+                    onClick={() => {
+                      set({ payer_source: "derived" });
+                    }}
+                  >
+                    {t("orders.form.useSuggestedPayer")}
+                  </button>
+                )}
+              </>
+            }
+            onChange={(c) => {
+              set(c ? { payer: c, payer_source: "manual" } : { payer: null, payer_source: "derived" });
+            }}
+          />
+          <LookupField<CustomerOption | CustomerChoice>
+            path="shipper_customer_id"
+            label={label("shipper_customer_id")}
+            value={form.shipper}
+            search={searchCustomers}
+            describe={(c) => ("place" in c ? c.place : null)}
+            onChange={(c) => {
+              set({ shipper: c });
+            }}
+          />
+          <LookupField<CustomerOption | CustomerChoice>
+            path="consignee_customer_id"
+            label={label("consignee_customer_id")}
+            value={form.consignee}
+            search={searchCustomers}
+            describe={(c) => ("place" in c ? c.place : null)}
+            onChange={(c) => {
+              set({ consignee: c });
+            }}
+          />
+          <TextInput
+            path="customer_reference"
+            label={label("customer_reference")}
+            value={form.customer_reference}
+            maxLength={100}
+            hint={hints([billed?.customer_reference_required && t("orders.form.hint.customerReferenceRequired")])}
+            onChange={(v) => {
+              set({ customer_reference: v });
+            }}
+          />
+          <TextInput
+            path="po_number"
+            label={label("po_number")}
+            value={form.po_number}
+            maxLength={100}
+            hint={hints([billed?.po_required && t("orders.form.hint.poRequired")])}
+            onChange={(v) => {
+              set({ po_number: v });
+            }}
+          />
+          <SelectInput
+            path="freight_terms"
+            label={label("freight_terms")}
+            value={form.freight_terms}
+            emptyLabel={none}
+            options={enumOptions(FREIGHT_TERMS, (v) => t(`orders.freightTerms.${v}`))}
+            onChange={(v) => {
+              set({ freight_terms: v });
+            }}
+          />
+          <SelectInput
+            path="incoterms"
+            label={label("incoterms")}
+            value={form.incoterms}
+            emptyLabel={none}
+            options={enumOptions(INCOTERMS, (v) => v)}
+            onChange={(v) => {
+              set({ incoterms: v });
+            }}
+          />
+          <TextArea
+            path="note_internal"
+            label={label("note_internal")}
+            value={form.note_internal}
+            onChange={(v) => {
+              set({ note_internal: v });
+            }}
+          />
+          <TextArea
+            path="note_carrier"
+            label={label("note_carrier")}
+            value={form.note_carrier}
+            onChange={(v) => {
+              set({ note_carrier: v });
+            }}
+          />
+          <TextArea
+            path="note_freight_exchange"
+            label={label("note_freight_exchange")}
+            value={form.note_freight_exchange}
+            onChange={(v) => {
+              set({ note_freight_exchange: v });
+            }}
+          />
+        </div>
+      </Section>
+
+      <Section id="order-stops" title={t("orders.detail.sections.pickupDelivery")}>
+        <div className="order-stops">
+          <div className="order-form-stop">
+            <h3>{t("orders.columns.pickup")}</h3>
+            <LookupField<PlaceOption>
+              path="pickup_location_id"
+              label={label("pickup_location_id")}
+              value={pickup}
+              search={searchPlaces}
+              describe={placeText}
+              hint={
+                hints([
+                    pickup?.booking_required && t("orders.form.hint.bookingRequired"),
+                    pickup?.requires_pickup_reference && t("orders.form.hint.pickupReferenceRequired"),
+                  ])
+              }
+              onChange={(p) => {
+                set({ pickup_location: p });
+              }}
+            />
+            <WindowEditor
+              stop="pickup"
+              value={form.pickup}
+              place={pickup}
+              onChange={(w) => {
+                set({ pickup: w });
+              }}
+            />
+            <TextInput
+              path="pickup_reference"
+              label={label("pickup_reference")}
+              value={form.pickup_reference}
+              maxLength={100}
+              hint={hints([pickup?.requires_pickup_reference && t("orders.form.hint.pickupReferenceRequired")])}
+              onChange={(v) => {
+                set({ pickup_reference: v });
+              }}
+            />
+            <TextArea
+              path="pickup_instruction"
+              label={label("pickup_instruction")}
+              value={form.pickup_instruction}
+              onChange={(v) => {
+                set({ pickup_instruction: v });
+              }}
+            />
+            <SelectInput<InstructionVisibility>
+              path="pickup_instruction_visibility"
+              label={label("pickup_instruction_visibility")}
+              value={form.pickup_instruction_visibility}
+              options={enumOptions(["internal", "print"] as const, (v) => t(`orders.visibility.${v}`))}
+              onChange={(v) => {
+                if (v !== "") set({ pickup_instruction_visibility: v });
+              }}
+            />
+          </div>
+          <div className="order-form-stop">
+            <h3>{t("orders.columns.delivery")}</h3>
+            <LookupField<PlaceOption>
+              path="delivery_location_id"
+              label={label("delivery_location_id")}
+              value={delivery}
+              search={searchPlaces}
+              describe={placeText}
+              hint={
+                hints([
+                    delivery?.booking_required && t("orders.form.hint.bookingRequired"),
+                    delivery?.requires_delivery_reference && t("orders.form.hint.deliveryReferenceRequired"),
+                  ])
+              }
+              onChange={(p) => {
+                set({ delivery_location: p });
+              }}
+            />
+            <WindowEditor
+              stop="delivery"
+              value={form.delivery}
+              place={delivery}
+              onChange={(w) => {
+                set({ delivery: w });
+              }}
+            />
+            <SelectInput
+              path="delivery_time_type"
+              label={label("delivery_time_type")}
+              value={form.delivery_time_type}
+              emptyLabel={none}
+              options={enumOptions(TIME_TYPES, (v) => t(`orders.timeType.${v}`))}
+              onChange={(v) => {
+                set({ delivery_time_type: v });
+              }}
+            />
+            <TextInput
+              path="delivery_reference"
+              label={label("delivery_reference")}
+              value={form.delivery_reference}
+              maxLength={100}
+              hint={hints([delivery?.requires_delivery_reference && t("orders.form.hint.deliveryReferenceRequired")])}
+              onChange={(v) => {
+                set({ delivery_reference: v });
+              }}
+            />
+            <TextArea
+              path="delivery_instruction"
+              label={label("delivery_instruction")}
+              value={form.delivery_instruction}
+              onChange={(v) => {
+                set({ delivery_instruction: v });
+              }}
+            />
+            <SelectInput<InstructionVisibility>
+              path="delivery_instruction_visibility"
+              label={label("delivery_instruction_visibility")}
+              value={form.delivery_instruction_visibility}
+              options={enumOptions(["internal", "print"] as const, (v) => t(`orders.visibility.${v}`))}
+              onChange={(v) => {
+                if (v !== "") set({ delivery_instruction_visibility: v });
+              }}
+            />
+          </div>
+        </div>
+      </Section>
+
+      <Section id="order-goods" title={t("orders.detail.sections.goods")}>
+        <div className="edit-grid order-form-grid">
+          <SelectInput
+            path="goods_category"
+            label={label("goods_category")}
+            value={form.goods_category}
+            emptyLabel={none}
+            options={enumOptions(GOODS_CATEGORIES, (v) => t(`orders.goodsCategory.${v}`))}
+            onChange={(v) => {
+              set({ goods_category: v });
+            }}
+          />
+          <SelectInput
+            path="high_value_category"
+            label={label("high_value_category")}
+            value={form.high_value_category}
+            emptyLabel={none}
+            options={enumOptions(HIGH_VALUE_CATEGORIES, (v) => t(`orders.highValueCategory.${v}`))}
+            onChange={(v) => {
+              set({ high_value_category: v });
+            }}
+          />
+          {/* Money as the typed decimal string, never a float (CLAUDE.md rule 3). */}
+          <TextInput
+            path="declared_value"
+            label={t("orders.form.declaredAmount")}
+            value={form.declared_amount}
+            inputMode="decimal"
+            onChange={(v) => {
+              set({ declared_amount: v });
+            }}
+          />
+          <TextInput
+            path="declared_value.currency"
+            rule="declared_value"
+            label={t("orders.form.declaredCurrency")}
+            value={form.declared_currency}
+            maxLength={3}
+            onChange={(v) => {
+              set({ declared_currency: v });
+            }}
+          />
+          <fieldset className="edit-zone edit-wide">
+            <legend>{label("requirements")}</legend>
+            {REQUIREMENTS.map((name) => (
+              <CheckInput
+                key={name}
+                path={name}
+                label={label(name)}
+                checked={form.requirements[name]}
+                onChange={(v) => {
+                  set({ requirements: { ...form.requirements, [name]: v } });
+                }}
+              />
+            ))}
+          </fieldset>
+        </div>
+        <LineEditor form={form} setForm={setForm} />
+        <DangerousGoodsEditor form={form} setForm={setForm} />
+        <TemperatureEditor form={form} setForm={setForm} />
+      </Section>
+    </>
+  );
+}
