@@ -110,6 +110,8 @@ class FindingCode(StrEnum):
     DECLARED_VALUE_CURRENCY_INVALID = "declared_value_currency_invalid"
     DECLARED_VALUE_NEGATIVE = "declared_value_negative"
     DECLARED_VALUE_INCOMPLETE = "declared_value_incomplete"
+    # D139: a minimum internal height that is given but not positive.
+    MIN_INTERNAL_HEIGHT_NOT_POSITIVE = "min_internal_height_not_positive"
     # --- required at confirmation
     MISSING_LOAD_TYPE = "missing_load_type"
     MISSING_PICKUP_LOCATION = "missing_pickup_location"
@@ -300,6 +302,8 @@ class OrderInput:
     split_from_order_id: uuid.UUID | None = None
     declared_value_cents: int | None = None
     declared_value_currency: str | None = None
+    # D139: metres; the load unit is checked against it only on a trip (2C-2 / phase 5).
+    min_internal_height_m: Decimal | None = None
     lines: Sequence[LineInput] = ()
     dangerous_goods: Sequence[DangerousGoodInput] = ()
     temperature: TemperatureInput | None = None
@@ -468,6 +472,10 @@ def _order_field_findings(order: OrderInput) -> list[Finding]:
         findings.append(Finding(FindingCode.DECLARED_VALUE_NEGATIVE, "declared_value_cents"))
     if (cents is None) != (currency is None):
         findings.append(Finding(FindingCode.DECLARED_VALUE_INCOMPLETE, "declared_value_cents"))
+    if order.min_internal_height_m is not None and order.min_internal_height_m <= 0:
+        findings.append(
+            Finding(FindingCode.MIN_INTERNAL_HEIGHT_NOT_POSITIVE, "min_internal_height_m")
+        )
     return findings
 
 

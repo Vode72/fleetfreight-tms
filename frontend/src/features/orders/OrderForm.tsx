@@ -13,7 +13,8 @@ import {
   INCOTERMS,
   LOAD_TYPES,
   ORDER_TYPES,
-  REQUIREMENTS,
+  LOAD_UNIT_REQUIREMENTS,
+  MEGA_HEIGHT_M,
   TIME_TYPES,
   fieldElementId,
   findingsAt,
@@ -83,6 +84,41 @@ function Section({ id, title, children }: { id: string; title: string; children:
       <h2 id={id}>{title}</h2>
       {children}
     </section>
+  );
+}
+
+/**
+ * Mega (D139): a checkbox among the load unit's requirements that only shows the minimum internal
+ * height field, filled in with a mega trailer's 3.00 m. It is not stored (no mega flag, D75):
+ * unticking empties the height. The load unit is checked against it only on a trip.
+ */
+function MegaRequirement({ form, set }: { form: Form; set: (patch: Partial<Form>) => void }) {
+  const { t } = useTranslation();
+  // Mega and its height stay together in the first column, so the field reads as Mega's own.
+  return (
+    <div className="order-mega">
+      <CheckInput
+        path="mega"
+        rule="min_internal_height_m"
+        label={t("orders.form.mega")}
+        checked={form.mega}
+        onChange={(on) => {
+          set({ mega: on, min_internal_height_m: on ? MEGA_HEIGHT_M : "" });
+        }}
+      />
+      {form.mega && (
+        <TextInput
+          path="min_internal_height_m"
+          label={fieldLabel(t, "min_internal_height_m")}
+          value={form.min_internal_height_m}
+          inputMode="decimal"
+          hint={t("orders.form.minHeightHint")}
+          onChange={(v) => {
+            set({ min_internal_height_m: v });
+          }}
+        />
+      )}
+    </div>
   );
 }
 
@@ -498,9 +534,10 @@ export function OrderFormSections({ form, setForm }: { form: Form; setForm: (upd
               set({ declared_currency: v });
             }}
           />
-          <fieldset className="edit-zone edit-wide">
+          {/* D139: the load unit's requirements under one heading; customs is the order's own (D48). */}
+          <fieldset className="edit-zone edit-wide" id="order-field-requirements">
             <legend>{label("requirements")}</legend>
-            {REQUIREMENTS.map((name) => (
+            {LOAD_UNIT_REQUIREMENTS.map((name) => (
               <CheckInput
                 key={name}
                 path={name}
@@ -511,7 +548,16 @@ export function OrderFormSections({ form, setForm }: { form: Form; setForm: (upd
                 }}
               />
             ))}
+            <MegaRequirement form={form} set={set} />
           </fieldset>
+          <CheckInput
+            path="customs_required"
+            label={label("customs_required")}
+            checked={form.requirements.customs_required}
+            onChange={(v) => {
+              set({ requirements: { ...form.requirements, customs_required: v } });
+            }}
+          />
         </div>
         <LineEditor form={form} setForm={setForm} />
         <DangerousGoodsEditor form={form} setForm={setForm} />

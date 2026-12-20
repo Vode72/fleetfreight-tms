@@ -15,7 +15,7 @@ import { FormContext } from "./FormFields";
 import { fieldLabel, findingLabel, payerWarningLabel } from "./labels";
 import { OrderActions, type ActionName } from "./OrderActions";
 import { OrderFormSections } from "./OrderForm";
-import { emptyForm, fieldElementId, formFromDetail, readForm, type OrderForm } from "./orderForm";
+import { emptyForm, fieldElementId, formFromDetail, isMegaHeight, LOAD_UNIT_REQUIREMENTS, readForm, type OrderForm } from "./orderForm";
 import { OrderHistory } from "./OrderHistory";
 import { OrderMarks, StatusBadge } from "./OrderMarks";
 import "./orders.css";
@@ -714,11 +714,17 @@ function GoodsSection({ order }: { order: OrderDetail }) {
   const f = useFormat();
   const phone = useMediaQuery(PHONE_QUERY);
   const label = (field: string) => fieldLabel(t, field);
-  const requirements = (
-    ["tail_lift", "xl_certified", "coil_well", "tir_cable", "top_loading", "customs_required"] as const
-  )
-    .filter((name) => order[name])
-    .map(label);
+  // D139: the load unit's requirements together, the minimum internal height with them.
+  const requirements = [
+    ...LOAD_UNIT_REQUIREMENTS.filter((name) => order[name]).map(label),
+    ...(order.min_internal_height_m === null
+      ? []
+      : [
+          isMegaHeight(order.min_internal_height_m)
+            ? t("orders.form.mega")
+            : t("orders.detail.megaWithHeight", { height: f.decimal(order.min_internal_height_m) }),
+        ]),
+  ];
 
   const lineFields = (line: OrderLine): [string, ReactNode][] => [
     [label("description"), f.text(line.description)],
@@ -754,6 +760,7 @@ function GoodsSection({ order }: { order: OrderDetail }) {
             order.high_value_category ? t(`orders.highValueCategory.${order.high_value_category}`) : f.none,
           ],
           [label("requirements"), requirements.length ? requirements.join(", ") : f.none],
+          [label("customs_required"), f.yesNo(order.customs_required)],
           // Money stays the API's decimal string (CLAUDE.md rule 3): no float conversion.
           [
             label("declared_value"),

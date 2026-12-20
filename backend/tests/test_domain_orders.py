@@ -48,6 +48,10 @@ MIGRATION = (
     / "migrations/versions/f0973a95e87f_orders_order_lines_dangerous_goods_.py"
 )
 # D138: the loading and unloading references and their CHECKs.
+MIN_HEIGHT_MIGRATION = (
+    Path(__file__).parents[1]
+    / "migrations/versions/669eaf58aa6d_minimum_internal_height_of_an_order.py"
+)
 REFERENCE_MIGRATION = (
     Path(__file__).parents[1]
     / "migrations/versions/b7e2c41d9a05_order_loading_and_unloading_references.py"
@@ -99,7 +103,8 @@ def _checks(model: type) -> dict[str, str]:
 
 def _migration_text() -> str:
     # The migration splits long strings over several lines; join them before comparing.
-    text = "\n".join(m.read_text(encoding="utf-8") for m in (MIGRATION, REFERENCE_MIGRATION))
+    migrations = (MIGRATION, REFERENCE_MIGRATION, MIN_HEIGHT_MIGRATION)
+    text = "\n".join(m.read_text(encoding="utf-8") for m in migrations)
     return re.sub(r'"\s*"', "", text)
 
 

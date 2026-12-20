@@ -438,6 +438,7 @@ _DETAIL_COLUMNS = (
     "coil_well",
     "tir_cable",
     "top_loading",
+    "min_internal_height_m",
     "customs_required",
     "note_internal",
     "note_carrier",

@@ -2644,6 +2644,10 @@ class Order(Base):
         CheckConstraint(in_list("incoterms", Incoterm), name="ck_orders_incoterms"),
         CheckConstraint(in_list("goods_category", GoodsCategory), name="ck_orders_goods_category"),
         CheckConstraint(
+            "min_internal_height_m IS NULL OR min_internal_height_m > 0",
+            name="ck_orders_min_internal_height_m",
+        ),
+        CheckConstraint(
             in_list("high_value_category", HighValueCategory), name="ck_orders_high_value_category"
         ),
         CheckConstraint(in_list("payer_source", PayerSource), name="ck_orders_payer_source"),
@@ -2835,6 +2839,11 @@ class Order(Base):
     coil_well: Mapped[bool] = mapped_column(Boolean, server_default=text("false"))
     tir_cable: Mapped[bool] = mapped_column(Boolean, server_default=text("false"))
     top_loading: Mapped[bool] = mapped_column(Boolean, server_default=text("false"))
+    # D139: the load unit's internal height the goods need; the form's Mega fills in 3.00 (no
+    # mega flag, D75). Checked against the load unit when planned onto a trip (2C-2 / phase 5).
+    min_internal_height_m: Mapped[Decimal | None] = mapped_column(
+        Numeric(4, 2), comment="Internal height the load unit must have, metres (D139)"
+    )
     # The customs flag (D48); the customs declarations come later.
     customs_required: Mapped[bool] = mapped_column(Boolean, server_default=text("false"))
     # D121: the declared value of the goods and its currency (both or neither).

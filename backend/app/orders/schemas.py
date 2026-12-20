@@ -76,6 +76,9 @@ Text300 = Annotated[str, Field(max_length=300), _Line]
 Note = Annotated[str, Field(max_length=4000), AfterValidator(_multi_line)]
 Count = Annotated[int, Field(ge=-1_000_000, le=1_000_000)]
 Centimetres = Annotated[int, Field(ge=-100_000, le=100_000)]
+# An internal height of a load unit, as `load_units.internal_height_m` (Numeric(4, 2)).
+# Not positive is the server's finding `min_internal_height_not_positive`, shown at the field.
+Metres = Annotated[Decimal, Field(max_digits=4, decimal_places=2)]
 Celsius = Annotated[Decimal, Field(ge=Decimal("-99.9"), le=Decimal("99.9"), decimal_places=1)]
 
 
@@ -182,6 +185,8 @@ class OrderIn(Strict):
     coil_well: bool = False
     tir_cable: bool = False
     top_loading: bool = False
+    # D139: metres; the form's Mega choice fills in 3.00.
+    min_internal_height_m: Metres | None = None
     customs_required: bool = False
     declared_value: DeclaredValue | None = None
     note_internal: Note | None = None
@@ -418,6 +423,7 @@ class OrderDetail(BaseModel):
     coil_well: bool
     tir_cable: bool
     top_loading: bool
+    min_internal_height_m: Decimal | None
     customs_required: bool
     declared_value: DeclaredValue | None
     note_internal: str | None

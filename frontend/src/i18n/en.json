@@ -756,7 +756,8 @@
         "temp_max_c": "Max (°C)",
         "temp_tolerance_min": "Allowed excursion (min)",
         "precool_required": "Pre-cooling",
-        "gdp": "GDP"
+        "gdp": "GDP",
+        "min_internal_height_m": "Minimum internal height (m)"
       },
       "lines": "Lines",
       "noLines": "No lines.",
@@ -795,7 +796,8 @@
           "dangerous_goods": "ADR line",
           "temperature_requirements": "temperature requirement"
         }
-      }
+      },
+      "megaWithHeight": "Mega, internal height at least {{height}} m"
     },
     "finding": {
       "pickup_latest_before_earliest": "Pickup: latest is before earliest",
@@ -864,7 +866,8 @@
       "payer_fallback": "Payer suggested as the orderer: the party the rule points to is missing",
       "payer_incoterms_check_leg": "Check which leg the Incoterms payer covers",
       "pickup_reference_missing": "Pickup location requires a loading reference",
-      "customer_reference_missing": "Customer reference is required by the payer"
+      "customer_reference_missing": "Customer reference is required by the payer",
+      "min_internal_height_not_positive": "The minimum internal height must be greater than zero"
     },
     "payerWarning": {
       "fallback": "The party the rule points to is missing: suggested the orderer",
@@ -950,7 +953,9 @@
       },
       "palletHint": "Without dimensions, LDM and pallet places come from the pallet type.",
       "savedTotals": "Saved totals",
-      "savedTotalsHint": "As last saved: updates when you save."
+      "savedTotalsHint": "As last saved: updates when you save.",
+      "mega": "Mega",
+      "minHeightHint": "Checked against the load unit when the order is planned onto a trip."
     },
     "actions": {
       "label": "Order actions",

@@ -76,6 +76,7 @@ export function detail(overrides: Partial<OrderDetail> = {}): OrderDetail {
     coil_well: false,
     tir_cable: false,
     top_loading: false,
+    min_internal_height_m: null,
     customs_required: false,
     declared_value: { amount: "1250.00", currency: "EUR" },
     note_internal: null,

@@ -536,6 +536,8 @@ def _contact(engine: Engine, customer: uuid.UUID) -> uuid.UUID:
         {"customer_reference": "DEMO\x00REF"},
         {"lines": [{"quantity": 1}] * 201},
         {"declared_value": {"amount": "1.005", "currency": "EUR"}},
+        {"min_internal_height_m": "3.005"},
+        {"min_internal_height_m": "100"},
         {"unknown_field": 1},
     ],
 )
@@ -543,6 +545,31 @@ def test_inputs_are_bounded(
     client: TestClient, planner: User, world: dict[str, uuid.UUID], body: dict[str, Any]
 ) -> None:
     assert client.post("/orders", json=_example(world, **body)).status_code == 422
+
+
+def test_the_minimum_internal_height_is_kept_as_given(
+    client: TestClient, planner: User, world: dict[str, uuid.UUID]
+) -> None:
+    """D139: the Mega choice's 3.00 m comes back as the decimal string it was sent as."""
+    created = client.post("/orders", json=_example(world, min_internal_height_m="3.00"))
+    assert created.status_code == 201
+    assert created.json()["min_internal_height_m"] == "3.00"
+    updated = _put(client, created.json(), min_internal_height_m=None)
+    assert updated.status_code == 200
+    assert updated.json()["min_internal_height_m"] is None
+
+
+@pytest.mark.parametrize("height", ["0", "-3.00"])
+def test_a_height_that_is_not_positive_is_a_finding_at_the_field(
+    client: TestClient, planner: User, world: dict[str, uuid.UUID], height: str
+) -> None:
+    response = client.post("/orders", json=_example(world, min_internal_height_m=height))
+    assert response.status_code == 422
+    detail = response.json()["detail"]
+    assert detail["code"] == "validation_failed"
+    assert [(f["code"], f["path"]) for f in detail["findings"]] == [
+        ("min_internal_height_not_positive", "min_internal_height_m")
+    ]
 
 
 def test_the_declared_value_is_cents_in_the_database(

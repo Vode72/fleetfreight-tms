@@ -29,7 +29,17 @@ export const FREIGHT_TERMS: readonly FreightTerms[] = ["prepaid", "collect"];
 export const INCOTERMS: readonly Incoterm[] = ["EXW", "FCA", "FAS", "FOB", "CFR", "CIF", "CPT", "CIP", "DAP", "DPU", "DDP"];
 export const GOODS_CATEGORIES: readonly GoodsCategory[] = ["food", "feed", "medicine", "chemical", "general"];
 export const HIGH_VALUE_CATEGORIES: readonly HighValueCategory[] = ["alcohol", "tobacco", "electronics", "pharmaceuticals", "valuables"];
-export const REQUIREMENTS = ["tail_lift", "xl_certified", "coil_well", "tir_cable", "top_loading", "customs_required"] as const;
+/** Requirements for the load unit (D36, D139), shown together under Requirements. */
+export const LOAD_UNIT_REQUIREMENTS = ["tail_lift", "xl_certified", "coil_well", "tir_cable", "top_loading"] as const;
+/** Every boolean requirement of the order: the load unit's, and customs (D48), which is the order's own. */
+export const REQUIREMENTS = [...LOAD_UNIT_REQUIREMENTS, "customs_required"] as const;
+/** Ticking Mega fills in a mega trailer's internal height (D139: no mega flag, D75). */
+export const MEGA_HEIGHT_M = "3.00";
+
+/** Whether a stored minimum internal height is a mega trailer's own, so it reads "Mega" alone. */
+export function isMegaHeight(value: string): boolean {
+  return /^3(\.0*)?$/.test(value.trim());
+}
 export type Requirement = (typeof REQUIREMENTS)[number];
 
 /** A customer as the form shows it: the flags are hints (D138: the payer's flags decide). */
@@ -148,6 +158,9 @@ export interface OrderForm {
   goods_category: GoodsCategory | "";
   high_value_category: HighValueCategory | "";
   requirements: Record<Requirement, boolean>;
+  /** The Mega checkbox: form state only, never sent (D139); ticked when a height is given. */
+  mega: boolean;
+  min_internal_height_m: string;
   declared_amount: string;
   declared_currency: string;
   note_internal: string;
@@ -268,6 +281,8 @@ export function emptyForm(): OrderForm {
     goods_category: "",
     high_value_category: "",
     requirements: { ...NO_REQUIREMENTS },
+    mega: false,
+    min_internal_height_m: "",
     declared_amount: "",
     declared_currency: "",
     note_internal: "",
@@ -309,6 +324,8 @@ export function formFromDetail(order: OrderDetail): OrderForm {
     goods_category: order.goods_category ?? "",
     high_value_category: order.high_value_category ?? "",
     requirements: Object.fromEntries(REQUIREMENTS.map((name) => [name, order[name]])) as Record<Requirement, boolean>,
+    mega: order.min_internal_height_m !== null,
+    min_internal_height_m: text(order.min_internal_height_m),
     declared_amount: text(order.declared_value?.amount),
     declared_currency: text(order.declared_value?.currency),
     note_internal: text(order.note_internal),
@@ -457,6 +474,7 @@ export function readForm(form: OrderForm): FormReading {
 
   if (!form.customer) invalid.push("customer_id");
   const amount = dec(form.declared_amount, "declared_value");
+  const minHeight = form.mega ? dec(form.min_internal_height_m, "min_internal_height_m") : null;
   const currency = form.declared_currency.trim().toUpperCase();
   let declared: OrderInput["declared_value"] = null;
   if (amount !== null && currency !== "") declared = { amount, currency };
@@ -549,6 +567,7 @@ export function readForm(form: OrderForm): FormReading {
       goods_category: form.goods_category === "" ? null : form.goods_category,
       high_value_category: form.high_value_category === "" ? null : form.high_value_category,
       ...form.requirements,
+      min_internal_height_m: minHeight,
       declared_value: declared,
       note_internal: str(form.note_internal),
       note_carrier: str(form.note_carrier),

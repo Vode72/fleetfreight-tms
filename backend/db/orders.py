@@ -117,6 +117,7 @@ ORDER_FIELDS: tuple[str, ...] = (
     "coil_well",
     "tir_cable",
     "top_loading",
+    "min_internal_height_m",
     "customs_required",
     "declared_value_cents",
     "declared_value_currency",
@@ -521,6 +522,7 @@ def order_input(
         copied_from_order_id=links.get("copied_from_order_id"),
         split_from_order_id=links.get("split_from_order_id"),
         declared_value_cents=fields.get("declared_value_cents"),
+        min_internal_height_m=fields.get("min_internal_height_m"),
         declared_value_currency=fields.get("declared_value_currency"),
         lines=tuple(
             LineInput(

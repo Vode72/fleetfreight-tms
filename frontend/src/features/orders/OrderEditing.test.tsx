@@ -194,6 +194,7 @@ describe.each([
   it("delivered: only editable_fields can change; lines can be neither added nor removed (D138)", async () => {
     const order = detail({
       status: "delivered",
+      min_internal_height_m: "3.00",
       actions: {
         can_edit: true,
         editable_fields: ["customer_reference", "lines.declared_ldm", "lines.weight_kg", "note_internal", "payer_customer_id", "payer_source"],
@@ -221,6 +222,9 @@ describe.each([
     expect(screen.getByLabelText(field.load_type)).toBeDisabled();
     expect(screen.getByLabelText(field.pickup_earliest_date)).toBeDisabled();
     expect(screen.getByLabelText(f.temperatureRequired)).toBeDisabled();
+    expect(screen.getByLabelText(f.mega)).toBeChecked();
+    expect(screen.getByLabelText(f.mega)).toBeDisabled();
+    expect(screen.getByLabelText(field.min_internal_height_m)).toBeDisabled();
     expect(screen.queryByRole("button", { name: f.addLine })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Remove line 1" })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: f.addDangerousGood })).not.toBeInTheDocument();
@@ -290,6 +294,58 @@ describe.each([
     const po = await screen.findByLabelText(en.orders.detail.field.po_number);
     expect(po).not.toHaveAccessibleDescription(expect.stringContaining(f.hint.poRequired));
     expect(screen.queryByText(f.hint.poRequired)).not.toBeInTheDocument();
+  });
+
+  it("ticking Mega opens the height at 3.00 under Requirements; customs stays apart (D139)", async () => {
+    const backend = backendWith(detail(DRAFT));
+    backend.routes[`PUT /orders/${ORDER_ID}`] = () =>
+      json(detail({ ...DRAFT, min_internal_height_m: "3.20", top_loading: true, updated_at: SAVED_AT }));
+    await renderApp(`/orders/${ORDER_ID}?edit=1`, { backend });
+    const user = userEvent.setup();
+    const field = en.orders.detail.field;
+
+    const requirements = await screen.findByRole("group", { name: field.requirements });
+    expect(within(requirements).getByLabelText(field.top_loading)).toBeInTheDocument();
+    expect(within(requirements).queryByLabelText(field.customs_required)).not.toBeInTheDocument();
+    expect(screen.getByLabelText(field.customs_required)).toBeInTheDocument();
+    const mega = within(requirements).getByLabelText(f.mega);
+    expect(mega).not.toBeChecked();
+    expect(screen.queryByLabelText(field.min_internal_height_m)).not.toBeInTheDocument();
+
+    await user.click(mega);
+    const height = within(requirements).getByLabelText(field.min_internal_height_m);
+    expect(height).toHaveValue("3.00");
+    expect(height).toHaveAccessibleDescription(f.minHeightHint);
+    await user.clear(height);
+    await user.type(height, "3.20");
+    await user.click(within(requirements).getByLabelText(field.top_loading));
+    await user.click(within(editBar()).getByRole("button", { name: f.save }));
+
+    await screen.findByText(en.orders.notice.saved);
+    expect(body(backend, "PUT", `/orders/${ORDER_ID}`)).toMatchObject({ min_internal_height_m: "3.20", top_loading: true });
+    expect(
+      screen.getByText(`${field.tail_lift}, ${field.top_loading}, ${en.orders.detail.megaWithHeight.replace("{{height}}", "3.20")}`),
+    ).toBeInTheDocument();
+  });
+
+  it("a mega height reads Mega; unticking Mega closes the field and empties the height (D139)", async () => {
+    const backend = backendWith(detail({ ...DRAFT, min_internal_height_m: "3.00" }));
+    backend.routes[`PUT /orders/${ORDER_ID}`] = () => json(detail({ ...DRAFT, updated_at: SAVED_AT }));
+    await renderApp(`/orders/${ORDER_ID}`, { backend });
+    const user = userEvent.setup();
+    const field = en.orders.detail.field;
+
+    expect(await screen.findByText(`${field.tail_lift}, ${f.mega}`)).toBeInTheDocument();
+    await user.click(within(actionBar()).getByRole("button", { name: a.edit }));
+    const mega = screen.getByLabelText(f.mega);
+    expect(mega).toBeChecked();
+    expect(screen.getByLabelText(field.min_internal_height_m)).toHaveValue("3.00");
+    await user.click(mega);
+    expect(screen.queryByLabelText(field.min_internal_height_m)).not.toBeInTheDocument();
+    await user.click(within(editBar()).getByRole("button", { name: f.save }));
+
+    await screen.findByText(en.orders.notice.saved);
+    expect(body(backend, "PUT", `/orders/${ORDER_ID}`)).toMatchObject({ min_internal_height_m: null });
   });
 
   it("asks before discarding unsaved changes", async () => {

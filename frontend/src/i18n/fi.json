@@ -304,7 +304,7 @@
       "fixedBodyVehicleHint": "Kiinteän korin pituus, painot ja akselit tulevat autolta.",
       "xlCertified": "EN 12642 XL -kori",
       "coilWell": "Coil well",
-      "topLoading": "Yläkuormaus",
+      "topLoading": "Kattolastaus",
       "tirCable": "TIR-vaijeri",
       "railCraneable": "Junanostettava",
       "lashingPoints": "Sidontapisteet",
@@ -694,7 +694,7 @@
         "xl_certified": "XL-sertifioitu",
         "coil_well": "Kelakouru",
         "tir_cable": "TIR-vaijeri",
-        "top_loading": "Ylhäältä lastaus",
+        "top_loading": "Kattolastaus",
         "customs_required": "Tullattava",
         "declared_value": "Ilmoitettu arvo",
         "declared_value_cents": "Ilmoitettu arvo",
@@ -756,7 +756,8 @@
         "temp_max_c": "Max (°C)",
         "temp_tolerance_min": "Sallittu ylitysaika (min)",
         "precool_required": "Esijäähdytys",
-        "gdp": "GDP"
+        "gdp": "GDP",
+        "min_internal_height_m": "Sisäkorkeus vähintään (m)"
       },
       "lines": "Rivit",
       "noLines": "Ei rivejä.",
@@ -795,7 +796,8 @@
           "dangerous_goods": "ADR-rivi",
           "temperature_requirements": "lämpötilavaatimus"
         }
-      }
+      },
+      "megaWithHeight": "Mega, sisäkorkeus vähintään {{height}} m"
     },
     "finding": {
       "pickup_latest_before_earliest": "Nouto: viimeistään on ennen aikaisintaan-aikaa",
@@ -864,7 +866,8 @@
       "payer_fallback": "Maksajaksi ehdotettu tilaaja: säännön osoittama osapuoli puuttuu",
       "payer_incoterms_check_leg": "Tarkista, mitä kuljetusosuutta Incoterms-maksaja koskee",
       "pickup_reference_missing": "Noutopaikka vaatii lastausviitteen",
-      "customer_reference_missing": "Maksaja vaatii asiakkaan viitteen"
+      "customer_reference_missing": "Maksaja vaatii asiakkaan viitteen",
+      "min_internal_height_not_positive": "Sisäkorkeuden on oltava suurempi kuin nolla"
     },
     "payerWarning": {
       "fallback": "Säännön osoittama osapuoli puuttuu: ehdotettu tilaaja",
@@ -950,7 +953,9 @@
       },
       "palletHint": "Ilman mittoja LDM ja lavapaikat lasketaan lavatyypistä.",
       "savedTotals": "Tallennettu yhteenveto",
-      "savedTotalsHint": "Viimeksi tallennetun mukaan: päivittyy tallennettaessa."
+      "savedTotalsHint": "Viimeksi tallennetun mukaan: päivittyy tallennettaessa.",
+      "mega": "Mega",
+      "minHeightHint": "Tarkistetaan kuormatilaa vasten, kun order liitetään tripille."
     },
     "actions": {
       "label": "Orderin toiminnot",

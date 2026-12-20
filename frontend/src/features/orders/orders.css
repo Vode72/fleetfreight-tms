@@ -455,6 +455,13 @@ span.order-finding-field {
   margin-top: var(--space-4);
 }
 
+/* D139: Mega starts a row in the first column; its height field opens right below it. */
+.order-mega {
+  grid-column: 1;
+  display: grid;
+  gap: var(--space-3);
+}
+
 @media (max-width: 1024px) {
   .order-stops {
     grid-template-columns: 1fr;

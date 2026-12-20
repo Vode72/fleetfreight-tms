@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { CUSTOMER_ID, detail, MILL_ID, WAREHOUSE_ID } from "./fixtures";
-import { emptyDangerousGood, emptyForm, emptyLine, fieldElementId, findingsAt, findingsUnder, formFromDetail, isEditable, readForm } from "./orderForm";
+import { emptyDangerousGood, emptyForm, emptyLine, fieldElementId, isMegaHeight, findingsAt, findingsUnder, formFromDetail, isEditable, readForm } from "./orderForm";
 import { problemOf } from "./problems";
 
 describe("order form conversions", () => {
@@ -66,6 +66,18 @@ describe("order form conversions", () => {
     const pointed = { ...base, lines: [filled, emptyLine()], dangerous_goods: [{ ...emptyDangerousGood(), line_index: "1" }] };
     expect(readForm(pointed).input?.lines).toHaveLength(2);
     expect(readForm({ ...base, lines: [{ ...emptyLine(), id: "00000000-0000-4000-8000-0000000000aa" }] }).input?.lines).toHaveLength(1);
+  });
+
+  it("Mega is form state only: the height is sent while it is ticked (D139)", () => {
+    const customer = { id: CUSTOMER_ID, name: "Demo Paper Oy", archived: false, po_required: false, customer_reference_required: false };
+    const base = { ...emptyForm(), customer, payer: customer, min_internal_height_m: "3.00" };
+    expect(readForm({ ...base, mega: true }).input?.min_internal_height_m).toBe("3.00");
+    expect(readForm({ ...base, mega: false }).input?.min_internal_height_m).toBeNull();
+    expect(readForm({ ...base, mega: true }).input).not.toHaveProperty("mega");
+    expect(formFromDetail(detail({ min_internal_height_m: "3.20" })).mega).toBe(true);
+    expect(formFromDetail(detail()).mega).toBe(false);
+    expect(["3", "3.0", "3.00"].every(isMegaHeight)).toBe(true);
+    expect(["3.20", "2.95", "30"].some(isMegaHeight)).toBe(false);
   });
 
   it("an unchanged delivered order is sent back as it was saved, so no field counts as changed (D138)", () => {

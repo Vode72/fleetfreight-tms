@@ -1593,6 +1593,8 @@ export interface components {
             tir_cable: boolean;
             /** Top Loading */
             top_loading: boolean;
+            /** Min Internal Height M */
+            min_internal_height_m: string | null;
             /** Customs Required */
             customs_required: boolean;
             declared_value: components["schemas"]["DeclaredValue-Output"] | null;
@@ -1720,6 +1722,8 @@ export interface components {
              * @default false
              */
             top_loading: boolean;
+            /** Min Internal Height M */
+            min_internal_height_m?: number | string | null;
             /**
              * Customs Required
              * @default false
@@ -2018,6 +2022,8 @@ export interface components {
              * @default false
              */
             top_loading: boolean;
+            /** Min Internal Height M */
+            min_internal_height_m?: number | string | null;
             /**
              * Customs Required
              * @default false
