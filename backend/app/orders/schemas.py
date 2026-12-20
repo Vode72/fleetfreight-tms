@@ -76,6 +76,9 @@ Text300 = Annotated[str, Field(max_length=300), _Line]
 Note = Annotated[str, Field(max_length=4000), AfterValidator(_multi_line)]
 Count = Annotated[int, Field(ge=-1_000_000, le=1_000_000)]
 Centimetres = Annotated[int, Field(ge=-100_000, le=100_000)]
+# An internal height of a load unit, as `load_units.internal_height_m` (Numeric(4, 2)).
+# Not positive is the server's finding `min_internal_height_not_positive`, shown at the field.
+Metres = Annotated[Decimal, Field(max_digits=4, decimal_places=2)]
 Celsius = Annotated[Decimal, Field(ge=Decimal("-99.9"), le=Decimal("99.9"), decimal_places=1)]
 
 
@@ -182,6 +185,8 @@ class OrderIn(Strict):
     coil_well: bool = False
     tir_cable: bool = False
     top_loading: bool = False
+    # D139: metres; the form's Mega choice fills in 3.00.
+    min_internal_height_m: Metres | None = None
     customs_required: bool = False
     declared_value: DeclaredValue | None = None
     note_internal: Note | None = None
@@ -355,21 +360,34 @@ class NamedRef(BaseModel):
     archived: bool
 
 
+class CustomerRef(NamedRef):
+    """A customer party with the flags the form shows as hints (D130, D138): the payer's flags
+    decide whether a PO or the customer's reference is required."""
+
+    po_required: bool
+    customer_reference_required: bool
+
+
 class PlaceRef(NamedRef):
     city: str | None
     country: str
     # The location's IANA time zone: the order's windows are local times there.
     timezone: str
+    # Hints for the form (D120, D138); the confirmation's findings stay the server's.
+    booking_required: bool
+    requires_pickup_reference: bool
+    requires_delivery_reference: bool
 
 
 class OrderNames(BaseModel):
-    """Display names for the ids in OrderDetail (customer, contact, parties, places)."""
+    """Display names for the ids in OrderDetail (customer, contact, parties, places), with the
+    customers' and places' flags; archived rows included (D72)."""
 
-    customer: NamedRef
+    customer: CustomerRef
     contact: NamedRef | None
-    payer: NamedRef | None
-    shipper: NamedRef | None
-    consignee: NamedRef | None
+    payer: CustomerRef | None
+    shipper: CustomerRef | None
+    consignee: CustomerRef | None
     pickup_location: PlaceRef | None
     delivery_location: PlaceRef | None
 
@@ -405,6 +423,7 @@ class OrderDetail(BaseModel):
     coil_well: bool
     tir_cable: bool
     top_loading: bool
+    min_internal_height_m: Decimal | None
     customs_required: bool
     declared_value: DeclaredValue | None
     note_internal: str | None

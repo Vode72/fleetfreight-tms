@@ -731,6 +731,26 @@ export interface components {
             default_delivery_time_type: components["schemas"]["TimeType"] | null;
         };
         /**
+         * CustomerRef
+         * @description A customer party with the flags the form shows as hints (D130, D138): the payer's flags
+         *     decide whether a PO or the customer's reference is required.
+         */
+        CustomerRef: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Name */
+            name: string;
+            /** Archived */
+            archived: boolean;
+            /** Po Required */
+            po_required: boolean;
+            /** Customer Reference Required */
+            customer_reference_required: boolean;
+        };
+        /**
          * CustomerType
          * @enum {string}
          */
@@ -1573,6 +1593,8 @@ export interface components {
             tir_cable: boolean;
             /** Top Loading */
             top_loading: boolean;
+            /** Min Internal Height M */
+            min_internal_height_m: string | null;
             /** Customs Required */
             customs_required: boolean;
             declared_value: components["schemas"]["DeclaredValue-Output"] | null;
@@ -1700,6 +1722,8 @@ export interface components {
              * @default false
              */
             top_loading: boolean;
+            /** Min Internal Height M */
+            min_internal_height_m?: number | string | null;
             /**
              * Customs Required
              * @default false
@@ -1882,14 +1906,15 @@ export interface components {
         };
         /**
          * OrderNames
-         * @description Display names for the ids in OrderDetail (customer, contact, parties, places).
+         * @description Display names for the ids in OrderDetail (customer, contact, parties, places), with the
+         *     customers' and places' flags; archived rows included (D72).
          */
         OrderNames: {
-            customer: components["schemas"]["NamedRef"];
+            customer: components["schemas"]["CustomerRef"];
             contact: components["schemas"]["NamedRef"] | null;
-            payer: components["schemas"]["NamedRef"] | null;
-            shipper: components["schemas"]["NamedRef"] | null;
-            consignee: components["schemas"]["NamedRef"] | null;
+            payer: components["schemas"]["CustomerRef"] | null;
+            shipper: components["schemas"]["CustomerRef"] | null;
+            consignee: components["schemas"]["CustomerRef"] | null;
             pickup_location: components["schemas"]["PlaceRef"] | null;
             delivery_location: components["schemas"]["PlaceRef"] | null;
         };
@@ -1997,6 +2022,8 @@ export interface components {
              * @default false
              */
             top_loading: boolean;
+            /** Min Internal Height M */
+            min_internal_height_m?: number | string | null;
             /**
              * Customs Required
              * @default false
@@ -2257,6 +2284,12 @@ export interface components {
             country: string;
             /** Timezone */
             timezone: string;
+            /** Booking Required */
+            booking_required: boolean;
+            /** Requires Pickup Reference */
+            requires_pickup_reference: boolean;
+            /** Requires Delivery Reference */
+            requires_delivery_reference: boolean;
         };
         /** PlaceSummary */
         PlaceSummary: {

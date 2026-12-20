@@ -1,9 +1,11 @@
 import { useCallback, useEffect, useId, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { Link, useSearchParams } from "react-router";
+import { Link, useLocation, useSearchParams } from "react-router";
 
 import { api } from "../../api/client";
 import type { components } from "../../api/schema";
+import { hasRole } from "../../auth/roles";
+import { useAuth } from "../../auth/useAuth";
 import { PHONE_QUERY, useMediaQuery } from "../../layout/useMediaQuery";
 import { formatDecimal, formatInteger } from "../registers/format";
 import { Pager } from "../registers/RegisterList";
@@ -11,6 +13,7 @@ import { useDebouncedValue } from "../registers/useRegisterList";
 import "../registers/registers.css";
 import { CustomerFilter, type CustomerChoice } from "./CustomerFilter";
 import { formatPlace, formatWindow } from "./format";
+import type { OrderNotice } from "./OrderDetailPage";
 import { OrderMarks, StatusBadge } from "./OrderMarks";
 import "./orders.css";
 import { isPickupPreset, PICKUP_PRESETS, pickupRange, type PickupPreset } from "./pickupRange";
@@ -87,6 +90,9 @@ function writeFilters(filters: Filters): URLSearchParams {
 /** Orderit (D130, D138): filters, a table that turns into cards on a phone (D81), paging. */
 export function OrdersPage() {
   const { t } = useTranslation();
+  const { user } = useAuth();
+  // A deleted draft comes back here with a notice (router state, OrderDetailPage).
+  const notice = (useLocation().state as OrderNotice | null)?.notice;
   const [params, setParams] = useSearchParams();
   const filters = useMemo(() => readFilters(params), [params]);
 
@@ -135,7 +141,19 @@ export function OrdersPage() {
 
   return (
     <>
-      <h1 className="page-title">{t("orders.title")}</h1>
+      <div className="order-list-head">
+        <h1 className="page-title">{t("orders.title")}</h1>
+        {hasRole(user, ["admin", "planner"]) && (
+          <Link to="/orders/new" className="order-new-link">
+            {t("orders.newOrder")}
+          </Link>
+        )}
+      </div>
+      {notice === "deleted" && (
+        <p role="status" className="order-notice">
+          {t("orders.notice.deleted")}
+        </p>
+      )}
       <div className="register-toolbar">
         <div className="register-field">
           <label htmlFor="orders-search">{t("orders.filters.search")}</label>

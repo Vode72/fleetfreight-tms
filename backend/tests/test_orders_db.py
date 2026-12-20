@@ -159,6 +159,7 @@ def test_cancelled_orders_keep_their_code_and_need_a_reason(
         ("ck_orders_po_number_not_blank", {"po_number": ""}),
         ("ck_orders_pickup_reference_not_blank", {"pickup_reference": " "}),
         ("ck_orders_delivery_reference_not_blank", {"delivery_reference": ""}),
+        ("ck_orders_min_internal_height_m", {"min_internal_height_m": 0}),
     ],
 )
 def test_draft_values_are_rejected_by_their_check(
@@ -1457,6 +1458,7 @@ MIRRORED_BY_FINDINGS: dict[str, FindingCode] = {
     "ck_order_lines_weight": F.LINE_VALUE_NOT_POSITIVE,
     "ck_order_lines_volume": F.LINE_VALUE_NOT_POSITIVE,
     "ck_order_lines_declared_ldm": F.LINE_VALUE_NOT_POSITIVE,
+    "ck_orders_min_internal_height_m": F.MIN_INTERNAL_HEIGHT_NOT_POSITIVE,
     "ck_order_lines_declared_pallet_places": F.LINE_VALUE_NOT_POSITIVE,
     "ck_order_lines_description_not_blank": F.TEXT_BLANK,
     "ck_order_lines_package_type_not_blank": F.TEXT_BLANK,

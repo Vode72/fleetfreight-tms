@@ -418,6 +418,8 @@ def test_the_detail_names_its_references_archived_ones_included(
         "id": str(world["customer"]),
         "name": "Demo Paper Oy",
         "archived": False,
+        "po_required": False,
+        "customer_reference_required": False,
     }
     assert names["shipper"]["name"] == "Demo Paper Oy"
     assert names["consignee"]["name"] == "Demo Papier GmbH"
@@ -430,6 +432,9 @@ def test_the_detail_names_its_references_archived_ones_included(
         "city": None,
         "country": "DE",
         "timezone": "Europe/Berlin",
+        "booking_required": False,
+        "requires_pickup_reference": False,
+        "requires_delivery_reference": False,
     }
     # D72: an archived row keeps its name on the order, marked as archived
     with test_engine.begin() as conn:
@@ -446,10 +451,52 @@ def test_the_detail_names_its_references_archived_ones_included(
         "id": str(world["consignee"]),
         "name": "Demo Papier GmbH",
         "archived": True,
+        "po_required": False,
+        "customer_reference_required": False,
     }
     assert names["pickup_location"]["name"] == "Demo Paper Mill Site"
     assert names["pickup_location"]["archived"] is True
     assert names["contact"]["archived"] is True
+
+
+def test_the_names_carry_the_flags_archived_rows_included(
+    client: TestClient, planner: User, world: dict[str, uuid.UUID], test_engine: Engine
+) -> None:
+    """The form shows the payer's and places' flags as hints (D130, D138), also for archived
+    rows (D72), without a lookup by name."""
+    order = _create(client, _example(world))
+    with test_engine.begin() as conn:
+        conn.execute(
+            text(
+                "UPDATE customers SET po_required = true, customer_reference_required = true,"
+                " archived_at = now() WHERE id = :id"
+            ),
+            {"id": uuid.UUID(order["payer_customer_id"])},
+        )
+        conn.execute(
+            text(
+                "UPDATE locations SET booking_required = true, requires_pickup_reference = true,"
+                " archived_at = now() WHERE id = :id"
+            ),
+            {"id": world["mill"]},
+        )
+        conn.execute(
+            text("UPDATE locations SET requires_delivery_reference = true WHERE id = :id"),
+            {"id": world["warehouse"]},
+        )
+    names = client.get(f"/orders/{order['id']}").json()["names"]
+    payer = names["payer"]
+    assert (payer["archived"], payer["po_required"], payer["customer_reference_required"]) == (
+        True,
+        True,
+        True,
+    )
+    pickup, delivery = names["pickup_location"], names["delivery_location"]
+    assert pickup["archived"] is True
+    assert (pickup["booking_required"], pickup["requires_pickup_reference"]) == (True, True)
+    assert pickup["requires_delivery_reference"] is False
+    assert delivery["requires_delivery_reference"] is True
+    assert delivery["booking_required"] is False
 
 
 def test_a_draft_without_references_names_only_the_customer_and_payer(
@@ -489,6 +536,8 @@ def _contact(engine: Engine, customer: uuid.UUID) -> uuid.UUID:
         {"customer_reference": "DEMO\x00REF"},
         {"lines": [{"quantity": 1}] * 201},
         {"declared_value": {"amount": "1.005", "currency": "EUR"}},
+        {"min_internal_height_m": "3.005"},
+        {"min_internal_height_m": "100"},
         {"unknown_field": 1},
     ],
 )
@@ -496,6 +545,31 @@ def test_inputs_are_bounded(
     client: TestClient, planner: User, world: dict[str, uuid.UUID], body: dict[str, Any]
 ) -> None:
     assert client.post("/orders", json=_example(world, **body)).status_code == 422
+
+
+def test_the_minimum_internal_height_is_kept_as_given(
+    client: TestClient, planner: User, world: dict[str, uuid.UUID]
+) -> None:
+    """D139: the Mega choice's 3.00 m comes back as the decimal string it was sent as."""
+    created = client.post("/orders", json=_example(world, min_internal_height_m="3.00"))
+    assert created.status_code == 201
+    assert created.json()["min_internal_height_m"] == "3.00"
+    updated = _put(client, created.json(), min_internal_height_m=None)
+    assert updated.status_code == 200
+    assert updated.json()["min_internal_height_m"] is None
+
+
+@pytest.mark.parametrize("height", ["0", "-3.00"])
+def test_a_height_that_is_not_positive_is_a_finding_at_the_field(
+    client: TestClient, planner: User, world: dict[str, uuid.UUID], height: str
+) -> None:
+    response = client.post("/orders", json=_example(world, min_internal_height_m=height))
+    assert response.status_code == 422
+    detail = response.json()["detail"]
+    assert detail["code"] == "validation_failed"
+    assert [(f["code"], f["path"]) for f in detail["findings"]] == [
+        ("min_internal_height_not_positive", "min_internal_height_m")
+    ]
 
 
 def test_the_declared_value_is_cents_in_the_database(
