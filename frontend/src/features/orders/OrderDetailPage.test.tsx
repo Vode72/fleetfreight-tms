@@ -82,9 +82,11 @@ describe("order view", () => {
     }
 
     const basics = section(en.orders.detail.sections.basics);
-    expect(basics).toHaveTextContent(`${en.orders.detail.field.payer_customer_id}Demo Paper Oy (${en.orders.payerSource.derived})`);
+    expect(basics).toHaveTextContent(`${en.orders.detail.field.payer_customer_id}Demo Paper Oy (${en.orders.payerSource.incoterm})`);
     expect(basics).toHaveTextContent(`${en.orders.detail.field.consignee_customer_id}Demo Papier GmbH${en.orders.archived}`);
-    expect(basics).toHaveTextContent(en.orders.freightTerms.prepaid);
+    // D140: the delivery terms with place and version; the freight terms derived from them
+    expect(basics).toHaveTextContent(`${en.orders.detail.field.incoterm_code}DAP Hamburg (Incoterms 2020)`);
+    expect(basics).toHaveTextContent(`${en.orders.freightTerms.prepaid} · ${en.orders.detail.derived}`);
 
     const stops = section(en.orders.detail.sections.pickupDelivery);
     expect(stops).toHaveTextContent("Demo Paper Mill Site · Kotka, FI");
@@ -108,6 +110,7 @@ describe("order view", () => {
         { code: "missing_delivery_location", severity: "blocking", path: "delivery_location_id", detail: null },
         { code: "pickup_booking_required", severity: "warning", path: null, detail: null },
         { code: "some_future_code", severity: "warning", path: null, detail: "DEMO detail" },
+        { code: "payer_orderer_check", severity: "warning", path: "payer_customer_id", detail: "FOB" },
       ],
       holds: [
         {
@@ -118,7 +121,14 @@ describe("order view", () => {
           origin: "customer_as_orderer",
         },
       ],
-      payer_suggestion: { customer_id: CUSTOMER_ID, basis: "orderer_fallback", notes: [{ warning: "fallback", detail: null }] },
+      payer_suggestion: {
+        customer_id: CUSTOMER_ID,
+        basis: "orderer",
+        source: "order_rule",
+        incoterm: "FOB",
+        side: null,
+        notes: [{ warning: "orderer_check", detail: "FOB" }],
+      },
     });
     await renderApp(`/orders/${ORDER_ID}`, { backend: backendWith(order) });
 
@@ -128,9 +138,34 @@ describe("order view", () => {
     expect(findings).toHaveTextContent(en.orders.finding.pickup_booking_required);
     expect(findings).toHaveTextContent("some_future_code · DEMO detail");
     expect(findings).toHaveTextContent("Planning · Credit · orderer · Demo credit limit");
-    expect(findings).toHaveTextContent(`${en.orders.detail.payerSuggestion}: Demo Paper Oy (${en.orders.detail.payerBasis.orderer_fallback})`);
-    expect(findings).toHaveTextContent(en.orders.payerWarning.fallback);
+    expect(findings).toHaveTextContent(`${en.orders.detail.payerSuggestion}: Demo Paper Oy (${en.orders.detail.payerBasis.orderer})`);
+    // the suggestion's notes are findings, said once (D140)
+    expect(within(findings).getAllByText(en.orders.finding.payer_orderer_check, { exact: false })).toHaveLength(1);
     expect(screen.getByText(en.orders.marks.holdLong)).toBeInTheDocument();
+  });
+
+  it("says which side pays under the Incoterm, or that the payer must be chosen (D140)", async () => {
+    const { unmount } = await renderApp(`/orders/${ORDER_ID}`, { backend: backendWith() });
+    const findings = await screen.findByRole("region", { name: en.orders.detail.sections.findings });
+    expect(findings).toHaveTextContent(`${en.orders.detail.payerSuggestion}: Demo Paper Oy (DAP → seller pays)`);
+    unmount();
+
+    const missing = detail({
+      payer_customer_id: null,
+      findings: [{ code: "payer_manual_required", severity: "warning", path: "payer_customer_id", detail: "DAP:shipper" }],
+      payer_suggestion: {
+        customer_id: null,
+        basis: null,
+        source: "incoterm",
+        incoterm: "DAP",
+        side: "seller",
+        notes: [{ warning: "manual_required", detail: "DAP:shipper" }],
+      },
+    });
+    await renderApp(`/orders/${ORDER_ID}`, { backend: backendWith(missing) });
+    const panel = await screen.findByRole("region", { name: en.orders.detail.sections.findings });
+    expect(panel).toHaveTextContent(`${en.orders.detail.payerSuggestion}: ${en.orders.detail.noPayerSuggestion}`);
+    expect(panel).toHaveTextContent(en.orders.finding.payer_manual_required);
   });
 
   it("shows the history per save with field labels and known names", async () => {

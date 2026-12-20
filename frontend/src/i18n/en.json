@@ -601,7 +601,8 @@
       "edi": "EDI"
     },
     "payerSource": {
-      "derived": "suggested",
+      "incoterm": "suggested from the Incoterm",
+      "order_rule": "suggested by the order",
       "manual": "set manually"
     },
     "visibility": {
@@ -631,11 +632,17 @@
       "payerSuggestion": "Payer suggestion",
       "payerBasis": {
         "internal": "internal order",
-        "freight_terms": "from the freight terms",
-        "incoterms": "from the Incoterms",
-        "orderer": "the orderer",
-        "orderer_fallback": "the orderer (fallback)"
+        "order_type": "by the order type",
+        "incoterm": "from the Incoterm",
+        "orderer": "the orderer"
       },
+      "payerSide": {
+        "seller": "{{code}} → seller pays",
+        "buyer": "{{code}} → buyer pays"
+      },
+      "noPayerSuggestion": "none: choose the payer",
+      "incoterm": "{{term}} (Incoterms {{version}})",
+      "derived": "derived",
       "holdType": {
         "planning": "Planning",
         "execution": "Execution",
@@ -686,7 +693,9 @@
         "pickup_reference": "Loading reference",
         "delivery_reference": "Unloading reference",
         "freight_terms": "Freight terms",
-        "incoterms": "Incoterms",
+        "incoterm_code": "Delivery terms",
+        "incoterm_place": "Delivery terms place",
+        "incoterm_version": "Incoterms version",
         "goods_category": "Goods category",
         "high_value_category": "High-value category",
         "requirements": "Requirements",
@@ -863,15 +872,12 @@
       "dg_packing_group_missing": "ADR: packing group is missing",
       "dg_tunnel_code_missing": "ADR: tunnel code is missing",
       "adr_with_food": "Dangerous goods with food, feed or medicine",
-      "payer_fallback": "Payer suggested as the orderer: the party the rule points to is missing",
-      "payer_incoterms_check_leg": "Check which leg the Incoterms payer covers",
+      "payer_orderer_check": "Payer suggested as the orderer – check",
+      "payer_manual_required": "The Incoterm's paying party is missing: choose the payer",
       "pickup_reference_missing": "Pickup location requires a loading reference",
       "customer_reference_missing": "Customer reference is required by the payer",
-      "min_internal_height_not_positive": "The minimum internal height must be greater than zero"
-    },
-    "payerWarning": {
-      "fallback": "The party the rule points to is missing: suggested the orderer",
-      "incoterms_check_leg": "Check which leg the Incoterms payer covers"
+      "min_internal_height_not_positive": "The minimum internal height must be greater than zero",
+      "incoterm_place_without_code": "A delivery terms place needs a delivery term"
     },
     "total_one": "{{count}} order",
     "total_other": "{{count}} orders",
@@ -903,7 +909,7 @@
       "resultsLabel": "Results: {{field}}",
       "noMatch": "No matches",
       "contactNeedsCustomer": "Choose the orderer first.",
-      "payerDerived": "Suggested from the terms: updates when you save.",
+      "payerDerived": "Suggested from the Incoterm or the order: updates when you save.",
       "payerManual": "Set manually.",
       "useSuggestedPayer": "Use the suggested payer",
       "hint": {
@@ -911,7 +917,9 @@
         "poRequired": "The payer requires a PO number.",
         "bookingRequired": "The place needs a time slot booking; it is recorded on the trip's stop.",
         "pickupReferenceRequired": "The location requires a loading reference.",
-        "deliveryReferenceRequired": "The location requires an unloading reference."
+        "deliveryReferenceRequired": "The location requires an unloading reference.",
+        "incotermVersion": "Incoterms {{version}}",
+        "freightTerms": "Freight terms (derived): {{terms}}"
       },
       "declaredAmount": "Declared value",
       "declaredCurrency": "Currency",

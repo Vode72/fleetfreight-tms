@@ -42,14 +42,15 @@ class OrderSource(StrEnum):
 
 
 class FreightTerms(StrEnum):
-    """Who pays the freight on the transport document (D130)."""
+    """Who pays the freight on the transport document: derived from the Incoterm and never
+    stored (D140, `payer.incoterm_payer`)."""
 
     PREPAID = "prepaid"
     COLLECT = "collect"
 
 
 class Incoterm(StrEnum):
-    """Incoterms 2020 rules (D130)."""
+    """Incoterms 2020 rules (D130, D140): `orders.incoterm_code`."""
 
     EXW = "EXW"
     FCA = "FCA"
@@ -93,10 +94,15 @@ class InstructionVisibility(StrEnum):
 
 
 class PayerSource(StrEnum):
-    """Whether the payer was derived from the terms or set by hand (D130)."""
+    """Which rule the stored payer follows, or that it was set by hand (D140, `domain.payer`)."""
 
-    DERIVED = "derived"
+    INCOTERM = "incoterm"
+    ORDER_RULE = "order_rule"
     MANUAL = "manual"
+
+
+# The only Incoterms version for now (D140): the codes are the 2020 rules.
+INCOTERM_VERSIONS: tuple[str, ...] = ("2020",)
 
 
 class PalletType(StrEnum):
@@ -166,8 +172,8 @@ CONFIRMED_SNAPSHOT_FIELDS: tuple[str, ...] = (
     "delivery_latest_time",
     "delivery_time_type",
     "goods_category",
-    "freight_terms",
-    "incoterms",
+    "incoterm_code",
+    "incoterm_place",
     "declared_value_cents",
     "declared_value_currency",
     "high_value_category",

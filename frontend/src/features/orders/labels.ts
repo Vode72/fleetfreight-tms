@@ -5,7 +5,6 @@ import en from "../../i18n/en.json";
 type FieldKey = keyof typeof en.orders.detail.field;
 type FindingKey = keyof typeof en.orders.finding;
 type EntityKey = keyof typeof en.orders.detail.history.entity;
-type PayerWarningKey = keyof typeof en.orders.payerWarning;
 type LineFieldKey = keyof typeof en.orders.form.lineField;
 type PlaceTypeKey = keyof typeof en.orders.form.placeType;
 
@@ -25,10 +24,6 @@ export function findingLabel(t: TFunction, code: string): string {
 
 export function entityLabel(t: TFunction, entity: string): string {
   return has<EntityKey>(en.orders.detail.history.entity, entity) ? t(`orders.detail.history.entity.${entity}`) : entity;
-}
-
-export function payerWarningLabel(t: TFunction, warning: string): string {
-  return has<PayerWarningKey>(en.orders.payerWarning, warning) ? t(`orders.payerWarning.${warning}`) : warning;
 }
 
 /** A location's type (terminal, port…); an unknown type shows nothing rather than a code. */

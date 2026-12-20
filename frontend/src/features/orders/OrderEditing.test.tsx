@@ -348,6 +348,37 @@ describe.each([
     expect(body(backend, "PUT", `/orders/${ORDER_ID}`)).toMatchObject({ min_internal_height_m: null });
   });
 
+  it("the delivery terms take a place, show the derived freight terms and are sent with the version (D140)", async () => {
+    const backend = backendWith(detail(DRAFT));
+    backend.routes[`PUT /orders/${ORDER_ID}`] = () =>
+      json(detail({ ...DRAFT, incoterm_code: "FOB", incoterm_place: "Rotterdam", freight_terms: null, updated_at: SAVED_AT }));
+    await renderApp(`/orders/${ORDER_ID}?edit=1`, { backend });
+    const user = userEvent.setup();
+    const field = en.orders.detail.field;
+    const terms = (v: string) => en.orders.form.hint.freightTerms.replace("{{terms}}", v);
+
+    const code = await screen.findByLabelText(field.incoterm_code);
+    expect(code).toHaveValue("DAP");
+    expect(code).toHaveAccessibleDescription(expect.stringContaining(terms(en.orders.freightTerms.prepaid)));
+    expect(screen.getByLabelText(field.incoterm_place)).toHaveValue("Hamburg");
+    await user.selectOptions(code, "FCA");
+    expect(code).toHaveAccessibleDescription(expect.stringContaining(terms(en.orders.freightTerms.collect)));
+    // no term, no place
+    await user.selectOptions(code, "");
+    expect(screen.queryByLabelText(field.incoterm_place)).not.toBeInTheDocument();
+    // a sea term gives no freight terms (and no Incoterm payer)
+    await user.selectOptions(code, "FOB");
+    expect(code).toHaveAccessibleDescription("Incoterms 2020");
+    await user.type(screen.getByLabelText(field.incoterm_place), "Rotterdam");
+    await user.click(within(editBar()).getByRole("button", { name: f.save }));
+
+    await screen.findByText(en.orders.notice.saved);
+    const sent = body(backend, "PUT", `/orders/${ORDER_ID}`);
+    expect(sent).toMatchObject({ incoterm_code: "FOB", incoterm_place: "Rotterdam", incoterm_version: "2020" });
+    expect(sent).not.toHaveProperty("freight_terms");
+    expect(screen.getByText("FOB Rotterdam (Incoterms 2020)")).toBeInTheDocument();
+  });
+
   it("asks before discarding unsaved changes", async () => {
     await renderApp(`/orders/${ORDER_ID}?edit=1`, { backend: backendWith(detail(DRAFT)) });
     const user = userEvent.setup();

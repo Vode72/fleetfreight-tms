@@ -110,6 +110,8 @@ class FindingCode(StrEnum):
     DECLARED_VALUE_CURRENCY_INVALID = "declared_value_currency_invalid"
     DECLARED_VALUE_NEGATIVE = "declared_value_negative"
     DECLARED_VALUE_INCOMPLETE = "declared_value_incomplete"
+    # D140: an Incoterm place without an Incoterm code.
+    INCOTERM_PLACE_WITHOUT_CODE = "incoterm_place_without_code"
     # D139: a minimum internal height that is given but not positive.
     MIN_INTERNAL_HEIGHT_NOT_POSITIVE = "min_internal_height_not_positive"
     # --- required at confirmation
@@ -150,8 +152,10 @@ class FindingCode(StrEnum):
     DG_PACKING_GROUP_MISSING = "dg_packing_group_missing"
     DG_TUNNEL_CODE_MISSING = "dg_tunnel_code_missing"
     ADR_WITH_FOOD = "adr_with_food"
-    PAYER_FALLBACK = "payer_fallback"
-    PAYER_INCOTERMS_CHECK_LEG = "payer_incoterms_check_leg"
+    # D140: the orderer is suggested for want of a usable Incoterm (check it), or nothing is
+    # suggested because the Incoterm's party is not on the order (choose the payer by hand).
+    PAYER_ORDERER_CHECK = "payer_orderer_check"
+    PAYER_MANUAL_REQUIRED = "payer_manual_required"
     PICKUP_REFERENCE_MISSING = "pickup_reference_missing"
     CUSTOMER_REFERENCE_MISSING = "customer_reference_missing"
 
@@ -175,8 +179,8 @@ _WARNINGS = frozenset(
         FindingCode.DG_PACKING_GROUP_MISSING,
         FindingCode.DG_TUNNEL_CODE_MISSING,
         FindingCode.ADR_WITH_FOOD,
-        FindingCode.PAYER_FALLBACK,
-        FindingCode.PAYER_INCOTERMS_CHECK_LEG,
+        FindingCode.PAYER_ORDERER_CHECK,
+        FindingCode.PAYER_MANUAL_REQUIRED,
         FindingCode.PICKUP_REFERENCE_MISSING,
         FindingCode.CUSTOMER_REFERENCE_MISSING,
     }
@@ -294,6 +298,9 @@ class OrderInput:
     customer_reference_required: bool = False
     pickup_reference: str | None = None
     delivery_reference: str | None = None
+    # D140: the delivery term; its place only with a code.
+    incoterm_code: str | None = None
+    incoterm_place: str | None = None
     goods_category: GoodsCategory | None = None
     # The order's own id (None for a new order) and the orders it points at.
     order_id: uuid.UUID | None = None
@@ -456,9 +463,17 @@ def _order_field_findings(order: OrderInput) -> list[Finding]:
     findings = []
     if order.load_type is not None and order.order_type is not OrderType.GOODS:
         findings.append(Finding(FindingCode.LOAD_TYPE_NOT_ALLOWED, "load_type"))
-    for name in ("customer_reference", "po_number", "pickup_reference", "delivery_reference"):
+    for name in (
+        "customer_reference",
+        "po_number",
+        "pickup_reference",
+        "delivery_reference",
+        "incoterm_place",
+    ):
         if _given_but_blank(getattr(order, name)):
             findings.append(Finding(FindingCode.TEXT_BLANK, name))
+    if order.incoterm_place is not None and order.incoterm_code is None:
+        findings.append(Finding(FindingCode.INCOTERM_PLACE_WITHOUT_CODE, "incoterm_place"))
     if order.order_id is not None:
         for name in ("caused_by_order_id", "copied_from_order_id", "split_from_order_id"):
             if getattr(order, name) == order.order_id:
@@ -674,8 +689,8 @@ def validate_for_confirmation(
     if order.dangerous_goods and order.goods_category in CARE_GOODS:
         findings.append(Finding(FindingCode.ADR_WITH_FOOD, "goods_category"))
     payer_codes = {
-        PayerWarning.FALLBACK: FindingCode.PAYER_FALLBACK,
-        PayerWarning.INCOTERMS_CHECK_LEG: FindingCode.PAYER_INCOTERMS_CHECK_LEG,
+        PayerWarning.ORDERER_CHECK: FindingCode.PAYER_ORDERER_CHECK,
+        PayerWarning.MANUAL_REQUIRED: FindingCode.PAYER_MANUAL_REQUIRED,
     }
     for note in order.payer_notes:
         findings.append(Finding(payer_codes[note.warning], "payer_customer_id", note.detail))

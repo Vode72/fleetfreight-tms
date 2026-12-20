@@ -219,7 +219,7 @@ from domain.locations import (
 )
 from domain.money import decimal_to_cents
 from domain.order_states import OrderStatus
-from domain.orders import FreightTerms, Incoterm, LoadType, OrderType, PalletType, PayerSource
+from domain.orders import Incoterm, LoadType, OrderType, PalletType, PayerSource
 from domain.parties import (
     CarrierType,
     ContactRole,
@@ -3656,8 +3656,11 @@ class _OrderSpec:
     delivery_type: TimeType | None = None
     delivery_times: tuple[time | None, time | None] = (None, None)
     load_type: LoadType | None = None
-    freight_terms: FreightTerms | None = None
-    incoterms: Incoterm | None = None
+    # D140: the delivery term; the freight terms are derived from it.
+    incoterm: Incoterm | None = None
+    incoterm_place: str | None = None
+    # A payer chosen by hand (`payer_source` manual); None = the suggestion.
+    payer: str | None = None
     goods_category: str | None = None
     po_number: str | None = None
     # D138: loading and unloading references (the unloading one usually comes after loading).
@@ -3688,8 +3691,9 @@ ORDERS: tuple[_OrderSpec, ...] = (
         delivery_times=(time(8, 0), time(14, 0)),
         # 20 EUR pallets, 5 000 kg, not stackable: 8.0 LDM, chargeable weight 14 800 kg, PTL.
         load_type=LoadType.PTL,
-        freight_terms=FreightTerms.PREPAID,
-        incoterms=Incoterm.DAP,
+        # DAP Hamburg: the seller (shipper) pays the main carriage, prepaid (D140).
+        incoterm=Incoterm.DAP,
+        incoterm_place="Hamburg",
         goods_category="general",
         po_number="DEMO-PO-5001",
         pickup_reference="DEMO-LOAD-7001",
@@ -3710,7 +3714,8 @@ ORDERS: tuple[_OrderSpec, ...] = (
         state=OrderStatus.OPEN,
         pickup="Demo Kemia Plant Site",
         delivery="Demo Konepaja Oy \u2013 Kuopio Workshop Site",
-        # Collect freight: the consignee pays (D130, D136), so it must be on the order.
+        # FCA Tampere: the buyer (consignee) pays the main carriage, collect (D140), so the
+        # consignee must be on the order.
         consignee="Demo Konepaja Oy",
         pickup_day=2,
         pickup_times=(time(7, 0), time(11, 0)),
@@ -3718,7 +3723,8 @@ ORDERS: tuple[_OrderSpec, ...] = (
         delivery_type=TimeType.FIX,
         # FIX, the whole day (no clock times).
         load_type=LoadType.LTL,
-        freight_terms=FreightTerms.COLLECT,
+        incoterm=Incoterm.FCA,
+        incoterm_place="Tampere",
         goods_category="chemical",
         lines=(_OrderLineSpec("Demo paint in drums (ADR example)", "pallet", 4, "1600"),),
         dangerous=(
@@ -3751,7 +3757,7 @@ ORDERS: tuple[_OrderSpec, ...] = (
         delivery_type=TimeType.ETA,
         delivery_times=(time(12, 0), time(16, 0)),
         load_type=LoadType.PTL,
-        freight_terms=FreightTerms.PREPAID,
+        # No Incoterm (a domestic order): the orderer is suggested, with a warning to check it.
         goods_category="food",
         lines=(_OrderLineSpec("Demo yoghurt on EUR pallets", "pallet", 10, "4000"),),
         temperature=_TemperatureSpec("4.0", "2.0", "8.0", 30, precool=True),
@@ -3770,6 +3776,27 @@ ORDERS: tuple[_OrderSpec, ...] = (
         goods_category="general",
         lines=(_OrderLineSpec("Demo machine parts", "pallet", 2, "800"),),
         cancel_reason="Demo: the customer postponed the shipment.",
+    ),
+    _OrderSpec(
+        reference="DEMO-REF-1006",
+        customer="Demo Puutavara Oy",
+        state=OrderStatus.OPEN,
+        pickup="Demo Timber Yard Site",
+        delivery="Demo Norge Lager Site",
+        shipper="Demo Puutavara Oy",
+        consignee="Demo Norge AS",
+        pickup_day=4,
+        pickup_times=(time(7, 0), time(15, 0)),
+        delivery_day=6,
+        delivery_type=TimeType.ETA,
+        delivery_times=(time(8, 0), time(16, 0)),
+        load_type=LoadType.FTL,
+        # No Incoterm on the order: the buyer pays the freight by a separate agreement, so the
+        # payer was chosen by hand (D140: `payer_source` manual, logged like any change).
+        payer="Demo Norge AS",
+        goods_category="general",
+        lines=(_OrderLineSpec("Demo sawn timber packages", "package", 24, "22000"),),
+        note_internal="Demo manual payer: the consignee pays by a separate agreement.",
     ),
 )
 
@@ -3807,24 +3834,26 @@ def _seed_orders(
         consignee = customers[spec.consignee] if spec.consignee else None
         pickup_earliest, pickup_latest = _window(today, spec.pickup_day, spec.pickup_times)
         delivery_earliest, delivery_latest = _window(today, spec.delivery_day, spec.delivery_times)
-        # D130: the payer follows the freight terms and the Incoterms; derived, not manual.
+        # D140: the payer follows the Incoterm or the order (the suggestion), or is set by hand.
         suggestion = suggest_payer(
             order_type=OrderType.GOODS,
             orderer_id=customer.id,
             orderer_is_own_company=customer.type == CustomerType.OWN_COMPANY.value,
             shipper_id=shipper.id if shipper else None,
             consignee_id=consignee.id if consignee else None,
-            freight_terms=spec.freight_terms,
-            incoterms=spec.incoterms,
+            incoterm=spec.incoterm,
         )
+        manual = customers[spec.payer] if spec.payer else None
         confirming = spec.state is not OrderStatus.DRAFT
         order = Order(
             status=OrderStatus.DRAFT.value,
             order_type=OrderType.GOODS.value,
             load_type=spec.load_type.value if spec.load_type else None,
             customer_id=customer.id,
-            payer_customer_id=suggestion.customer_id if confirming else None,
-            payer_source=PayerSource.DERIVED.value,
+            payer_customer_id=(
+                manual.id if manual else suggestion.customer_id if confirming else None
+            ),
+            payer_source=PayerSource.MANUAL.value if manual else suggestion.source.value,
             shipper_customer_id=shipper.id if shipper else None,
             consignee_customer_id=consignee.id if consignee else None,
             pickup_location_id=locations[spec.pickup].id if spec.pickup else None,
@@ -3842,8 +3871,8 @@ def _seed_orders(
             po_number=spec.po_number,
             pickup_reference=spec.pickup_reference,
             delivery_reference=spec.delivery_reference,
-            freight_terms=spec.freight_terms.value if spec.freight_terms else None,
-            incoterms=spec.incoterms.value if spec.incoterms else None,
+            incoterm_code=spec.incoterm.value if spec.incoterm else None,
+            incoterm_place=spec.incoterm_place,
             goods_category=spec.goods_category,
             note_internal=spec.note_internal,
         )

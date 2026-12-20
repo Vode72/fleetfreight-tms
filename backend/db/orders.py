@@ -69,7 +69,6 @@ from domain.orders import (
     CONFIRMED_SNAPSHOT_FIELDS,
     CONFIRMED_SNAPSHOT_TEMPERATURE_FIELDS,
     NOT_COPIED_FIELDS,
-    FreightTerms,
     GoodsCategory,
     Incoterm,
     LoadType,
@@ -108,8 +107,9 @@ ORDER_FIELDS: tuple[str, ...] = (
     "po_number",
     "pickup_reference",
     "delivery_reference",
-    "freight_terms",
-    "incoterms",
+    "incoterm_code",
+    "incoterm_place",
+    "incoterm_version",
     "goods_category",
     "high_value_category",
     "tail_lift",
@@ -349,26 +349,25 @@ def check_references(
 
 
 def payer_suggestion(session: Session, fields: Mapping[str, Any]) -> PayerSuggestion:
-    """The derived payer for these values (D130, D136)."""
+    """The suggested payer for these values (D130, D136, D140)."""
     orderer = session.get(Customer, fields["customer_id"])
     if orderer is None:
         raise ReferenceInvalid("customer_invalid", "customer_id")
-    terms, incoterms = fields.get("freight_terms"), fields.get("incoterms")
+    code = fields.get("incoterm_code")
     return suggest_payer(
         order_type=OrderType(fields.get("order_type") or OrderType.GOODS),
         orderer_id=orderer.id,
         orderer_is_own_company=orderer.type == CustomerType.OWN_COMPANY.value,
         shipper_id=fields.get("shipper_customer_id"),
         consignee_id=fields.get("consignee_customer_id"),
-        freight_terms=FreightTerms(terms) if terms else None,
-        incoterms=Incoterm(incoterms) if incoterms else None,
+        incoterm=Incoterm(code) if code else None,
     )
 
 
 def resolve_payer(session: Session, fields: dict[str, Any]) -> PayerSuggestion:
-    """Store the derived payer unless the user chose one (`payer_source` manual)."""
+    """Store the suggested payer unless the user chose one (`payer_source` manual)."""
     suggestion = payer_suggestion(session, fields)
-    source = PayerSource(fields.get("payer_source") or PayerSource.DERIVED)
+    source = PayerSource(fields.get("payer_source") or PayerSource.ORDER_RULE)
     payer, source = apply_derived_payer(fields.get("payer_customer_id"), source, suggestion)
     fields["payer_customer_id"], fields["payer_source"] = payer, source.value
     return suggestion
@@ -515,6 +514,8 @@ def order_input(
         customer_reference=fields.get("customer_reference"),
         customer_reference_required=bool(approver and approver.customer_reference_required),
         pickup_reference=fields.get("pickup_reference"),
+        incoterm_code=fields.get("incoterm_code"),
+        incoterm_place=fields.get("incoterm_place"),
         delivery_reference=fields.get("delivery_reference"),
         goods_category=GoodsCategory(goods) if goods else None,
         order_id=order_id,
@@ -580,10 +581,10 @@ def _links(order: Order | None) -> dict[str, uuid.UUID | None]:
 def findings_for(session: Session, order: Order, data: OrderData, *, today: date) -> list[Finding]:
     """Everything to show on the order: the confirmation's findings (blocking and warnings).
 
-    The payer suggestion's warnings apply only while the stored payer is derived (D136).
+    The payer suggestion's warnings apply only while the stored payer follows it (D136, D140).
     """
     notes: Sequence[Any] = ()
-    if data.fields.get("payer_source") == PayerSource.DERIVED.value and data.fields.get(
+    if data.fields.get("payer_source") != PayerSource.MANUAL.value and data.fields.get(
         "customer_id"
     ):
         notes = payer_suggestion(session, data.fields).notes
@@ -690,7 +691,8 @@ _BOOLEAN_DEFAULTS: dict[str, Any] = dict.fromkeys(
     "pickup_instruction_visibility": "internal",
     "delivery_instruction_visibility": "internal",
     "order_type": OrderType.GOODS.value,
-    "payer_source": PayerSource.DERIVED.value,
+    "payer_source": PayerSource.ORDER_RULE.value,
+    "incoterm_version": "2020",
 }
 
 
@@ -777,27 +779,27 @@ def create_order(
     return order
 
 
-# The values the derived payer follows (`payer.suggest_payer`).
+# The values the suggested payer follows (`payer.suggest_payer`).
 _PAYER_INPUTS = (
     "order_type",
     "customer_id",
     "shipper_customer_id",
     "consignee_customer_id",
-    "freight_terms",
-    "incoterms",
+    "incoterm_code",
 )
+_FOLLOWING = frozenset({PayerSource.INCOTERM.value, PayerSource.ORDER_RULE.value})
 
 
 def _keep_or_derive_payer(
     session: Session, stored: Mapping[str, Any], fields: dict[str, Any]
 ) -> None:
-    """A derived payer is derived again only when what it follows changed (rule 8: a save of a
-    note never changes an agreed payer by itself); a manual payer is the user's choice."""
+    """A suggested payer is suggested again only when what it follows changed (rule 8: a save of
+    a note never changes an agreed payer by itself); a manual payer is the user's choice."""
     unchanged = all(stored.get(n) == fields.get(n) for n in _PAYER_INPUTS)
     if (
         unchanged
-        and fields.get("payer_source") == PayerSource.DERIVED.value
-        and stored.get("payer_source") == PayerSource.DERIVED.value
+        and fields.get("payer_source") in _FOLLOWING
+        and stored.get("payer_source") == fields.get("payer_source")
         and stored.get("payer_customer_id") is not None
     ):
         fields["payer_customer_id"] = stored["payer_customer_id"]

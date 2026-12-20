@@ -601,7 +601,8 @@
       "edi": "EDI"
     },
     "payerSource": {
-      "derived": "ehdotettu",
+      "incoterm": "ehdotettu toimitusehdosta",
+      "order_rule": "ehdotettu orderin mukaan",
       "manual": "asetettu käsin"
     },
     "visibility": {
@@ -631,11 +632,17 @@
       "payerSuggestion": "Maksajaehdotus",
       "payerBasis": {
         "internal": "sisäinen order",
-        "freight_terms": "rahtiehdosta",
-        "incoterms": "toimitusehdosta (Incoterms)",
-        "orderer": "tilaaja",
-        "orderer_fallback": "tilaaja (varavaihtoehto)"
+        "order_type": "orderin tyypin mukaan",
+        "incoterm": "toimitusehdosta",
+        "orderer": "tilaaja"
       },
+      "payerSide": {
+        "seller": "{{code}} → myyjä maksaa",
+        "buyer": "{{code}} → ostaja maksaa"
+      },
+      "noPayerSuggestion": "ei ehdotusta: valitse maksaja",
+      "incoterm": "{{term}} (Incoterms {{version}})",
+      "derived": "johdettu",
       "holdType": {
         "planning": "Suunnittelu",
         "execution": "Toteutus",
@@ -686,7 +693,9 @@
         "pickup_reference": "Lastausviite",
         "delivery_reference": "Purkuviite",
         "freight_terms": "Rahtiehto",
-        "incoterms": "Incoterms",
+        "incoterm_code": "Toimitusehto",
+        "incoterm_place": "Toimitusehdon paikka",
+        "incoterm_version": "Incoterms-versio",
         "goods_category": "Tavaralaji",
         "high_value_category": "Korkean arvon luokka",
         "requirements": "Vaatimukset",
@@ -863,15 +872,12 @@
       "dg_packing_group_missing": "ADR: pakkausryhmä puuttuu",
       "dg_tunnel_code_missing": "ADR: tunnelikoodi puuttuu",
       "adr_with_food": "Vaarallisia aineita elintarvikkeen, rehun tai lääkkeen kanssa",
-      "payer_fallback": "Maksajaksi ehdotettu tilaaja: säännön osoittama osapuoli puuttuu",
-      "payer_incoterms_check_leg": "Tarkista, mitä kuljetusosuutta Incoterms-maksaja koskee",
+      "payer_orderer_check": "Maksaja ehdotettu tilaajan mukaan – tarkista",
+      "payer_manual_required": "Toimitusehdon maksava osapuoli puuttuu: valitse maksaja",
       "pickup_reference_missing": "Noutopaikka vaatii lastausviitteen",
       "customer_reference_missing": "Maksaja vaatii asiakkaan viitteen",
-      "min_internal_height_not_positive": "Sisäkorkeuden on oltava suurempi kuin nolla"
-    },
-    "payerWarning": {
-      "fallback": "Säännön osoittama osapuoli puuttuu: ehdotettu tilaaja",
-      "incoterms_check_leg": "Tarkista, mitä kuljetusosuutta Incoterms-maksaja koskee"
+      "min_internal_height_not_positive": "Sisäkorkeuden on oltava suurempi kuin nolla",
+      "incoterm_place_without_code": "Toimitusehdon paikka vaatii toimitusehdon"
     },
     "total_one": "{{count}} order",
     "total_other": "{{count}} orderia",
@@ -903,7 +909,7 @@
       "resultsLabel": "Tulokset: {{field}}",
       "noMatch": "Ei osumia",
       "contactNeedsCustomer": "Valitse ensin tilaaja.",
-      "payerDerived": "Ehdotus ehdoista: päivittyy tallennettaessa.",
+      "payerDerived": "Ehdotus toimitusehdosta tai orderista: päivittyy tallennettaessa.",
       "payerManual": "Asetettu käsin.",
       "useSuggestedPayer": "Käytä ehdotettua maksajaa",
       "hint": {
@@ -911,7 +917,9 @@
         "poRequired": "Maksaja vaatii PO-numeron.",
         "bookingRequired": "Paikka vaatii aikavarauksen; varaus kirjataan tripin Nodelle.",
         "pickupReferenceRequired": "Paikka vaatii lastausviitteen.",
-        "deliveryReferenceRequired": "Paikka vaatii purkuviitteen."
+        "deliveryReferenceRequired": "Paikka vaatii purkuviitteen.",
+        "incotermVersion": "Incoterms {{version}}",
+        "freightTerms": "Rahtiehto (johdettu): {{terms}}"
       },
       "declaredAmount": "Ilmoitettu arvo",
       "declaredCurrency": "Valuutta",

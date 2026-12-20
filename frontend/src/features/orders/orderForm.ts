@@ -17,6 +17,7 @@ export type TimeType = Schemas["TimeType"];
 export type PalletType = Schemas["PalletType"];
 export type FreightTerms = Schemas["FreightTerms"];
 export type Incoterm = Schemas["Incoterm"];
+export type PayerSource = Schemas["PayerSource"];
 export type GoodsCategory = Schemas["GoodsCategory"];
 export type HighValueCategory = Schemas["HighValueCategory"];
 export type InstructionVisibility = Schemas["InstructionVisibility"];
@@ -25,8 +26,26 @@ export const ORDER_TYPES: readonly OrderType[] = ["goods", "empty_load_unit", "m
 export const LOAD_TYPES: readonly LoadType[] = ["FTL", "PTL", "LTL"];
 export const TIME_TYPES: readonly TimeType[] = ["FIX", "TERMIN", "ETA", "TO_BE_AGREED"];
 export const PALLET_TYPES: readonly PalletType[] = ["EUR", "FIN", "OTHER"];
-export const FREIGHT_TERMS: readonly FreightTerms[] = ["prepaid", "collect"];
 export const INCOTERMS: readonly Incoterm[] = ["EXW", "FCA", "FAS", "FOB", "CFR", "CIF", "CPT", "CIP", "DAP", "DPU", "DDP"];
+/** Incoterms 2020 is the only version stored (D140). */
+export const INCOTERM_VERSION = "2020";
+/**
+ * The freight terms an Incoterm gives, shown while editing before the save (D140). The server
+ * derives them in `domain.payer` and its value is the one shown once saved; sea terms give none.
+ */
+const INCOTERM_FREIGHT_TERMS: Partial<Record<Incoterm, FreightTerms>> = {
+  EXW: "collect",
+  FCA: "collect",
+  CPT: "prepaid",
+  CIP: "prepaid",
+  DAP: "prepaid",
+  DPU: "prepaid",
+  DDP: "prepaid",
+};
+
+export function incotermFreightTerms(code: Incoterm | ""): FreightTerms | null {
+  return code === "" ? null : (INCOTERM_FREIGHT_TERMS[code] ?? null);
+}
 export const GOODS_CATEGORIES: readonly GoodsCategory[] = ["food", "feed", "medicine", "chemical", "general"];
 export const HIGH_VALUE_CATEGORIES: readonly HighValueCategory[] = ["alcohol", "tobacco", "electronics", "pharmaceuticals", "valuables"];
 /** Requirements for the load unit (D36, D139), shown together under Requirements. */
@@ -141,7 +160,8 @@ export interface OrderForm {
   customer: CustomerChoice | null;
   contact: ContactChoice | null;
   payer: CustomerChoice | null;
-  payer_source: "derived" | "manual";
+  /** Anything but "manual" follows the server's suggestion (D140). */
+  payer_source: PayerSource;
   shipper: CustomerChoice | null;
   consignee: CustomerChoice | null;
   pickup_location: PlaceChoice | null;
@@ -153,8 +173,8 @@ export interface OrderForm {
   po_number: string;
   pickup_reference: string;
   delivery_reference: string;
-  freight_terms: FreightTerms | "";
-  incoterms: Incoterm | "";
+  incoterm_code: Incoterm | "";
+  incoterm_place: string;
   goods_category: GoodsCategory | "";
   high_value_category: HighValueCategory | "";
   requirements: Record<Requirement, boolean>;
@@ -264,7 +284,7 @@ export function emptyForm(): OrderForm {
     customer: null,
     contact: null,
     payer: null,
-    payer_source: "derived",
+    payer_source: "order_rule",
     shipper: null,
     consignee: null,
     pickup_location: null,
@@ -276,8 +296,8 @@ export function emptyForm(): OrderForm {
     po_number: "",
     pickup_reference: "",
     delivery_reference: "",
-    freight_terms: "",
-    incoterms: "",
+    incoterm_code: "",
+    incoterm_place: "",
     goods_category: "",
     high_value_category: "",
     requirements: { ...NO_REQUIREMENTS },
@@ -319,8 +339,8 @@ export function formFromDetail(order: OrderDetail): OrderForm {
     po_number: text(order.po_number),
     pickup_reference: text(order.pickup_reference),
     delivery_reference: text(order.delivery_reference),
-    freight_terms: order.freight_terms ?? "",
-    incoterms: order.incoterms ?? "",
+    incoterm_code: order.incoterm_code ?? "",
+    incoterm_place: text(order.incoterm_place),
     goods_category: order.goods_category ?? "",
     high_value_category: order.high_value_category ?? "",
     requirements: Object.fromEntries(REQUIREMENTS.map((name) => [name, order[name]])) as Record<Requirement, boolean>,
@@ -548,7 +568,7 @@ export function readForm(form: OrderForm): FormReading {
       load_type: form.load_type === "" ? null : form.load_type,
       customer_id: form.customer.id,
       contact_id: form.contact?.id ?? null,
-      // A derived payer is the server's to keep or derive again (D130); a manual one is kept.
+      // A suggested payer is the server's to keep or suggest again (D140); a manual one is kept.
       payer_customer_id: form.payer?.id ?? null,
       payer_source: form.payer_source,
       shipper_customer_id: form.shipper?.id ?? null,
@@ -562,8 +582,9 @@ export function readForm(form: OrderForm): FormReading {
       po_number: str(form.po_number),
       pickup_reference: str(form.pickup_reference),
       delivery_reference: str(form.delivery_reference),
-      freight_terms: form.freight_terms === "" ? null : form.freight_terms,
-      incoterms: form.incoterms === "" ? null : form.incoterms,
+      incoterm_code: form.incoterm_code === "" ? null : form.incoterm_code,
+      incoterm_place: form.incoterm_code === "" ? null : str(form.incoterm_place),
+      incoterm_version: INCOTERM_VERSION,
       goods_category: form.goods_category === "" ? null : form.goods_category,
       high_value_category: form.high_value_category === "" ? null : form.high_value_category,
       ...form.requirements,

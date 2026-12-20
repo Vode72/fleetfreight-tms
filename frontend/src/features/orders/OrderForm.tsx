@@ -7,10 +7,10 @@ import { DangerousGoodsEditor, LineEditor, TemperatureEditor } from "./GoodsEdit
 import { fieldLabel, placeTypeLabel } from "./labels";
 import { LookupField } from "./LookupField";
 import {
-  FREIGHT_TERMS,
   GOODS_CATEGORIES,
   HIGH_VALUE_CATEGORIES,
   INCOTERMS,
+  INCOTERM_VERSION,
   LOAD_TYPES,
   ORDER_TYPES,
   LOAD_UNIT_REQUIREMENTS,
@@ -18,6 +18,7 @@ import {
   TIME_TYPES,
   fieldElementId,
   findingsAt,
+  incotermFreightTerms,
   type ContactChoice,
   type CustomerChoice,
   type InstructionVisibility,
@@ -191,6 +192,8 @@ export function OrderFormSections({ form, setForm }: { form: Form; setForm: (upd
   const none = t("orders.none");
   // D138: the payer's flags decide (the orderer's while there is no payer).
   const billed = form.payer ?? form.customer;
+  // D140: the freight terms follow the Incoterm and are not entered.
+  const freightTerms = incotermFreightTerms(form.incoterm_code);
   const pickup = form.pickup_location;
   const delivery = form.delivery_location;
 
@@ -228,9 +231,9 @@ export function OrderFormSections({ form, setForm }: { form: Form; setForm: (upd
               setForm((f) => {
                 const same = c?.id === f.customer?.id;
                 const next: Form = { ...f, customer: c, contact: same ? f.contact : null };
-                // A derived payer follows the orderer: the server derives it again on save, so the
-                // old one (and its flags as hints) no longer applies (D130, D138).
-                if (!same && f.payer_source === "derived") next.payer = null;
+                // A suggested payer follows the orderer: the server suggests it again on save, so
+                // the old one (and its flags as hints) no longer applies (D138, D140).
+                if (!same && f.payer_source !== "manual") next.payer = null;
                 // POST fills it too (D80); the form shows the orderer's default at once.
                 if (c && "default_delivery_time_type" in c && c.default_delivery_time_type && f.delivery_time_type === "")
                   next.delivery_time_type = c.default_delivery_time_type;
@@ -264,13 +267,13 @@ export function OrderFormSections({ form, setForm }: { form: Form; setForm: (upd
             describe={(c) => ("place" in c ? c.place : null)}
             hint={
               <>
-                <span>{t(form.payer_source === "derived" ? "orders.form.payerDerived" : "orders.form.payerManual")}</span>
+                <span>{t(form.payer_source === "manual" ? "orders.form.payerManual" : "orders.form.payerDerived")}</span>
                 {form.payer_source === "manual" && (
                   <button
                     type="button"
                     className="order-link-button"
                     onClick={() => {
-                      set({ payer_source: "derived" });
+                      set({ payer_source: "order_rule" });
                     }}
                   >
                     {t("orders.form.useSuggestedPayer")}
@@ -279,7 +282,7 @@ export function OrderFormSections({ form, setForm }: { form: Form; setForm: (upd
               </>
             }
             onChange={(c) => {
-              set(c ? { payer: c, payer_source: "manual" } : { payer: null, payer_source: "derived" });
+              set(c ? { payer: c, payer_source: "manual" } : { payer: null, payer_source: "order_rule" });
             }}
           />
           <LookupField<CustomerOption | CustomerChoice>
@@ -323,25 +326,38 @@ export function OrderFormSections({ form, setForm }: { form: Form; setForm: (upd
             }}
           />
           <SelectInput
-            path="freight_terms"
-            label={label("freight_terms")}
-            value={form.freight_terms}
-            emptyLabel={none}
-            options={enumOptions(FREIGHT_TERMS, (v) => t(`orders.freightTerms.${v}`))}
-            onChange={(v) => {
-              set({ freight_terms: v });
-            }}
-          />
-          <SelectInput
-            path="incoterms"
-            label={label("incoterms")}
-            value={form.incoterms}
+            path="incoterm_code"
+            label={label("incoterm_code")}
+            value={form.incoterm_code}
             emptyLabel={none}
             options={enumOptions(INCOTERMS, (v) => v)}
+            hint={
+              // Information, not a flag: the version and the freight terms the term gives (D140).
+              <span>
+                {[
+                  t("orders.form.hint.incotermVersion", { version: INCOTERM_VERSION }),
+                  freightTerms && t("orders.form.hint.freightTerms", { terms: t(`orders.freightTerms.${freightTerms}`) }),
+                ]
+                  .filter(Boolean)
+                  .join(" · ")}
+              </span>
+            }
             onChange={(v) => {
-              set({ incoterms: v });
+              // A place belongs to a term (D140): no term, no place.
+              set(v === "" ? { incoterm_code: v, incoterm_place: "" } : { incoterm_code: v });
             }}
           />
+          {form.incoterm_code !== "" && (
+            <TextInput
+              path="incoterm_place"
+              label={label("incoterm_place")}
+              value={form.incoterm_place}
+              maxLength={100}
+              onChange={(v) => {
+                set({ incoterm_place: v });
+              }}
+            />
+          )}
           <TextArea
             path="note_internal"
             label={label("note_internal")}

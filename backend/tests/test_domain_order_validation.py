@@ -571,18 +571,18 @@ def test_one_warning_per_kind() -> None:
     assert [f.code for f in confirm(demo_order(texts=texts))] == [C.FREE_TEXT_EMAIL]
 
 
-# --- the payer suggestion's warnings (D136)
+# --- the payer suggestion's warnings (D136, D140)
 
 
 def test_payer_notes_become_warnings_with_their_detail() -> None:
     notes = (
-        PayerNote(PayerWarning.INCOTERMS_CHECK_LEG, "FOB"),
-        PayerNote(PayerWarning.FALLBACK, "incoterms:consignee"),
+        PayerNote(PayerWarning.ORDERER_CHECK, "FOB"),
+        PayerNote(PayerWarning.MANUAL_REQUIRED, "DAP:shipper"),
     )
     findings = confirm(demo_order(payer_notes=notes))
     assert findings == [
-        Finding(C.PAYER_INCOTERMS_CHECK_LEG, "payer_customer_id", "FOB"),
-        Finding(C.PAYER_FALLBACK, "payer_customer_id", "incoterms:consignee"),
+        Finding(C.PAYER_ORDERER_CHECK, "payer_customer_id", "FOB"),
+        Finding(C.PAYER_MANUAL_REQUIRED, "payer_customer_id", "DAP:shipper"),
     ]
     assert not has_blocking(findings)
     assert confirm(demo_order()) == []
@@ -596,6 +596,16 @@ def test_payer_notes_become_warnings_with_their_detail() -> None:
     [
         (demo_order(order_type=OrderType.WASHING), C.LOAD_TYPE_NOT_ALLOWED, "load_type"),
         (demo_order(customer_reference="  "), C.TEXT_BLANK, "customer_reference"),
+        (
+            demo_order(incoterm_code="DAP", incoterm_place=" "),
+            C.TEXT_BLANK,
+            "incoterm_place",
+        ),
+        (
+            demo_order(incoterm_place="Hamburg"),
+            C.INCOTERM_PLACE_WITHOUT_CODE,
+            "incoterm_place",
+        ),
         (
             demo_order(order_id=OWN_ID, split_from_order_id=OWN_ID),
             C.ORDER_REFERENCES_ITSELF,

@@ -869,7 +869,8 @@ export interface components {
         };
         /**
          * FreightTerms
-         * @description Who pays the freight on the transport document (D130).
+         * @description Who pays the freight on the transport document: derived from the Incoterm and never
+         *     stored (D140, `payer.incoterm_payer`).
          * @enum {string}
          */
         FreightTerms: "prepaid" | "collect";
@@ -986,7 +987,7 @@ export interface components {
         HoldType: "planning" | "execution" | "invoicing";
         /**
          * Incoterm
-         * @description Incoterms 2020 rules (D130).
+         * @description Incoterms 2020 rules (D130, D140): `orders.incoterm_code`.
          * @enum {string}
          */
         Incoterm: "EXW" | "FCA" | "FAS" | "FOB" | "CFR" | "CIF" | "CPT" | "CIP" | "DAP" | "DPU" | "DDP";
@@ -1579,8 +1580,12 @@ export interface components {
             pickup_reference: string | null;
             /** Delivery Reference */
             delivery_reference: string | null;
+            incoterm_code: components["schemas"]["Incoterm"] | null;
+            /** Incoterm Place */
+            incoterm_place: string | null;
+            /** Incoterm Version */
+            incoterm_version: string;
             freight_terms: components["schemas"]["FreightTerms"] | null;
-            incoterms: components["schemas"]["Incoterm"] | null;
             goods_category: components["schemas"]["GoodsCategory"] | null;
             high_value_category: components["schemas"]["HighValueCategory"] | null;
             /** Tail Lift */
@@ -1670,7 +1675,7 @@ export interface components {
             contact_id?: string | null;
             /** Payer Customer Id */
             payer_customer_id?: string | null;
-            /** @default derived */
+            /** @default order_rule */
             payer_source: components["schemas"]["PayerSource"];
             /** Shipper Customer Id */
             shipper_customer_id?: string | null;
@@ -1693,8 +1698,15 @@ export interface components {
             pickup_reference?: string | null;
             /** Delivery Reference */
             delivery_reference?: string | null;
-            freight_terms?: components["schemas"]["FreightTerms"] | null;
-            incoterms?: components["schemas"]["Incoterm"] | null;
+            incoterm_code?: components["schemas"]["Incoterm"] | null;
+            /** Incoterm Place */
+            incoterm_place?: string | null;
+            /**
+             * Incoterm Version
+             * @default 2020
+             * @constant
+             */
+            incoterm_version: "2020";
             goods_category?: components["schemas"]["GoodsCategory"] | null;
             high_value_category?: components["schemas"]["HighValueCategory"] | null;
             /**
@@ -1970,7 +1982,7 @@ export interface components {
             contact_id?: string | null;
             /** Payer Customer Id */
             payer_customer_id?: string | null;
-            /** @default derived */
+            /** @default order_rule */
             payer_source: components["schemas"]["PayerSource"];
             /** Shipper Customer Id */
             shipper_customer_id?: string | null;
@@ -1993,8 +2005,15 @@ export interface components {
             pickup_reference?: string | null;
             /** Delivery Reference */
             delivery_reference?: string | null;
-            freight_terms?: components["schemas"]["FreightTerms"] | null;
-            incoterms?: components["schemas"]["Incoterm"] | null;
+            incoterm_code?: components["schemas"]["Incoterm"] | null;
+            /** Incoterm Place */
+            incoterm_place?: string | null;
+            /**
+             * Incoterm Version
+             * @default 2020
+             * @constant
+             */
+            incoterm_version: "2020";
             goods_category?: components["schemas"]["GoodsCategory"] | null;
             high_value_category?: components["schemas"]["HighValueCategory"] | null;
             /**
@@ -2242,7 +2261,7 @@ export interface components {
          * PayerBasis
          * @enum {string}
          */
-        PayerBasis: "internal" | "freight_terms" | "incoterms" | "orderer" | "orderer_fallback";
+        PayerBasis: "internal" | "order_type" | "incoterm" | "orderer";
         /** PayerNoteOut */
         PayerNoteOut: {
             /** Warning */
@@ -2251,19 +2270,28 @@ export interface components {
             detail: string | null;
         };
         /**
-         * PayerSource
-         * @description Whether the payer was derived from the terms or set by hand (D130).
+         * PayerSide
+         * @description Who pays the main carriage under an Incoterm.
          * @enum {string}
          */
-        PayerSource: "derived" | "manual";
-        /** PayerSuggestionOut */
+        PayerSide: "seller" | "buyer";
+        /**
+         * PayerSource
+         * @description Which rule the stored payer follows, or that it was set by hand (D140, `domain.payer`).
+         * @enum {string}
+         */
+        PayerSource: "incoterm" | "order_rule" | "manual";
+        /**
+         * PayerSuggestionOut
+         * @description The suggested payer (D140); `customer_id` is null when the dispatcher must choose.
+         */
         PayerSuggestionOut: {
-            /**
-             * Customer Id
-             * Format: uuid
-             */
-            customer_id: string;
-            basis: components["schemas"]["PayerBasis"];
+            /** Customer Id */
+            customer_id: string | null;
+            basis: components["schemas"]["PayerBasis"] | null;
+            source: components["schemas"]["PayerSource"];
+            incoterm: components["schemas"]["Incoterm"] | null;
+            side: components["schemas"]["PayerSide"] | null;
             /** Notes */
             notes: components["schemas"]["PayerNoteOut"][];
         };

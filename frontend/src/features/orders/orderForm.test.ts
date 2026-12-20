@@ -34,7 +34,10 @@ describe("order form conversions", () => {
     expect(input).toMatchObject({
       customer_id: CUSTOMER_ID,
       payer_customer_id: CUSTOMER_ID,
-      payer_source: "derived",
+      payer_source: "incoterm",
+      incoterm_code: "DAP",
+      incoterm_place: "Hamburg",
+      incoterm_version: "2020",
       pickup_location_id: MILL_ID,
       delivery_location_id: WAREHOUSE_ID,
       pickup: { earliest_date: "2026-12-15", earliest_time: "06:00", latest_date: "2026-12-15", latest_time: "12:00" },
@@ -85,7 +88,8 @@ describe("order form conversions", () => {
       status: "delivered",
       po_number: "DEMO-PO-1",
       note_internal: "  keep spaces  ",
-      incoterms: "DAP",
+      incoterm_code: "DAP",
+      incoterm_place: "Hamburg",
       temperature: { temp_setpoint_c: "4.0", temp_min_c: null, temp_max_c: null, temp_tolerance_min: null, precool_required: false, gdp: true },
     });
     const { input } = readForm(formFromDetail(order));

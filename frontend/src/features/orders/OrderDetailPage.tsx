@@ -12,7 +12,7 @@ import { formatDecimal, formatInteger, formatRange } from "../registers/format";
 import "../registers/registers.css";
 import { formatDate, formatWindow } from "./format";
 import { FormContext } from "./FormFields";
-import { fieldLabel, findingLabel, payerWarningLabel } from "./labels";
+import { fieldLabel, findingLabel } from "./labels";
 import { OrderActions, type ActionName } from "./OrderActions";
 import { OrderFormSections } from "./OrderForm";
 import { emptyForm, fieldElementId, formFromDetail, isMegaHeight, LOAD_UNIT_REQUIREMENTS, readForm, type OrderForm } from "./orderForm";
@@ -518,8 +518,26 @@ function ReadSections({ order }: { order: OrderDetail }) {
             [label("consignee_customer_id"), <Name key="cn" value={names.consignee} />],
             [label("customer_reference"), f.text(order.customer_reference)],
             [label("po_number"), f.text(order.po_number)],
-            [label("freight_terms"), order.freight_terms ? t(`orders.freightTerms.${order.freight_terms}`) : f.none],
-            [label("incoterms"), f.text(order.incoterms)],
+            [
+              label("incoterm_code"),
+              order.incoterm_code
+                ? t("orders.detail.incoterm", {
+                    term: [order.incoterm_code, order.incoterm_place].filter(Boolean).join(" "),
+                    version: order.incoterm_version,
+                  })
+                : f.none,
+            ],
+            [
+              label("freight_terms"),
+              order.freight_terms ? (
+                <span key="ft">
+                  {t(`orders.freightTerms.${order.freight_terms}`)}
+                  <span className="muted">{` · ${t("orders.detail.derived")}`}</span>
+                </span>
+              ) : (
+                f.none
+              ),
+            ],
             [label("source"), t(`orders.source.${order.source}`)],
             [label("confirmed_at"), f.dateTime(order.confirmed_at)],
             ...(order.quote_valid_until ? [[label("quote_valid_until"), f.date(order.quote_valid_until)] as [string, ReactNode]] : []),
@@ -628,6 +646,11 @@ function FindingsPanel({ order, findings, editing }: { order: OrderDetail | null
     suggestion && names
       ? [names.customer, names.payer, names.shipper, names.consignee].find((n) => n?.id === suggestion.customer_id)
       : undefined;
+  // D140: an Incoterm suggestion says which side pays, e.g. "DAP → seller pays".
+  const payerBasisLabel = (s: components["schemas"]["PayerSuggestionOut"]) =>
+    s.basis === "incoterm" && s.incoterm && s.side
+      ? t(`orders.detail.payerSide.${s.side}`, { code: s.incoterm })
+      : t(`orders.detail.payerBasis.${s.basis ?? "orderer"}`);
 
   return (
     <Section id="order-findings" title={t("orders.detail.sections.findings")}>
@@ -663,14 +686,14 @@ function FindingsPanel({ order, findings, editing }: { order: OrderDetail | null
       {suggestion && (
         <p className="order-payer-suggestion">
           <strong>{t("orders.detail.payerSuggestion")}: </strong>
-          {suggested ? <Name value={suggested} /> : suggestion.customer_id}
-          <span className="muted">{` (${t(`orders.detail.payerBasis.${suggestion.basis}`)})`}</span>
-          {suggestion.notes.map((note) => (
-            <span key={note.warning} className="order-hint">
-              {payerWarningLabel(t, note.warning)}
-              {note.detail ? ` · ${note.detail}` : ""}
-            </span>
-          ))}
+          {suggestion.customer_id === null ? (
+            t("orders.detail.noPayerSuggestion")
+          ) : (
+            <>
+              {suggested ? <Name value={suggested} /> : suggestion.customer_id}
+              {suggestion.basis && <span className="muted">{` (${payerBasisLabel(suggestion)})`}</span>}
+            </>
+          )}
         </p>
       )}
     </Section>

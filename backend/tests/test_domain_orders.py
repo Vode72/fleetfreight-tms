@@ -52,6 +52,9 @@ MIN_HEIGHT_MIGRATION = (
     Path(__file__).parents[1]
     / "migrations/versions/669eaf58aa6d_minimum_internal_height_of_an_order.py"
 )
+INCOTERM_MIGRATION = (
+    Path(__file__).parents[1] / "migrations/versions/afd52caafc14_incoterms_as_the_payer_basis.py"
+)
 REFERENCE_MIGRATION = (
     Path(__file__).parents[1]
     / "migrations/versions/b7e2c41d9a05_order_loading_and_unloading_references.py"
@@ -63,8 +66,7 @@ ENUM_CHECKS = [
     (Order, "ck_orders_order_type", "order_type", OrderType),
     (Order, "ck_orders_load_type", "load_type", LoadType),
     (Order, "ck_orders_source", "source", OrderSource),
-    (Order, "ck_orders_freight_terms", "freight_terms", FreightTerms),
-    (Order, "ck_orders_incoterms", "incoterms", Incoterm),
+    (Order, "ck_orders_incoterm_code", "incoterm_code", Incoterm),
     (Order, "ck_orders_goods_category", "goods_category", GoodsCategory),
     (Order, "ck_orders_high_value_category", "high_value_category", HighValueCategory),
     (Order, "ck_orders_payer_source", "payer_source", PayerSource),
@@ -103,7 +105,7 @@ def _checks(model: type) -> dict[str, str]:
 
 def _migration_text() -> str:
     # The migration splits long strings over several lines; join them before comparing.
-    migrations = (MIGRATION, REFERENCE_MIGRATION, MIN_HEIGHT_MIGRATION)
+    migrations = (MIGRATION, REFERENCE_MIGRATION, MIN_HEIGHT_MIGRATION, INCOTERM_MIGRATION)
     text = "\n".join(m.read_text(encoding="utf-8") for m in migrations)
     return re.sub(r'"\s*"', "", text)
 
@@ -181,7 +183,7 @@ def test_allowed_values() -> None:
         "valuables",
     }
     assert [v.value for v in PackingGroup] == ["I", "II", "III"]
-    assert [v.value for v in PayerSource] == ["derived", "manual"]
+    assert [v.value for v in PayerSource] == ["incoterm", "order_rule", "manual"]
     assert len(Incoterm) == 11  # Incoterms 2020
 
 
