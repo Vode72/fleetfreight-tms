@@ -105,7 +105,12 @@ describe.each([
     await user.type(screen.getByLabelText(en.orders.detail.field.customer_id), "Demo");
     await user.click(await screen.findByRole("button", { name: /^Demo Paper Oy/ }));
     // The payer's flags are hints (the orderer's while there is no payer, D138).
-    expect(screen.getByText(f.hint.poRequired)).toBeInTheDocument();
+    // A missing PO is a warning; once given, the same text is a plain hint.
+    expect(screen.getByText(f.hint.poRequired)).toHaveClass("order-flag-hint");
+    await user.type(screen.getByLabelText(en.orders.detail.field.po_number), "DEMO-PO-1");
+    expect(screen.getByText(f.hint.poRequired)).toHaveClass("order-hint");
+    await user.clear(screen.getByLabelText(en.orders.detail.field.po_number));
+    expect(screen.getByText(f.hint.poRequired)).toHaveClass("order-flag-hint");
     // The orderer's default delivery time type is filled in (D80).
     expect(screen.getByLabelText(en.orders.detail.field.delivery_time_type)).toHaveValue("TERMIN");
     await user.type(screen.getByLabelText(en.orders.form.lineField.quantity), "20");

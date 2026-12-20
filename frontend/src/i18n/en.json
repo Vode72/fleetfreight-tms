@@ -630,6 +630,8 @@
       "holds": "Active holds",
       "holdLine": "{{type}} · {{category}} · {{origin}}",
       "payerSuggestion": "Payer suggestion",
+      "payerManual": "Payer chosen manually",
+      "payerOverridden": "suggestion: {{name}}, {{basis}}",
       "payerBasis": {
         "internal": "internal order",
         "order_type": "by the order type",
@@ -666,7 +668,7 @@
       "field": {
         "order_code": "Order code",
         "status": "Status",
-        "source": "Source",
+        "source": "Order source",
         "order_type": "Order type",
         "load_type": "Load type",
         "customer_id": "Orderer",

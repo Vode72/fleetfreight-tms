@@ -646,6 +646,7 @@ function FindingsPanel({ order, findings, editing }: { order: OrderDetail | null
     suggestion && names
       ? [names.customer, names.payer, names.shipper, names.consignee].find((n) => n?.id === suggestion.customer_id)
       : undefined;
+  const manualPayer = order?.payer_source === "manual" ? (names?.payer ?? null) : null;
   // D140: an Incoterm suggestion says which side pays, e.g. "DAP → seller pays".
   const payerBasisLabel = (s: components["schemas"]["PayerSuggestionOut"]) =>
     s.basis === "incoterm" && s.incoterm && s.side
@@ -683,7 +684,21 @@ function FindingsPanel({ order, findings, editing }: { order: OrderDetail | null
           </div>
         )}
       </div>
-      {suggestion && (
+      {manualPayer ? (
+        // D140: a payer chosen by hand is said so; the suggestion it overrides is shown beside it.
+        <p className="order-payer-suggestion">
+          <strong>{t("orders.detail.payerManual")}: </strong>
+          <Name value={manualPayer} />
+          {suggestion?.customer_id && suggestion.customer_id !== manualPayer.id && (
+            <span className="muted">
+              {` (${t("orders.detail.payerOverridden", {
+                name: suggested?.name ?? suggestion.customer_id,
+                basis: suggestion.basis ? payerBasisLabel(suggestion) : "",
+              })})`}
+            </span>
+          )}
+        </p>
+      ) : suggestion && (
         <p className="order-payer-suggestion">
           <strong>{t("orders.detail.payerSuggestion")}: </strong>
           {suggestion.customer_id === null ? (

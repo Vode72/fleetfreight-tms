@@ -630,6 +630,8 @@
       "holds": "Voimassa olevat estot",
       "holdLine": "{{type}} · {{category}} · {{origin}}",
       "payerSuggestion": "Maksajaehdotus",
+      "payerManual": "Maksaja valittu käsin",
+      "payerOverridden": "ehdotus: {{name}}, {{basis}}",
       "payerBasis": {
         "internal": "sisäinen order",
         "order_type": "orderin tyypin mukaan",
@@ -666,7 +668,7 @@
       "field": {
         "order_code": "Tilauskoodi",
         "status": "Tila",
-        "source": "Lähde",
+        "source": "Tilauksen lähde",
         "order_type": "Orderin tyyppi",
         "load_type": "Kuormatyyppi",
         "customer_id": "Tilaaja",

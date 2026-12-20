@@ -86,6 +86,8 @@ describe("order view", () => {
     expect(basics).toHaveTextContent(`${en.orders.detail.field.consignee_customer_id}Demo Papier GmbH${en.orders.archived}`);
     // D140: the delivery terms with place and version; the freight terms derived from them
     expect(basics).toHaveTextContent(`${en.orders.detail.field.incoterm_code}DAP Hamburg (Incoterms 2020)`);
+    // the order's own source, not the payer's
+    expect(basics).toHaveTextContent(`${en.orders.detail.field.source}${en.orders.source.manual}`);
     expect(basics).toHaveTextContent(`${en.orders.freightTerms.prepaid} · ${en.orders.detail.derived}`);
 
     const stops = section(en.orders.detail.sections.pickupDelivery);
@@ -142,6 +144,29 @@ describe("order view", () => {
     // the suggestion's notes are findings, said once (D140)
     expect(within(findings).getAllByText(en.orders.finding.payer_orderer_check, { exact: false })).toHaveLength(1);
     expect(screen.getByText(en.orders.marks.holdLong)).toBeInTheDocument();
+  });
+
+  it("a payer chosen by hand is said so, with the suggestion it overrides (D140)", async () => {
+    const base = detail();
+    const consignee = { id: CONSIGNEE_ID, name: "Demo Papier GmbH", archived: false, po_required: false, customer_reference_required: false };
+    const overridden = detail({
+      payer_customer_id: CONSIGNEE_ID,
+      payer_source: "manual",
+      names: { ...base.names, payer: consignee, consignee },
+    });
+    const { unmount } = await renderApp(`/orders/${ORDER_ID}`, { backend: backendWith(overridden) });
+    const findings = await screen.findByRole("region", { name: en.orders.detail.sections.findings });
+    expect(findings).toHaveTextContent(
+      `${en.orders.detail.payerManual}: Demo Papier GmbH (suggestion: Demo Paper Oy, DAP → seller pays)`,
+    );
+    expect(findings).not.toHaveTextContent(en.orders.detail.payerSuggestion);
+    unmount();
+
+    // the same payer as the suggestion: no suggestion beside it
+    await renderApp(`/orders/${ORDER_ID}`, { backend: backendWith(detail({ payer_source: "manual" })) });
+    const same = await screen.findByRole("region", { name: en.orders.detail.sections.findings });
+    expect(same).toHaveTextContent(`${en.orders.detail.payerManual}: Demo Paper Oy`);
+    expect(same).not.toHaveTextContent("suggestion:");
   });
 
   it("says which side pays under the Incoterm, or that the payer must be chosen (D140)", async () => {

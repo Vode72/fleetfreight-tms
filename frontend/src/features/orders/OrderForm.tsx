@@ -123,12 +123,15 @@ function MegaRequirement({ form, set }: { form: Form; set: (patch: Partial<Form>
   );
 }
 
-/** Hints from the chosen rows' flags (D120, D138), or nothing. The findings stay the server's. */
-function hints(items: (string | false | null | undefined)[]): ReactNode {
+/**
+ * Hints from the chosen rows' flags (D120, D138), or nothing. The findings stay the server's.
+ * A requirement the field already meets is said plainly, not as a warning.
+ */
+function hints(items: (string | false | null | undefined)[], met = false): ReactNode {
   const shown = items.filter((x): x is string => Boolean(x));
   if (shown.length === 0) return undefined;
   return shown.map((text) => (
-    <span key={text} className="order-flag-hint">
+    <span key={text} className={met ? "order-hint" : "order-flag-hint"}>
       {text}
     </span>
   ));
@@ -173,8 +176,8 @@ export function OrderFormSections({ form, setForm }: { form: Form; setForm: (upd
   const { t } = useTranslation();
   const { findings } = useContext(FormContext);
   // A field's flag hint gives way to the server's finding on the same field, so it is not said twice.
-  const fieldHints = (path: string, items: (string | false | null | undefined)[]) =>
-    findingsAt(findings, path).length > 0 ? undefined : hints(items);
+  const fieldHints = (path: string, items: (string | false | null | undefined)[], value?: string) =>
+    findingsAt(findings, path).length > 0 ? undefined : hints(items, Boolean(value?.trim()));
   // The street address tells apart a customer's sites in one city (shown when the search gave it).
   const placeText = (p: PlaceChoice) =>
     [
@@ -310,7 +313,7 @@ export function OrderFormSections({ form, setForm }: { form: Form; setForm: (upd
             label={label("customer_reference")}
             value={form.customer_reference}
             maxLength={100}
-            hint={fieldHints("customer_reference", [billed?.customer_reference_required && t("orders.form.hint.customerReferenceRequired")])}
+            hint={fieldHints("customer_reference", [billed?.customer_reference_required && t("orders.form.hint.customerReferenceRequired")], form.customer_reference)}
             onChange={(v) => {
               set({ customer_reference: v });
             }}
@@ -320,7 +323,7 @@ export function OrderFormSections({ form, setForm }: { form: Form; setForm: (upd
             label={label("po_number")}
             value={form.po_number}
             maxLength={100}
-            hint={fieldHints("po_number", [billed?.po_required && t("orders.form.hint.poRequired")])}
+            hint={fieldHints("po_number", [billed?.po_required && t("orders.form.hint.poRequired")], form.po_number)}
             onChange={(v) => {
               set({ po_number: v });
             }}
@@ -418,7 +421,7 @@ export function OrderFormSections({ form, setForm }: { form: Form; setForm: (upd
               label={label("pickup_reference")}
               value={form.pickup_reference}
               maxLength={100}
-              hint={fieldHints("pickup_reference", [pickup?.requires_pickup_reference && t("orders.form.hint.pickupReferenceRequired")])}
+              hint={fieldHints("pickup_reference", [pickup?.requires_pickup_reference && t("orders.form.hint.pickupReferenceRequired")], form.pickup_reference)}
               onChange={(v) => {
                 set({ pickup_reference: v });
               }}
@@ -482,7 +485,7 @@ export function OrderFormSections({ form, setForm }: { form: Form; setForm: (upd
               label={label("delivery_reference")}
               value={form.delivery_reference}
               maxLength={100}
-              hint={fieldHints("delivery_reference", [delivery?.requires_delivery_reference && t("orders.form.hint.deliveryReferenceRequired")])}
+              hint={fieldHints("delivery_reference", [delivery?.requires_delivery_reference && t("orders.form.hint.deliveryReferenceRequired")], form.delivery_reference)}
               onChange={(v) => {
                 set({ delivery_reference: v });
               }}

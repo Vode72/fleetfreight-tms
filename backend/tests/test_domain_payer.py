@@ -1,4 +1,6 @@
+import re
 import uuid
+from pathlib import Path
 
 import pytest
 
@@ -35,6 +37,31 @@ def suggest(**changes: object) -> PayerSuggestion:
     }
     args.update(changes)
     return suggest_payer(**args)  # type: ignore[arg-type]
+
+
+# --- the form's copy of the rule (D140)
+
+ORDER_FORM = Path(__file__).parents[2] / "frontend/src/features/orders/orderForm.ts"
+
+
+def _ts_table(name: str) -> str:
+    match = re.search(
+        rf"const {name}\b[^=]*=\s*([{{\[].*?[}}\]]);", ORDER_FORM.read_text("utf-8"), re.S
+    )
+    assert match, f"{name} not found in {ORDER_FORM}"
+    return match.group(1)
+
+
+def test_the_form_shows_the_same_freight_terms_as_the_rule_for_every_incoterm() -> None:
+    """The order form derives the freight terms before the save; it must agree with
+    `incoterm_payer` on all 11 codes (a code missing from the form's table gives none)."""
+    form = dict(re.findall(r"(\w+):\s*\"(\w+)\"", _ts_table("INCOTERM_FREIGHT_TERMS")))
+    codes = re.findall(r"\"(\w+)\"", _ts_table("INCOTERMS"))
+    assert sorted(codes) == sorted(code.value for code in Incoterm)
+    for code in Incoterm:
+        payer = incoterm_payer(code)
+        assert form.get(code.value) == (payer.freight_terms.value if payer else None), code
+    assert set(form) <= {code.value for code in Incoterm}
 
 
 # --- incoterm_payer: one function for the side and the derived freight terms (D140)

@@ -32,6 +32,7 @@ export const INCOTERM_VERSION = "2020";
 /**
  * The freight terms an Incoterm gives, shown while editing before the save (D140). The server
  * derives them in `domain.payer` and its value is the one shown once saved; sea terms give none.
+ * backend/tests/test_domain_payer.py checks that this table matches the rule on all 11 codes.
  */
 const INCOTERM_FREIGHT_TERMS: Partial<Record<Incoterm, FreightTerms>> = {
   EXW: "collect",
