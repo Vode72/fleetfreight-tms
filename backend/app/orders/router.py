@@ -96,6 +96,7 @@ from domain.order_states import (
 )
 from domain.order_validation import Finding
 from domain.orders import LoadType
+from domain.parties import CustomerType
 from domain.payer import carries_freight_terms, freight_terms_for
 from domain.roles import Role
 
@@ -377,6 +378,7 @@ def _customer(row: Customer | None) -> s.CustomerRef | None:
         archived=row.archived_at is not None,
         po_required=row.po_required,
         customer_reference_required=row.customer_reference_required,
+        own_company=row.type == CustomerType.OWN_COMPANY.value,
     )
 
 

@@ -424,6 +424,7 @@ def test_the_detail_names_its_references_archived_ones_included(
         "archived": False,
         "po_required": False,
         "customer_reference_required": False,
+        "own_company": False,
     }
     assert names["shipper"]["name"] == "Demo Paper Oy"
     assert names["consignee"]["name"] == "Demo Papier GmbH"
@@ -741,6 +742,49 @@ def test_a_third_party_orderer_without_an_incoterm_is_to_be_checked(
     assert finding["path"] == "payer_customer_id"
 
 
+def test_a_third_party_orderer_is_checked_with_a_usable_incoterm_too(
+    client: TestClient, planner: User, world: dict[str, uuid.UUID], test_engine: Engine
+) -> None:
+    """PR #69's open points (21.12.2026): the Incoterm's party is suggested, and checked."""
+    forwarder = _customer(test_engine, "Demo Forwarder Oy")
+    order = _create(client, _example(world, customer_id=str(forwarder), incoterm_code="DAP"))
+    assert (order["payer_customer_id"], order["payer_source"]) == (
+        str(world["customer"]),
+        "incoterm",
+    )
+    assert order["freight_terms"] == "prepaid"
+    finding = next(f for f in order["findings"] if f["code"] == "payer_orderer_check")
+    assert (finding["path"], finding["detail"]) == ("payer_customer_id", None)
+    # a payer chosen by hand is the dispatcher's decision: no check
+    chosen = _put(client, order, payer_customer_id=str(forwarder), payer_source="manual").json()
+    assert chosen["freight_terms"] == "third_party"
+    assert "payer_orderer_check" not in _codes(chosen["findings"])
+
+
+def test_with_a_party_missing_the_freight_terms_and_the_check_are_left_out(
+    client: TestClient, planner: User, world: dict[str, uuid.UUID], test_engine: Engine
+) -> None:
+    """PR #69's open points (21.12.2026): the payer may be the missing party."""
+    forwarder = _customer(test_engine, "Demo Forwarder Oy")
+    order = _create(
+        client,
+        _example(
+            world,
+            customer_id=str(forwarder),
+            consignee_customer_id=None,
+            incoterm_code=None,
+            incoterm_place=None,
+        ),
+    )
+    assert (order["payer_customer_id"], order["freight_terms"]) == (str(forwarder), None)
+    assert "payer_orderer_check" not in _codes(order["findings"])
+    # a payer that is the party on the order still gives its terms
+    chosen = _put(
+        client, order, payer_customer_id=str(world["customer"]), payer_source="manual"
+    ).json()
+    assert chosen["freight_terms"] == "prepaid"
+
+
 @pytest.mark.parametrize(
     ("payer", "freight_terms"),
     [("customer", "prepaid"), ("consignee", "collect"), ("other", "third_party")],
@@ -761,10 +805,10 @@ def test_the_freight_terms_follow_a_manual_payer_whatever_the_incoterm(
     assert (chosen["payer_source"], chosen["freight_terms"]) == ("manual", freight_terms)
 
 
-def test_an_archived_suggested_payer_is_a_warning_and_a_manual_one_is_not(
+def test_an_archived_payer_is_a_warning_suggested_or_manual(
     client: TestClient, planner: User, world: dict[str, uuid.UUID], test_engine: Engine
 ) -> None:
-    """D140 (21.12.2026): the suggested payer has no active customer card."""
+    """D140 (21.12.2026, PR #69's open points): the payer has no active customer card."""
     order = _create(client, _example(world, incoterm_code="FCA"))
     with test_engine.begin() as conn:
         conn.execute(
@@ -781,7 +825,8 @@ def test_an_archived_suggested_payer_is_a_warning_and_a_manual_one_is_not(
     chosen = _put(
         client, order, payer_customer_id=str(world["consignee"]), payer_source="manual"
     ).json()
-    assert "payer_customer_inactive" not in _codes(chosen["findings"])
+    codes = [f["code"] for f in chosen["findings"]]
+    assert codes.count("payer_customer_inactive") == 1
 
 
 def test_an_order_without_goods_or_an_internal_one_has_no_freight_terms(
@@ -796,6 +841,9 @@ def test_an_order_without_goods_or_an_internal_one_has_no_freight_terms(
     own = _customer(test_engine, "Demo Own Freight Oy", type="own_company")
     internal = _create(client, _example(world, customer_id=str(own)))
     assert (internal["payer_customer_id"], internal["freight_terms"]) == (str(own), None)
+    # the form predicts the terms from the same flag the server reads (P6)
+    assert internal["names"]["customer"]["own_company"] is True
+    assert washing["names"]["customer"]["own_company"] is False
 
 
 def test_the_orderers_credit_hold_reads_as_the_payers_when_it_pays(
@@ -1399,6 +1447,8 @@ def test_lookups_offer_active_rows_with_their_flags(
     found = client.get("/lookups/customers", params={"search": "papier"}).json()["items"]
     assert [c["name"] for c in found] == ["Demo Papier GmbH"]
     assert "customer_reference_required" in found[0]
+    # the form tells an internal order apart from the type, as the server does (D140, P6)
+    assert found[0]["type"] == "customer"
 
     places = client.get("/lookups/locations", params={"search": "mill"}).json()["items"]
     assert places[0]["requires_pickup_reference"] is True

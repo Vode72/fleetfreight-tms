@@ -586,9 +586,9 @@ def test_one_warning_per_kind() -> None:
 # --- the payer suggestion's warnings (D136, D140)
 
 
-def test_an_archived_suggested_payer_is_a_warning() -> None:
-    """D140 (21.12.2026): the suggested payer has no active customer card."""
-    findings = confirm(demo_order(suggested_payer_archived=True))
+def test_an_archived_payer_is_a_warning() -> None:
+    """D140 (21.12.2026): the payer, suggested or manual, has no active customer card."""
+    findings = confirm(demo_order(payer_archived=True))
     assert findings == [Finding(C.PAYER_CUSTOMER_INACTIVE, "payer_customer_id", "archived")]
     assert not has_blocking(findings)
 

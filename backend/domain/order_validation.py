@@ -152,11 +152,12 @@ class FindingCode(StrEnum):
     DG_PACKING_GROUP_MISSING = "dg_packing_group_missing"
     DG_TUNNEL_CODE_MISSING = "dg_tunnel_code_missing"
     ADR_WITH_FOOD = "adr_with_food"
-    # D140: the orderer is suggested for want of a usable Incoterm (check it), or nothing is
+    # D140: the orderer is neither the shipper nor the consignee (check the payer), or nothing is
     # suggested because the Incoterm's party is not on the order (choose the payer by hand).
     PAYER_ORDERER_CHECK = "payer_orderer_check"
     PAYER_MANUAL_REQUIRED = "payer_manual_required"
-    # D140 (21.12.2026): the suggested payer has no active customer card (it is archived). A
+    # D140 (21.12.2026): the payer, suggested or chosen by hand, has no active customer card (it
+    # is archived). A
     # credit hold is not repeated here: it shows as `customer_hold_active` with its role.
     PAYER_CUSTOMER_INACTIVE = "payer_customer_inactive"
     PICKUP_REFERENCE_MISSING = "pickup_reference_missing"
@@ -327,8 +328,8 @@ class OrderInput:
     # The notes of the payer suggestion (`PayerSuggestion.notes`), given only while the stored
     # payer follows the suggestion (not manual): a manually chosen payer needs no warning (D140).
     payer_notes: Sequence[PayerNote] = ()
-    # The stored payer follows the suggestion and its customer card is archived (D140).
-    suggested_payer_archived: bool = False
+    # The stored payer's customer card is archived, a manual payer's too (D140, 21.12.2026).
+    payer_archived: bool = False
     # The payer, to name a customer's hold by its role: the payer's role wins when the orderer
     # pays as well, since the credit risk is the payer's (D140).
     payer_customer_id: uuid.UUID | None = None
@@ -703,7 +704,7 @@ def validate_for_confirmation(
     }
     for note in order.payer_notes:
         findings.append(Finding(payer_codes[note.warning], "payer_customer_id", note.detail))
-    if order.suggested_payer_archived:
+    if order.payer_archived:
         findings.append(
             Finding(FindingCode.PAYER_CUSTOMER_INACTIVE, "payer_customer_id", "archived")
         )

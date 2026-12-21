@@ -297,6 +297,7 @@ Toteutussuunnitelma hyväksytty 7.12.2026 (Toni). Edellyttää 2B-täydennystä 
   - **2C-1c-2:n täydennys (D139, Toni 20.12.2026):** orderille `min_internal_height_m` ja Vaatimuksiin Mega-checkbox, joka avaa sisäkorkeuskentän arvolla 3,00 m (checkbox ei tallennu, D75); kuormatilavaatimukset yhden Vaatimukset-otsikon alle, Tullattava erikseen; "Kattolastaus" orderilla ja kuormatilalla. Tarkistus kuormatilaa vasten 2C-2:ssa / vaiheessa 5
   - **Incoterms maksajan perusteena (D140, Toni 20.12.2026):** `incoterm_code`, `incoterm_place` ja `incoterm_version` (2020) orderille, tallennettu rahtiehto poistettu (johdetaan Incotermistä); `payer_source` incoterm / order_rule / manual; Toimitusehto Perustiedoissa ja maksajaehdotuksen peruste havaintopaneelissa
   - **D140:n tarkennukset (Toni 21.12.2026):** rahtiehto johdetaan lopullisesta maksajasta (prepaid / collect / third_party); tarkista-löydös vain kolmannelle osapuolelle tilaajana; varoitus arkistoidusta ehdotetusta maksajasta; asiakkaan esto kertoo roolin ("Maksajalla luottorajaesto")
+  - **PR #69:n avoimet kohdat (Toni 21.12.2026):** Tarkista maksaja aina kolmannelle osapuolelle tilaajana, myös Incotermillä; puuttuvalla osapuolella ei rahtiehtoa eikä löydöstä; lomakkeen ennuste tunnistaa sisäisen orderin (`own_company`); arkistoitu maksaja varoittaa myös käsin valittuna
 - **Valmis kun:** demoesimerkin order voidaan luoda luonnoksena, vahvistaa tilauskoodilla `FF-000001`, monistaa ja perua, luonnos poistaa, ja jokainen muutos näkyy historiassa
 
 ### Tilakoneet (R3, D50, D53) · tulossa
