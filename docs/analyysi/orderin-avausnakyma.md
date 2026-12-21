@@ -144,3 +144,10 @@ Nouto aikaikkunalla, toimitus aikatyypillä Termin. Vahvistus → `FF-000001`, t
 5. **Luonnos** on Order-ketjun tila; luonnos poistetaan eikä sitä peruta, ja poistosta jää merkintä muutoslokiin (D131).
 6. **Esto** D117:n mukaan: varoitus vahvistuksessa, esto suunnittelussa.
 7. **`holds` ja `audit_log`** tehdään jo 2C-1:ssä (D117- ja D129-tarkennus).
+
+### 21.12.2026: D140:n tarkennukset (Toni)
+
+1. **Toimitusehdon paikka vs. nouto- tai toimituspaikka** (esim. FCA terminaaliin: esikuljetuksen maksaa myyjä) siirtyy ideapankkiin (I99), ei tähän tarkennukseen.
+2. **Rahtiehto johdetaan lopullisesta maksajasta,** ei suoraan Incotermistä: maksaja = lähettäjä → prepaid, = vastaanottaja → collect, muu → kolmas osapuoli (third party). Johdetaan aina maksajasta, myös meriehdoilla (FAS, FOB, CFR, CIF) ja ilman Incotermiä. Ilman käsin ohitusta tulos on sama kuin ennen niillä 7 koodilla, joilla on maksajapuoli.
+3. **"Tarkista"-löydös** (maksaja ehdotettu tilaajan mukaan) annetaan ilman käyttökelpoista Incotermiä vain, kun tilaaja ei ole lähettäjä eikä vastaanottaja.
+4. **Ehdotetulla maksajalla ei aktiivista asiakkuutta:** varoittava löydös vain, kun ehdotetun maksajan asiakaskortti on arkistoitu. Satunnainen asiakas (T11) ei ole tällainen tapaus. Luottorajaa ei toisteta tässä: luottoesto näkyy vain estolöydöksenä, ja kun esto koskee maksajaa, tekstissä on rooli ("Maksajalla luottorajaesto"). Asiakashinnastoa ei vielä ole tietomallissa (vaihe 3), joten "ei voimassa olevaa hinnastoa" jää myöhemmäksi.

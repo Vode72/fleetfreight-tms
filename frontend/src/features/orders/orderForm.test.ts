@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { CUSTOMER_ID, detail, MILL_ID, WAREHOUSE_ID } from "./fixtures";
-import { emptyDangerousGood, emptyForm, emptyLine, fieldElementId, isMegaHeight, findingsAt, findingsUnder, formFromDetail, isEditable, readForm } from "./orderForm";
+import { emptyDangerousGood, emptyForm, emptyLine, fieldElementId, isMegaHeight, findingsAt, findingsUnder, formFromDetail, formFreightTerms, freightTermsFor, isEditable, readForm } from "./orderForm";
 import { problemOf } from "./problems";
 
 describe("order form conversions", () => {
@@ -192,5 +192,30 @@ describe("refusals", () => {
     });
     expect(problemOf(403, null)).toEqual({ kind: "forbidden" });
     expect(problemOf(500, "oops")).toEqual({ kind: "failed" });
+  });
+
+  describe("freight terms before the save follow the payer (D140, 21.12.2026)", () => {
+    const party = (id: string) => ({ id, name: id, archived: false, po_required: false, customer_reference_required: false });
+    const base = { ...emptyForm(), customer: party("orderer"), shipper: party("shipper"), consignee: party("consignee") };
+
+    it("follow the payer: shipper prepaid, consignee collect, anyone else third party", () => {
+      expect(freightTermsFor("s", "s", "c")).toBe("prepaid");
+      expect(freightTermsFor("c", "s", "c")).toBe("collect");
+      expect(freightTermsFor("x", "s", "c")).toBe("third_party");
+      expect(freightTermsFor(null, "s", "c")).toBeNull();
+    });
+
+    it("a suggested payer follows the Incoterm's side, else the orderer", () => {
+      expect(formFreightTerms({ ...base, incoterm_code: "DAP" })).toBe("prepaid");
+      expect(formFreightTerms({ ...base, incoterm_code: "FCA" })).toBe("collect");
+      expect(formFreightTerms({ ...base, incoterm_code: "FOB" })).toBe("third_party");
+      expect(formFreightTerms({ ...base, customer: party("shipper") })).toBe("prepaid");
+      expect(formFreightTerms({ ...base, incoterm_code: "DAP", shipper: null })).toBeNull();
+    });
+
+    it("a manual payer decides whatever the Incoterm", () => {
+      expect(formFreightTerms({ ...base, incoterm_code: "FCA", payer: party("shipper"), payer_source: "manual" })).toBe("prepaid");
+      expect(formFreightTerms({ ...base, incoterm_code: "DAP", payer: party("agent"), payer_source: "manual" })).toBe("third_party");
+    });
   });
 });

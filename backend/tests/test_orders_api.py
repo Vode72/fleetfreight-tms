@@ -703,8 +703,9 @@ def test_a_manual_payer_override_is_logged(
         ("DAP", "incoterm", "customer", "prepaid"),
         ("DPU", "incoterm", "customer", "prepaid"),
         ("DDP", "incoterm", "customer", "prepaid"),
-        ("FOB", "order_rule", "customer", None),
-        (None, "order_rule", "customer", None),
+        # no paying side: the orderer (here the shipper) is suggested, and the terms follow it
+        ("FOB", "order_rule", "customer", "prepaid"),
+        (None, "order_rule", "customer", "prepaid"),
     ],
 )
 def test_the_incoterm_gives_the_payer_and_the_freight_terms(
@@ -722,8 +723,77 @@ def test_the_incoterm_gives_the_payer_and_the_freight_terms(
     assert (order["payer_source"], order["freight_terms"]) == (source, freight_terms)
     assert order["payer_suggestion"]["source"] == source
     assert order["payer_suggestion"]["incoterm"] == incoterm
-    orderer_check = "payer_orderer_check" in _codes(order["findings"])
-    assert orderer_check is (source == "order_rule")
+    # an orderer that is the shipper needs no check (21.12.2026)
+    assert "payer_orderer_check" not in _codes(order["findings"])
+
+
+def test_a_third_party_orderer_without_an_incoterm_is_to_be_checked(
+    client: TestClient, planner: User, world: dict[str, uuid.UUID], test_engine: Engine
+) -> None:
+    forwarder = _customer(test_engine, "Demo Forwarder Oy")
+    order = _create(
+        client,
+        _example(world, customer_id=str(forwarder), incoterm_code=None, incoterm_place=None),
+    )
+    assert order["payer_customer_id"] == str(forwarder)
+    assert order["freight_terms"] == "third_party"
+    finding = next(f for f in order["findings"] if f["code"] == "payer_orderer_check")
+    assert finding["path"] == "payer_customer_id"
+
+
+@pytest.mark.parametrize(
+    ("payer", "freight_terms"),
+    [("customer", "prepaid"), ("consignee", "collect"), ("other", "third_party")],
+)
+def test_the_freight_terms_follow_a_manual_payer_whatever_the_incoterm(
+    client: TestClient,
+    planner: User,
+    world: dict[str, uuid.UUID],
+    test_engine: Engine,
+    payer: str,
+    freight_terms: str,
+) -> None:
+    """D140 (21.12.2026): e.g. FCA (the buyer pays) with the shipper chosen by hand: prepaid."""
+    ids = {**world, "other": _customer(test_engine, "Demo Group Oy")}
+    order = _create(client, _example(world, incoterm_code="FCA"))
+    assert order["freight_terms"] == "collect"
+    chosen = _put(client, order, payer_customer_id=str(ids[payer]), payer_source="manual").json()
+    assert (chosen["payer_source"], chosen["freight_terms"]) == ("manual", freight_terms)
+
+
+def test_an_archived_suggested_payer_is_a_warning_and_a_manual_one_is_not(
+    client: TestClient, planner: User, world: dict[str, uuid.UUID], test_engine: Engine
+) -> None:
+    """D140 (21.12.2026): the suggested payer has no active customer card."""
+    order = _create(client, _example(world, incoterm_code="FCA"))
+    with test_engine.begin() as conn:
+        conn.execute(
+            text("UPDATE customers SET archived_at = now() WHERE id = :id"),
+            {"id": world["consignee"]},
+        )
+    order = client.get(f"/orders/{order['id']}").json()
+    finding = next(f for f in order["findings"] if f["code"] == "payer_customer_inactive")
+    assert (finding["severity"], finding["path"], finding["detail"]) == (
+        "warning",
+        "payer_customer_id",
+        "archived",
+    )
+    chosen = _put(
+        client, order, payer_customer_id=str(world["consignee"]), payer_source="manual"
+    ).json()
+    assert "payer_customer_inactive" not in _codes(chosen["findings"])
+
+
+def test_a_payers_credit_hold_names_the_role_and_is_said_once(
+    client: TestClient, planner: User, world: dict[str, uuid.UUID], test_engine: Engine
+) -> None:
+    """D140 (21.12.2026): the hold shows as `customer_hold_active` with the payer's role, not
+    again as an inactive customer."""
+    _hold(test_engine, None, customer_id=world["consignee"], source="system")
+    order = _create(client, _example(world, incoterm_code="FCA"))
+    holds = [f for f in order["findings"] if f["code"] == "customer_hold_active"]
+    assert [f["detail"] for f in holds] == ["payer:credit"]
+    assert "payer_customer_inactive" not in _codes(order["findings"])
 
 
 def test_an_incoterm_without_its_party_needs_a_manual_payer(

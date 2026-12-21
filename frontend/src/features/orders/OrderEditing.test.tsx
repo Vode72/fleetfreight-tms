@@ -371,9 +371,9 @@ describe.each([
     // no term, no place
     await user.selectOptions(code, "");
     expect(screen.queryByLabelText(field.incoterm_place)).not.toBeInTheDocument();
-    // a sea term gives no freight terms (and no Incoterm payer)
+    // a sea term gives no paying side: the orderer (here the shipper) is suggested, so prepaid
     await user.selectOptions(code, "FOB");
-    expect(code).toHaveAccessibleDescription("Incoterms 2020");
+    expect(code).toHaveAccessibleDescription(`Incoterms 2020 · ${terms(en.orders.freightTerms.prepaid)}`);
     await user.type(screen.getByLabelText(field.incoterm_place), "Rotterdam");
     await user.click(within(editBar()).getByRole("button", { name: f.save }));
 

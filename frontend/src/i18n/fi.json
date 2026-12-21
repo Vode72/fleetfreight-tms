@@ -572,7 +572,8 @@
     },
     "freightTerms": {
       "prepaid": "Prepaid (lähettäjä maksaa)",
-      "collect": "Collect (vastaanottaja maksaa)"
+      "collect": "Collect (vastaanottaja maksaa)",
+      "third_party": "Kolmas osapuoli maksaa"
     },
     "goodsCategory": {
       "food": "Elintarvike",
@@ -876,13 +877,23 @@
       "adr_with_food": "Vaarallisia aineita elintarvikkeen, rehun tai lääkkeen kanssa",
       "payer_orderer_check": "Maksaja ehdotettu tilaajan mukaan – tarkista",
       "payer_manual_required": "Toimitusehdon maksava osapuoli puuttuu: valitse maksaja",
+      "payer_customer_inactive": "Ehdotetulla maksajalla ei aktiivista asiakkuutta",
       "pickup_reference_missing": "Noutopaikka vaatii lastausviitteen",
       "customer_reference_missing": "Maksaja vaatii asiakkaan viitteen",
       "min_internal_height_not_positive": "Sisäkorkeuden on oltava suurempi kuin nolla",
       "incoterm_place_without_code": "Toimitusehdon paikka vaatii toimitusehdon"
     },
     "findingDetail": {
-      "payerPartyMissing": "{{term}}: orderilta puuttuu {{party}}"
+      "payerPartyMissing": "{{term}}: orderilta puuttuu {{party}}",
+      "customerArchived": "asiakaskortti arkistoitu",
+      "creditHold": {
+        "payer": "Maksajalla luottorajaesto",
+        "orderer": "Tilaajalla luottorajaesto"
+      },
+      "hold": {
+        "payer": "Maksajalla esto: {{category}}",
+        "orderer": "Tilaajalla esto: {{category}}"
+      }
     },
     "total_one": "{{count}} order",
     "total_other": "{{count}} orderia",

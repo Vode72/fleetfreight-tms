@@ -30,22 +30,41 @@ export const INCOTERMS: readonly Incoterm[] = ["EXW", "FCA", "FAS", "FOB", "CFR"
 /** Incoterms 2020 is the only version stored (D140). */
 export const INCOTERM_VERSION = "2020";
 /**
- * The freight terms an Incoterm gives, shown while editing before the save (D140). The server
- * derives them in `domain.payer` and its value is the one shown once saved; sea terms give none.
+ * The side that pays the main carriage under an Incoterm, to show the freight terms while
+ * editing before the save (D140). The server suggests the payer in `domain.payer` and its value
+ * is the one shown once saved; sea terms give no side.
  * backend/tests/test_domain_payer.py checks that this table matches the rule on all 11 codes.
  */
-const INCOTERM_FREIGHT_TERMS: Partial<Record<Incoterm, FreightTerms>> = {
-  EXW: "collect",
-  FCA: "collect",
-  CPT: "prepaid",
-  CIP: "prepaid",
-  DAP: "prepaid",
-  DPU: "prepaid",
-  DDP: "prepaid",
+const INCOTERM_PAYER_SIDE: Partial<Record<Incoterm, "seller" | "buyer">> = {
+  EXW: "buyer",
+  FCA: "buyer",
+  CPT: "seller",
+  CIP: "seller",
+  DAP: "seller",
+  DPU: "seller",
+  DDP: "seller",
 };
 
-export function incotermFreightTerms(code: Incoterm | ""): FreightTerms | null {
-  return code === "" ? null : (INCOTERM_FREIGHT_TERMS[code] ?? null);
+/** As `domain.payer.freight_terms_for` (D140, 21.12.2026): the freight terms follow the payer. */
+export function freightTermsFor(payer: string | null, shipper: string | null, consignee: string | null): FreightTerms | null {
+  if (payer === null) return null;
+  if (payer === shipper) return "prepaid";
+  if (payer === consignee) return "collect";
+  return "third_party";
+}
+
+/**
+ * The freight terms the form's values give before the save: from the payer chosen by hand, or
+ * from the payer the server would suggest (the Incoterm's side, else the orderer). An internal
+ * order is not told apart here; the saved order shows the server's value.
+ */
+export function formFreightTerms(form: OrderForm): FreightTerms | null {
+  const shipper = form.shipper?.id ?? null;
+  const consignee = form.consignee?.id ?? null;
+  if (form.payer_source === "manual") return freightTermsFor(form.payer?.id ?? null, shipper, consignee);
+  const side = form.order_type === "goods" && form.incoterm_code !== "" ? INCOTERM_PAYER_SIDE[form.incoterm_code] : undefined;
+  const payer = side === undefined ? (form.customer?.id ?? null) : side === "seller" ? shipper : consignee;
+  return freightTermsFor(payer, shipper, consignee);
 }
 export const GOODS_CATEGORIES: readonly GoodsCategory[] = ["food", "feed", "medicine", "chemical", "general"];
 export const HIGH_VALUE_CATEGORIES: readonly HighValueCategory[] = ["alcohol", "tobacco", "electronics", "pharmaceuticals", "valuables"];

@@ -504,7 +504,13 @@ def test_active_holds_warn_and_released_ones_do_not_d117() -> None:
     findings = confirm(demo_order(holds=(customer, own)))
     assert codes(findings) == {C.CUSTOMER_HOLD_ACTIVE, C.ORDER_HOLD_ACTIVE}
     assert not has_blocking(findings)  # a hold does not stop confirming
-    assert Finding(C.CUSTOMER_HOLD_ACTIVE, None, "credit") in findings
+    # the customer's role goes with the category (D140, 21.12.2026)
+    assert Finding(C.CUSTOMER_HOLD_ACTIVE, None, "orderer:credit") in findings
+    assert Finding(C.ORDER_HOLD_ACTIVE, None, "credit") in findings
+    payer = EffectiveHold(hold(customer_id=uuid.uuid4()), HoldOrigin.CUSTOMER_AS_PAYER)
+    assert confirm(demo_order(holds=(payer,))) == [
+        Finding(C.CUSTOMER_HOLD_ACTIVE, None, "payer:credit")
+    ]
     from datetime import UTC, datetime
 
     released = EffectiveHold(
@@ -572,6 +578,13 @@ def test_one_warning_per_kind() -> None:
 
 
 # --- the payer suggestion's warnings (D136, D140)
+
+
+def test_an_archived_suggested_payer_is_a_warning() -> None:
+    """D140 (21.12.2026): the suggested payer has no active customer card."""
+    findings = confirm(demo_order(suggested_payer_archived=True))
+    assert findings == [Finding(C.PAYER_CUSTOMER_INACTIVE, "payer_customer_id", "archived")]
+    assert not has_blocking(findings)
 
 
 def test_payer_notes_become_warnings_with_their_detail() -> None:

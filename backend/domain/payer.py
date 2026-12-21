@@ -1,10 +1,12 @@
 """The default freight payer of an order (D54, D130, D136, D140). Pure domain module.
 
-The delivery term (Incoterms) is what the order stores; the freight terms (prepaid / collect)
-are derived from it and never stored (D140). The payer (`payer_customer_id`) is suggested from
-the order and the Incoterm, and the dispatcher may override it. `payer_source` tells which rule
-the stored payer follows (`incoterm` / `order_rule`) or that it was set by hand (`manual`); a
-manual change goes to the audit log like any field change (D129).
+The delivery term (Incoterms) is what the order stores. The freight terms are derived from the
+final payer and never stored (D140, refined 21.12.2026, `freight_terms_for`): the shipper pays
+-> prepaid, the consignee pays -> collect, anyone else -> third party. The payer
+(`payer_customer_id`) is suggested from the order and the Incoterm, and the dispatcher may
+override it. `payer_source` tells which rule the stored payer follows (`incoterm` /
+`order_rule`) or that it was set by hand (`manual`); a manual change goes to the audit log like
+any field change (D129).
 
 Rules, in this order:
 1. An internal order (the ordering customer is the own company) is paid by the own company
@@ -17,8 +19,9 @@ Rules, in this order:
    consignee the buyer's side. Pre- and on-carriage legs may fall to the other party; the
    suggestion names the main carriage only.
 4. A goods order without a usable Incoterm (none, typical at home, or a rule for sea carriage:
-   FAS, FOB, CFR, CIF, which says nothing of the road leg) is paid by the ordering customer,
-   with the warning `ORDERER_CHECK`: `order_rule`.
+   FAS, FOB, CFR, CIF, which says nothing of the road leg) is paid by the ordering customer:
+   `order_rule`. Only when the orderer is neither the shipper nor the consignee (a third party,
+   e.g. a forwarder) does the warning `ORDERER_CHECK` ask to check it (21.12.2026).
 
 When the party an Incoterm points at is not on the order, nothing is suggested and the warning
 `MANUAL_REQUIRED` (detail `<incoterm>:<missing party>`) asks the dispatcher to choose the payer.
@@ -43,8 +46,6 @@ class PayerSide(StrEnum):
 @dataclass(frozen=True)
 class IncotermPayer:
     side: PayerSide
-    # Derived, never stored (D140): the seller pays -> prepaid, the buyer pays -> collect.
-    freight_terms: FreightTerms
 
 
 _SELLER_PAYS = frozenset({Incoterm.CPT, Incoterm.CIP, Incoterm.DAP, Incoterm.DPU, Incoterm.DDP})
@@ -52,13 +53,28 @@ _BUYER_PAYS = frozenset({Incoterm.EXW, Incoterm.FCA})
 
 
 def incoterm_payer(code: Incoterm | None) -> IncotermPayer | None:
-    """The side that pays the main carriage and the derived freight terms, or None when the
-    Incoterm says nothing of the road leg (FAS, FOB, CFR, CIF) or there is none."""
+    """The side that pays the main carriage, or None when the Incoterm says nothing of the road
+    leg (FAS, FOB, CFR, CIF) or there is none."""
     if code in _SELLER_PAYS:
-        return IncotermPayer(PayerSide.SELLER, FreightTerms.PREPAID)
+        return IncotermPayer(PayerSide.SELLER)
     if code in _BUYER_PAYS:
-        return IncotermPayer(PayerSide.BUYER, FreightTerms.COLLECT)
+        return IncotermPayer(PayerSide.BUYER)
     return None
+
+
+def freight_terms_for(
+    payer_id: uuid.UUID | None, shipper_id: uuid.UUID | None, consignee_id: uuid.UUID | None
+) -> FreightTerms | None:
+    """The freight terms the final payer gives (D140, 21.12.2026): the shipper pays -> prepaid,
+    the consignee pays -> collect, anyone else -> third party; None without a payer. A shipper
+    that is also the consignee pays prepaid."""
+    if payer_id is None:
+        return None
+    if payer_id == shipper_id:
+        return FreightTerms.PREPAID
+    if payer_id == consignee_id:
+        return FreightTerms.COLLECT
+    return FreightTerms.THIRD_PARTY
 
 
 class PayerBasis(StrEnum):
@@ -69,8 +85,8 @@ class PayerBasis(StrEnum):
 
 
 class PayerWarning(StrEnum):
-    # The orderer is suggested for want of a usable Incoterm: check it. Detail: the Incoterm
-    # (a sea carriage rule) or None.
+    # The orderer is suggested for want of a usable Incoterm and is neither the shipper nor the
+    # consignee: check it. Detail: the Incoterm (a sea carriage rule) or None.
     ORDERER_CHECK = "orderer_check"
     # Nothing is suggested: the Incoterm's party is not on the order. Detail
     # `<incoterm>:<missing party>`, e.g. `DAP:shipper`.
@@ -113,6 +129,8 @@ def suggest_payer(
 
     payer = incoterm_payer(incoterm)
     if payer is None:
+        if orderer_id in (shipper_id, consignee_id):
+            return PayerSuggestion(orderer_id, PayerBasis.ORDERER, rule, incoterm)
         detail = incoterm.value if incoterm is not None else None
         note = PayerNote(PayerWarning.ORDERER_CHECK, detail)
         return PayerSuggestion(orderer_id, PayerBasis.ORDERER, rule, incoterm, notes=(note,))

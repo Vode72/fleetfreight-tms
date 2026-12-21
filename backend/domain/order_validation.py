@@ -156,6 +156,9 @@ class FindingCode(StrEnum):
     # suggested because the Incoterm's party is not on the order (choose the payer by hand).
     PAYER_ORDERER_CHECK = "payer_orderer_check"
     PAYER_MANUAL_REQUIRED = "payer_manual_required"
+    # D140 (21.12.2026): the suggested payer has no active customer card (it is archived). A
+    # credit hold is not repeated here: it shows as `customer_hold_active` with its role.
+    PAYER_CUSTOMER_INACTIVE = "payer_customer_inactive"
     PICKUP_REFERENCE_MISSING = "pickup_reference_missing"
     CUSTOMER_REFERENCE_MISSING = "customer_reference_missing"
 
@@ -181,6 +184,7 @@ _WARNINGS = frozenset(
         FindingCode.ADR_WITH_FOOD,
         FindingCode.PAYER_ORDERER_CHECK,
         FindingCode.PAYER_MANUAL_REQUIRED,
+        FindingCode.PAYER_CUSTOMER_INACTIVE,
         FindingCode.PICKUP_REFERENCE_MISSING,
         FindingCode.CUSTOMER_REFERENCE_MISSING,
     }
@@ -323,6 +327,8 @@ class OrderInput:
     # The notes of the payer suggestion (`PayerSuggestion.notes`), given only while the stored
     # payer follows the suggestion (not manual): a manually chosen payer needs no warning (D140).
     payer_notes: Sequence[PayerNote] = ()
+    # The stored payer follows the suggestion and its customer card is archived (D140).
+    suggested_payer_archived: bool = False
 
 
 def has_blocking(findings: Sequence[Finding]) -> bool:
@@ -694,6 +700,10 @@ def validate_for_confirmation(
     }
     for note in order.payer_notes:
         findings.append(Finding(payer_codes[note.warning], "payer_customer_id", note.detail))
+    if order.suggested_payer_archived:
+        findings.append(
+            Finding(FindingCode.PAYER_CUSTOMER_INACTIVE, "payer_customer_id", "archived")
+        )
     # D138: a missing reference never stops the confirmation. The unloading reference usually
     # comes after loading, so it is checked later (Plan Check, 2C-2), not here. Only goods orders
     # carry the customer's goods, so the references do not apply to internal orders (D54).
@@ -706,12 +716,13 @@ def validate_for_confirmation(
     for effective in order.holds:
         if not effective.hold.is_active:
             continue
-        code = (
-            FindingCode.ORDER_HOLD_ACTIVE
-            if effective.origin is HoldOrigin.ORDER
-            else FindingCode.CUSTOMER_HOLD_ACTIVE
-        )
-        findings.append(Finding(code, None, effective.hold.category.value))
+        category = effective.hold.category.value
+        if effective.origin is HoldOrigin.ORDER:
+            findings.append(Finding(FindingCode.ORDER_HOLD_ACTIVE, None, category))
+            continue
+        # The customer's role on the order goes with the category, e.g. `payer:credit` (D140).
+        role = "payer" if effective.origin is HoldOrigin.CUSTOMER_AS_PAYER else "orderer"
+        findings.append(Finding(FindingCode.CUSTOMER_HOLD_ACTIVE, None, f"{role}:{category}"))
     if (
         order.status in (OrderStatus.QUOTE, OrderStatus.QUOTED)
         and order.quote_valid_until is not None

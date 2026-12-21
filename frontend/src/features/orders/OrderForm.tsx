@@ -18,7 +18,7 @@ import {
   TIME_TYPES,
   fieldElementId,
   findingsAt,
-  incotermFreightTerms,
+  formFreightTerms,
   type ContactChoice,
   type CustomerChoice,
   type InstructionVisibility,
@@ -196,7 +196,7 @@ export function OrderFormSections({ form, setForm }: { form: Form; setForm: (upd
   // D138: the payer's flags decide (the orderer's while there is no payer).
   const billed = form.payer ?? form.customer;
   // D140: the freight terms follow the Incoterm and are not entered.
-  const freightTerms = incotermFreightTerms(form.incoterm_code);
+  const freightTerms = formFreightTerms(form);
   const pickup = form.pickup_location;
   const delivery = form.delivery_location;
 

@@ -3760,7 +3760,7 @@ ORDERS: tuple[_OrderSpec, ...] = (
         delivery_type=TimeType.ETA,
         delivery_times=(time(12, 0), time(16, 0)),
         load_type=LoadType.PTL,
-        # No Incoterm (a domestic order): the orderer is suggested, with a warning to check it.
+        # No Incoterm (a domestic order): the orderer, also the shipper, is suggested (prepaid).
         goods_category="food",
         lines=(_OrderLineSpec("Demo yoghurt on EUR pallets", "pallet", 10, "4000"),),
         temperature=_TemperatureSpec("4.0", "2.0", "8.0", 30, precool=True),
@@ -3796,7 +3796,8 @@ ORDERS: tuple[_OrderSpec, ...] = (
         load_type=LoadType.FTL,
         # DAP Oslo makes the seller the payer, but the forwarder that booked the carriage for
         # the seller is billed: a payer no rule gives, chosen by hand (D140: `payer_source`
-        # manual, logged like any change). Norway is outside the EU: export clearance (D48).
+        # manual, logged like any change; the freight terms are third party). Norway is outside
+        # the EU: export clearance (D48).
         incoterm=Incoterm.DAP,
         incoterm_place="Oslo",
         payer="Demo Huolinta Oy",

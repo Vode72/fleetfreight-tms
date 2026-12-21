@@ -169,6 +169,25 @@ describe("order view", () => {
     expect(same).not.toHaveTextContent("suggestion:");
   });
 
+  it("a customer's hold names its role; an archived suggested payer is said in words (D140, 21.12.2026)", async () => {
+    const order = detail({
+      findings: [
+        { code: "customer_hold_active", severity: "warning", path: null, detail: "payer:credit" },
+        { code: "customer_hold_active", severity: "warning", path: null, detail: "orderer:customs" },
+        { code: "order_hold_active", severity: "warning", path: null, detail: "documents" },
+        { code: "payer_customer_inactive", severity: "warning", path: "payer_customer_id", detail: "archived" },
+      ],
+    });
+    await renderApp(`/orders/${ORDER_ID}`, { backend: backendWith(order) });
+    const findings = await screen.findByRole("region", { name: en.orders.detail.sections.findings });
+    const d = en.orders.findingDetail;
+    expect(findings).toHaveTextContent(d.creditHold.payer);
+    expect(findings).toHaveTextContent(d.hold.orderer.replace("{{category}}", en.orders.detail.holdCategory.customs));
+    expect(findings).toHaveTextContent(`${en.orders.finding.order_hold_active} · ${en.orders.detail.holdCategory.documents}`);
+    expect(findings).toHaveTextContent(`${en.orders.finding.payer_customer_inactive} · ${d.customerArchived}`);
+    for (const raw of ["payer:credit", "orderer:customs"]) expect(findings).not.toHaveTextContent(raw);
+  });
+
   it("says which side pays under the Incoterm, or that the payer must be chosen (D140)", async () => {
     const { unmount } = await renderApp(`/orders/${ORDER_ID}`, { backend: backendWith() });
     const findings = await screen.findByRole("region", { name: en.orders.detail.sections.findings });

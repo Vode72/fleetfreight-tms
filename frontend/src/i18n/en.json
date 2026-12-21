@@ -572,7 +572,8 @@
     },
     "freightTerms": {
       "prepaid": "Prepaid",
-      "collect": "Collect"
+      "collect": "Collect",
+      "third_party": "Third party pays"
     },
     "goodsCategory": {
       "food": "Food",
@@ -876,13 +877,23 @@
       "adr_with_food": "Dangerous goods with food, feed or medicine",
       "payer_orderer_check": "Payer suggested as the orderer – check",
       "payer_manual_required": "The Incoterm's paying party is missing: choose the payer",
+      "payer_customer_inactive": "The suggested payer has no active customer card",
       "pickup_reference_missing": "Pickup location requires a loading reference",
       "customer_reference_missing": "Customer reference is required by the payer",
       "min_internal_height_not_positive": "The minimum internal height must be greater than zero",
       "incoterm_place_without_code": "A delivery terms place needs a delivery term"
     },
     "findingDetail": {
-      "payerPartyMissing": "{{term}}: the order has no {{party}}"
+      "payerPartyMissing": "{{term}}: the order has no {{party}}",
+      "customerArchived": "customer card archived",
+      "creditHold": {
+        "payer": "Payer has a credit hold",
+        "orderer": "Orderer has a credit hold"
+      },
+      "hold": {
+        "payer": "Payer has a hold: {{category}}",
+        "orderer": "Orderer has a hold: {{category}}"
+      }
     },
     "total_one": "{{count}} order",
     "total_other": "{{count}} orders",

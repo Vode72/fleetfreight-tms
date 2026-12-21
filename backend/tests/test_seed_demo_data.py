@@ -1936,6 +1936,25 @@ def test_the_demo_orders_show_each_payer_basis(test_engine: Engine) -> None:
         ("DEMO-REF-1004", "Demo Meijeri Oy", None, None, "2020"),
         ("DEMO-REF-1006", "Demo Huolinta Oy", "DAP", "Oslo", "2020"),
     ]
+    # D140 (21.12.2026): the freight terms follow the final payer; the forwarder is a third party
+    from domain.payer import freight_terms_for
+
+    terms = {
+        str(r[0]): freight_terms_for(r[1], r[2], r[3])  # type: ignore[arg-type]
+        for r in _rows(
+            test_engine,
+            "SELECT customer_reference, payer_customer_id, shipper_customer_id,"
+            " consignee_customer_id FROM orders",
+        )
+    }
+    assert {ref: t.value if t else None for ref, t in terms.items()} == {
+        "DEMO-REF-1001": "prepaid",
+        "DEMO-REF-1002": None,
+        "DEMO-REF-1003": "collect",
+        "DEMO-REF-1004": "prepaid",
+        "DEMO-REF-1005": "third_party",  # no shipper or consignee on the order
+        "DEMO-REF-1006": "third_party",
+    }
 
 
 def test_the_adr_and_thermo_orders_have_their_rows(test_engine: Engine) -> None:
