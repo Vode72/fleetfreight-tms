@@ -37,6 +37,8 @@ export function useField(path: string, rule = path) {
   };
 }
 
+const withDetail = (detail: string | null) => (detail ? ` · ${detail}` : "");
+
 export function FindingMessages({ findings, id }: { findings: readonly Finding[]; id?: string }) {
   const { t } = useTranslation();
   if (findings.length === 0) return null;
@@ -44,8 +46,8 @@ export function FindingMessages({ findings, id }: { findings: readonly Finding[]
     <ul className="order-field-findings" id={id}>
       {findings.map((finding, index) => (
         <li key={`${finding.code}-${String(index)}`} data-tone={finding.severity === "blocking" ? "severity-red" : "severity-orange"}>
-          {`${t(finding.severity === "blocking" ? "orders.form.blockingShort" : "orders.form.warningShort")}: ${findingLabel(t, finding.code)}`}
-          {finding.detail ? ` · ${findingDetail(t, finding.code, finding.detail) ?? ""}` : ""}
+          {`${t(finding.severity === "blocking" ? "orders.form.blockingShort" : "orders.form.warningShort")}: ${findingLabel(t, finding.code, finding.detail)}`}
+          {withDetail(findingDetail(t, finding.code, finding.detail))}
         </li>
       ))}
     </ul>

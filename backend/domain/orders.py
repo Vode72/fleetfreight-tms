@@ -42,11 +42,12 @@ class OrderSource(StrEnum):
 
 
 class FreightTerms(StrEnum):
-    """Who pays the freight on the transport document: derived from the Incoterm and never
-    stored (D140, `payer.incoterm_payer`)."""
+    """Who pays the freight on the transport document: derived from the final payer and never
+    stored (D140, refined 21.12.2026: `payer.freight_terms_for`)."""
 
     PREPAID = "prepaid"
     COLLECT = "collect"
+    THIRD_PARTY = "third_party"
 
 
 class Incoterm(StrEnum):

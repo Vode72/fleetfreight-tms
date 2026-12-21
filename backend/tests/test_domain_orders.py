@@ -174,7 +174,7 @@ def test_allowed_values() -> None:
     ]
     assert [v.value for v in LoadType] == ["FTL", "PTL", "LTL"]
     assert [v.value for v in OrderSource] == ["manual", "template", "email", "agent", "edi"]
-    assert [v.value for v in FreightTerms] == ["prepaid", "collect"]
+    assert [v.value for v in FreightTerms] == ["prepaid", "collect", "third_party"]
     assert {v.value for v in HighValueCategory} == {
         "alcohol",
         "tobacco",

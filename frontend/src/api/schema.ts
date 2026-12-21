@@ -869,11 +869,11 @@ export interface components {
         };
         /**
          * FreightTerms
-         * @description Who pays the freight on the transport document: derived from the Incoterm and never
-         *     stored (D140, `payer.incoterm_payer`).
+         * @description Who pays the freight on the transport document: derived from the final payer and never
+         *     stored (D140, refined 21.12.2026: `payer.freight_terms_for`).
          * @enum {string}
          */
-        FreightTerms: "prepaid" | "collect";
+        FreightTerms: "prepaid" | "collect" | "third_party";
         /**
          * GoodsCategory
          * @description Kind of goods (D56, D110): food and feed carry their own rules next to ADR.

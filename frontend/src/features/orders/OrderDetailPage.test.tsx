@@ -143,6 +143,7 @@ describe("order view", () => {
     expect(findings).toHaveTextContent(`${en.orders.detail.payerSuggestion}: Demo Paper Oy (${en.orders.detail.payerBasis.orderer})`);
     // the suggestion's notes are findings, said once (D140)
     expect(within(findings).getAllByText(en.orders.finding.payer_orderer_check, { exact: false })).toHaveLength(1);
+    expect(findings).toHaveTextContent(en.orders.findingDetail.seaRule.replace("{{term}}", "FOB"));
     expect(screen.getByText(en.orders.marks.holdLong)).toBeInTheDocument();
   });
 
@@ -167,6 +168,25 @@ describe("order view", () => {
     const same = await screen.findByRole("region", { name: en.orders.detail.sections.findings });
     expect(same).toHaveTextContent(`${en.orders.detail.payerManual}: Demo Paper Oy`);
     expect(same).not.toHaveTextContent("suggestion:");
+  });
+
+  it("a customer's hold names its role; an archived suggested payer is said in words (D140, 21.12.2026)", async () => {
+    const order = detail({
+      findings: [
+        { code: "customer_hold_active", severity: "warning", path: null, detail: "payer:credit" },
+        { code: "customer_hold_active", severity: "warning", path: null, detail: "orderer:customs" },
+        { code: "order_hold_active", severity: "warning", path: null, detail: "documents" },
+        { code: "payer_customer_inactive", severity: "warning", path: "payer_customer_id", detail: "archived" },
+      ],
+    });
+    await renderApp(`/orders/${ORDER_ID}`, { backend: backendWith(order) });
+    const findings = await screen.findByRole("region", { name: en.orders.detail.sections.findings });
+    const d = en.orders.findingDetail;
+    expect(findings).toHaveTextContent(d.creditHold.payer);
+    expect(findings).toHaveTextContent(d.hold.orderer.replace("{{category}}", en.orders.detail.holdCategory.customs));
+    expect(findings).toHaveTextContent(`${en.orders.finding.order_hold_active} · ${en.orders.detail.holdCategory.documents}`);
+    expect(findings).toHaveTextContent(`${en.orders.finding.payer_customer_inactive} · ${d.customerArchived}`);
+    for (const raw of ["payer:credit", "orderer:customs"]) expect(findings).not.toHaveTextContent(raw);
   });
 
   it("says which side pays under the Incoterm, or that the payer must be chosen (D140)", async () => {

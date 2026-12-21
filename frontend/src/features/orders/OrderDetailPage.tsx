@@ -612,8 +612,10 @@ function FindingList({ title, findings, linked }: { title: string; findings: rea
       <ul>
         {findings.map((finding, index) => (
           <li key={`${finding.code}-${finding.path ?? ""}-${String(index)}`}>
-            {findingLabel(t, finding.code)}
-            {finding.detail && <span className="muted">{` · ${findingDetail(t, finding.code, finding.detail) ?? ""}`}</span>}
+            {findingLabel(t, finding.code, finding.detail)}
+            {findingDetail(t, finding.code, finding.detail) && (
+              <span className="muted">{` · ${findingDetail(t, finding.code, finding.detail) ?? ""}`}</span>
+            )}
             {/* The field the finding is about (D130): a link to the input while editing. */}
             {finding.path &&
               (linked ? (

@@ -13,6 +13,8 @@ from domain.payer import (
     PayerSuggestion,
     PayerWarning,
     apply_derived_payer,
+    carries_freight_terms,
+    freight_terms_for,
     incoterm_payer,
     suggest_payer,
 )
@@ -52,19 +54,80 @@ def _ts_table(name: str) -> str:
     return match.group(1)
 
 
-def test_the_form_shows_the_same_freight_terms_as_the_rule_for_every_incoterm() -> None:
-    """The order form derives the freight terms before the save; it must agree with
-    `incoterm_payer` on all 11 codes (a code missing from the form's table gives none)."""
-    form = dict(re.findall(r"(\w+):\s*\"(\w+)\"", _ts_table("INCOTERM_FREIGHT_TERMS")))
+def test_the_form_predicts_the_same_paying_side_as_the_rule_for_every_incoterm() -> None:
+    """The order form shows the freight terms before the save from the side an Incoterm makes
+    pay; it must agree with `incoterm_payer` on all 11 codes (a code missing from the form's
+    table gives no side)."""
+    form = dict(re.findall(r"(\w+):\s*\"(\w+)\"", _ts_table("INCOTERM_PAYER_SIDE")))
     codes = re.findall(r"\"(\w+)\"", _ts_table("INCOTERMS"))
     assert sorted(codes) == sorted(code.value for code in Incoterm)
     for code in Incoterm:
         payer = incoterm_payer(code)
-        assert form.get(code.value) == (payer.freight_terms.value if payer else None), code
+        assert form.get(code.value) == (payer.side.value if payer else None), code
     assert set(form) <= {code.value for code in Incoterm}
 
 
-# --- incoterm_payer: one function for the side and the derived freight terms (D140)
+# --- freight_terms_for: the freight terms follow the final payer (D140, 21.12.2026)
+
+
+def test_the_freight_terms_follow_the_payer() -> None:
+    other = uuid.uuid4()
+    assert freight_terms_for(SHIPPER, SHIPPER, CONSIGNEE) is FreightTerms.PREPAID
+    assert freight_terms_for(CONSIGNEE, SHIPPER, CONSIGNEE) is FreightTerms.COLLECT
+    assert freight_terms_for(other, SHIPPER, CONSIGNEE) is FreightTerms.THIRD_PARTY
+    assert freight_terms_for(None, SHIPPER, CONSIGNEE) is None
+    # without the parties on the order any payer is a third party
+    assert freight_terms_for(other, None, None) is FreightTerms.THIRD_PARTY
+    # a shipper that is also the consignee pays prepaid
+    assert freight_terms_for(SHIPPER, SHIPPER, SHIPPER) is FreightTerms.PREPAID
+
+
+# The freight terms before 21.12.2026, read straight from the Incoterm.
+def test_freight_terms_belong_to_a_goods_carriage_for_an_outside_customer() -> None:
+    assert carries_freight_terms(suggest(incoterm=Incoterm.DAP))
+    assert carries_freight_terms(suggest())
+    assert not carries_freight_terms(suggest(orderer_is_own_company=True))
+    assert not carries_freight_terms(suggest(order_type=OrderType.WASHING))
+
+
+OLD_FREIGHT_TERMS = {
+    Incoterm.CPT: FreightTerms.PREPAID,
+    Incoterm.CIP: FreightTerms.PREPAID,
+    Incoterm.DAP: FreightTerms.PREPAID,
+    Incoterm.DPU: FreightTerms.PREPAID,
+    Incoterm.DDP: FreightTerms.PREPAID,
+    Incoterm.EXW: FreightTerms.COLLECT,
+    Incoterm.FCA: FreightTerms.COLLECT,
+}
+
+
+@pytest.mark.parametrize("code", [*SELLER_PAYS, *BUYER_PAYS])
+def test_a_payer_that_follows_the_incoterm_gives_the_same_freight_terms_as_before(
+    code: Incoterm,
+) -> None:
+    """The 7 codes with a paying side: without a manual payer nothing changes (21.12.2026)."""
+    payer = suggest(incoterm=code).customer_id
+    assert freight_terms_for(payer, SHIPPER, CONSIGNEE) is OLD_FREIGHT_TERMS[code]
+
+
+@pytest.mark.parametrize("code", SEA_CARRIAGE)
+@pytest.mark.parametrize(
+    ("orderer", "expected"),
+    [
+        (SHIPPER, FreightTerms.PREPAID),
+        (CONSIGNEE, FreightTerms.COLLECT),
+        (ORDERER, FreightTerms.THIRD_PARTY),
+    ],
+)
+def test_a_sea_rule_gives_the_freight_terms_of_the_suggested_orderer(
+    code: Incoterm, orderer: uuid.UUID, expected: FreightTerms
+) -> None:
+    """The 4 sea rules give no side: the orderer is suggested and the terms follow it."""
+    payer = suggest(incoterm=code, orderer_id=orderer).customer_id
+    assert freight_terms_for(payer, SHIPPER, CONSIGNEE) is expected
+
+
+# --- incoterm_payer: the side that pays the main carriage (D140)
 
 
 def test_every_incoterm_is_in_exactly_one_group() -> None:
@@ -74,12 +137,12 @@ def test_every_incoterm_is_in_exactly_one_group() -> None:
 
 @pytest.mark.parametrize("code", SELLER_PAYS)
 def test_c_and_d_rules_for_any_mode_are_paid_by_the_seller_prepaid(code: Incoterm) -> None:
-    assert incoterm_payer(code) == IncotermPayer(PayerSide.SELLER, FreightTerms.PREPAID)
+    assert incoterm_payer(code) == IncotermPayer(PayerSide.SELLER)
 
 
 @pytest.mark.parametrize("code", BUYER_PAYS)
 def test_exw_and_fca_are_paid_by_the_buyer_collect(code: Incoterm) -> None:
-    assert incoterm_payer(code) == IncotermPayer(PayerSide.BUYER, FreightTerms.COLLECT)
+    assert incoterm_payer(code) == IncotermPayer(PayerSide.BUYER)
 
 
 @pytest.mark.parametrize("code", [*SEA_CARRIAGE, None])
@@ -105,13 +168,25 @@ def test_a_buyer_pays_rule_suggests_the_consignee(code: Incoterm) -> None:
 
 
 @pytest.mark.parametrize("code", [*SEA_CARRIAGE, None])
-def test_without_a_usable_incoterm_the_orderer_is_suggested_with_a_check(
+def test_without_a_usable_incoterm_a_third_party_orderer_is_suggested_with_a_check(
     code: Incoterm | None,
 ) -> None:
-    """Domestic orders seldom have an Incoterm: they are not all chosen by hand (D140)."""
+    """Domestic orders seldom have an Incoterm: they are not all chosen by hand (D140). The
+    orderer here is neither the shipper nor the consignee, so it is to be checked."""
     note = PayerNote(PayerWarning.ORDERER_CHECK, code.value if code else None)
     assert suggest(incoterm=code) == PayerSuggestion(
         ORDERER, PayerBasis.ORDERER, PayerSource.ORDER_RULE, code, notes=(note,)
+    )
+
+
+@pytest.mark.parametrize("code", [*SEA_CARRIAGE, None])
+@pytest.mark.parametrize("party", ["shipper_id", "consignee_id"])
+def test_an_orderer_that_is_the_shipper_or_consignee_needs_no_check(
+    code: Incoterm | None, party: str
+) -> None:
+    """21.12.2026: the check is only for a third party orderer."""
+    assert suggest(incoterm=code, **{party: ORDERER}) == PayerSuggestion(
+        ORDERER, PayerBasis.ORDERER, PayerSource.ORDER_RULE, code
     )
 
 
