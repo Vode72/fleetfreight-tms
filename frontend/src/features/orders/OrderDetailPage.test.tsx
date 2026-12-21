@@ -191,6 +191,9 @@ describe("order view", () => {
     const panel = await screen.findByRole("region", { name: en.orders.detail.sections.findings });
     expect(panel).toHaveTextContent(`${en.orders.detail.payerSuggestion}: ${en.orders.detail.noPayerSuggestion}`);
     expect(panel).toHaveTextContent(en.orders.finding.payer_manual_required);
+    // the detail is said in words, not as "DAP:shipper" (D34)
+    expect(panel).toHaveTextContent("DAP: the order has no shipper");
+    expect(panel).not.toHaveTextContent("DAP:shipper");
   });
 
   it("shows the history per save with field labels and known names", async () => {

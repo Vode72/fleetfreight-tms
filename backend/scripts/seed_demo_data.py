@@ -1570,6 +1570,8 @@ CUSTOMERS: tuple[tuple[str, CustomerType, str, str | None, bool], ...] = (
     ("Demo Kauppa Oy", CustomerType.CUSTOMER, "FI", "DEMO-FI-0106", False),  # small LTL sites
     ("Demo Konepaja Oy", CustomerType.CUSTOMER, "FI", "DEMO-FI-0107", False),
     ("Demo Norge AS", CustomerType.CUSTOMER, "NO", "DEMO-NO-0401", False),
+    # a forwarder that books and pays the carriage for its client (D140: a payer no rule gives)
+    ("Demo Huolinta Oy", CustomerType.CUSTOMER, "FI", "DEMO-FI-0108", False),
 )
 
 # name, type, country, business_id, VAT ID, licence years valid, agreement (D98).
@@ -3662,6 +3664,7 @@ class _OrderSpec:
     # A payer chosen by hand (`payer_source` manual); None = the suggestion.
     payer: str | None = None
     goods_category: str | None = None
+    customs_required: bool = False
     po_number: str | None = None
     # D138: loading and unloading references (the unloading one usually comes after loading).
     pickup_reference: str | None = None
@@ -3779,7 +3782,7 @@ ORDERS: tuple[_OrderSpec, ...] = (
     ),
     _OrderSpec(
         reference="DEMO-REF-1006",
-        customer="Demo Puutavara Oy",
+        customer="Demo Huolinta Oy",
         state=OrderStatus.OPEN,
         pickup="Demo Timber Yard Site",
         delivery="Demo Norge Lager Site",
@@ -3791,12 +3794,16 @@ ORDERS: tuple[_OrderSpec, ...] = (
         delivery_type=TimeType.ETA,
         delivery_times=(time(8, 0), time(16, 0)),
         load_type=LoadType.FTL,
-        # No Incoterm on the order: the buyer pays the freight by a separate agreement, so the
-        # payer was chosen by hand (D140: `payer_source` manual, logged like any change).
-        payer="Demo Norge AS",
+        # DAP Oslo makes the seller the payer, but the forwarder that booked the carriage for
+        # the seller is billed: a payer no rule gives, chosen by hand (D140: `payer_source`
+        # manual, logged like any change). Norway is outside the EU: export clearance (D48).
+        incoterm=Incoterm.DAP,
+        incoterm_place="Oslo",
+        payer="Demo Huolinta Oy",
         goods_category="general",
+        customs_required=True,
         lines=(_OrderLineSpec("Demo sawn timber packages", "package", 24, "22000"),),
-        note_internal="Demo manual payer: the consignee pays by a separate agreement.",
+        note_internal="Demo manual payer: the forwarder that booked the carriage pays it.",
     ),
 )
 
@@ -3874,6 +3881,7 @@ def _seed_orders(
             incoterm_code=spec.incoterm.value if spec.incoterm else None,
             incoterm_place=spec.incoterm_place,
             goods_category=spec.goods_category,
+            customs_required=spec.customs_required,
             note_internal=spec.note_internal,
         )
         session.add(order)

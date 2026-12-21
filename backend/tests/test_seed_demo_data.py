@@ -104,7 +104,7 @@ def test_seed_content(test_engine: Engine) -> None:
         q("SELECT count(*) FROM customers WHERE type = 'own_company' AND name = 'Demo Freight Oy'")
         == 1
     )
-    assert q("SELECT count(*) FROM customers WHERE type = 'customer'") == 9
+    assert q("SELECT count(*) FROM customers WHERE type = 'customer'") == 10
     assert q("SELECT count(*) FROM customers WHERE pallet_exchange_agreed") == 1
     assert 3 <= q("SELECT count(*) FROM carriers") <= 4
     assert q("SELECT count(*) FROM carriers WHERE type = 'own'") == 1
@@ -1934,7 +1934,7 @@ def test_the_demo_orders_show_each_payer_basis(test_engine: Engine) -> None:
         ("DEMO-REF-1001", "Demo Paper Oy", "DAP", "Hamburg", "2020"),
         ("DEMO-REF-1003", "Demo Konepaja Oy", "FCA", "Tampere", "2020"),
         ("DEMO-REF-1004", "Demo Meijeri Oy", None, None, "2020"),
-        ("DEMO-REF-1006", "Demo Norge AS", None, None, "2020"),
+        ("DEMO-REF-1006", "Demo Huolinta Oy", "DAP", "Oslo", "2020"),
     ]
 
 

@@ -881,6 +881,9 @@
       "min_internal_height_not_positive": "Sisäkorkeuden on oltava suurempi kuin nolla",
       "incoterm_place_without_code": "Toimitusehdon paikka vaatii toimitusehdon"
     },
+    "findingDetail": {
+      "payerPartyMissing": "{{term}}: orderilta puuttuu {{party}}"
+    },
     "total_one": "{{count}} order",
     "total_other": "{{count}} orderia",
     "newOrder": "Uusi order",

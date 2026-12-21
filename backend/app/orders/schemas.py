@@ -161,7 +161,7 @@ class OrderIn(Strict):
     load_type: LoadType | None = None
     customer_id: UUID
     contact_id: UUID | None = None
-    # `derived` (default): the server derives the payer from the terms; `manual`: this one.
+    # Unless `payer_source` is `manual`, the server suggests the payer (Incoterm or order, D140).
     payer_customer_id: UUID | None = None
     # A suggested payer is stored with the suggestion's rule whatever is sent here; only
     # `manual` is the user's choice (D140).

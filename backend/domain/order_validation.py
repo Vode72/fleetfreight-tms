@@ -321,7 +321,7 @@ class OrderInput:
     duplicate_open_order: bool = False
     holds: Sequence[EffectiveHold] = ()
     # The notes of the payer suggestion (`PayerSuggestion.notes`), given only while the stored
-    # payer is derived: a manually chosen payer needs no warning (D136).
+    # payer follows the suggestion (not manual): a manually chosen payer needs no warning (D140).
     payer_notes: Sequence[PayerNote] = ()
 
 

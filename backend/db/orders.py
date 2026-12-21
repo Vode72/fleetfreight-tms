@@ -746,8 +746,9 @@ def create_order(
 ) -> Order:
     """Save a new draft (D131) with its rows and a create entry per row in the change log.
 
-    Only the orderer is required. The payer is derived unless chosen by hand; a missing delivery
-    time type starts from the customer's default (D80). Raises ReferenceInvalid and SaveBlocked.
+    Only the orderer is required. The payer is suggested (D140) unless chosen by hand; a
+    missing delivery time type starts from the customer's default (D80).
+    Raises ReferenceInvalid and SaveBlocked.
     """
     fields = {**_defaults(data.fields, ORDER_FIELDS)}
     data = OrderData(fields, data.lines, data.dangerous_goods, data.temperature)

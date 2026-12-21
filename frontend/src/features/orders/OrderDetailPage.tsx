@@ -12,7 +12,7 @@ import { formatDecimal, formatInteger, formatRange } from "../registers/format";
 import "../registers/registers.css";
 import { formatDate, formatWindow } from "./format";
 import { FormContext } from "./FormFields";
-import { fieldLabel, findingLabel } from "./labels";
+import { fieldLabel, findingDetail, findingLabel } from "./labels";
 import { OrderActions, type ActionName } from "./OrderActions";
 import { OrderFormSections } from "./OrderForm";
 import { emptyForm, fieldElementId, formFromDetail, isMegaHeight, LOAD_UNIT_REQUIREMENTS, readForm, type OrderForm } from "./orderForm";
@@ -613,7 +613,7 @@ function FindingList({ title, findings, linked }: { title: string; findings: rea
         {findings.map((finding, index) => (
           <li key={`${finding.code}-${finding.path ?? ""}-${String(index)}`}>
             {findingLabel(t, finding.code)}
-            {finding.detail && <span className="muted">{` · ${finding.detail}`}</span>}
+            {finding.detail && <span className="muted">{` · ${findingDetail(t, finding.code, finding.detail) ?? ""}`}</span>}
             {/* The field the finding is about (D130): a link to the input while editing. */}
             {finding.path &&
               (linked ? (

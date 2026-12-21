@@ -22,6 +22,20 @@ export function findingLabel(t: TFunction, code: string): string {
   return has<FindingKey>(en.orders.finding, code) ? t(`orders.finding.${code}`) : code;
 }
 
+/**
+ * A finding's detail as text. Most details are values (a code, a field); the missing Incoterm
+ * party comes as "DAP:shipper" and is said in words (D34, D140).
+ */
+export function findingDetail(t: TFunction, code: string, detail: string | null | undefined): string | null {
+  if (!detail) return null;
+  if (code === "payer_manual_required") {
+    const [term, party] = detail.split(":");
+    if (term && (party === "shipper" || party === "consignee"))
+      return t("orders.findingDetail.payerPartyMissing", { term, party: fieldLabel(t, `${party}_customer_id`).toLocaleLowerCase() });
+  }
+  return detail;
+}
+
 export function entityLabel(t: TFunction, entity: string): string {
   return has<EntityKey>(en.orders.detail.history.entity, entity) ? t(`orders.detail.history.entity.${entity}`) : entity;
 }
