@@ -2,7 +2,8 @@
 
 The delivery term (Incoterms) is what the order stores. The freight terms are derived from the
 final payer and never stored (D140, refined 21.12.2026, `freight_terms_for`): the shipper pays
--> prepaid, the consignee pays -> collect, anyone else -> third party. The payer
+-> prepaid, the consignee pays -> collect, anyone else -> third party when both parties are on
+the order (else none: the payer may be the missing party). The payer
 (`payer_customer_id`) is suggested from the order and the Incoterm, and the dispatcher may
 override it. `payer_source` tells which rule the stored payer follows (`incoterm` /
 `order_rule`) or that it was set by hand (`manual`); a manual change goes to the audit log like

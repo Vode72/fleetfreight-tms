@@ -458,6 +458,7 @@ def test_the_detail_names_its_references_archived_ones_included(
         "archived": True,
         "po_required": False,
         "customer_reference_required": False,
+        "own_company": False,
     }
     assert names["pickup_location"]["name"] == "Demo Paper Mill Site"
     assert names["pickup_location"]["archived"] is True

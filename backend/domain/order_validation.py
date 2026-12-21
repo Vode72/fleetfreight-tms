@@ -156,9 +156,8 @@ class FindingCode(StrEnum):
     # suggested because the Incoterm's party is not on the order (choose the payer by hand).
     PAYER_ORDERER_CHECK = "payer_orderer_check"
     PAYER_MANUAL_REQUIRED = "payer_manual_required"
-    # D140 (21.12.2026): the payer, suggested or chosen by hand, has no active customer card (it
-    # is archived). A
-    # credit hold is not repeated here: it shows as `customer_hold_active` with its role.
+    # D140 (21.12.2026): the payer, suggested or chosen by hand, is archived. A credit hold is
+    # not repeated here: it shows as `customer_hold_active` with its role.
     PAYER_CUSTOMER_INACTIVE = "payer_customer_inactive"
     PICKUP_REFERENCE_MISSING = "pickup_reference_missing"
     CUSTOMER_REFERENCE_MISSING = "customer_reference_missing"

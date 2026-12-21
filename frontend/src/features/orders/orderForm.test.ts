@@ -219,6 +219,8 @@ describe("refusals", () => {
       // freight terms belong to a goods carriage for an outside customer only, as the server
       // stores them (backend test_an_order_without_goods_or_an_internal_one_has_no_freight_terms)
       expect(formFreightTerms({ ...base, order_type: "washing" })).toBeNull();
+      // a manual source without a payer takes the suggestion, as the server does
+      expect(formFreightTerms({ ...base, incoterm_code: "FCA", payer: null, payer_source: "manual" })).toBe("collect");
       const own = { ...party("own"), own_company: true };
       expect(formFreightTerms({ ...base, customer: own, incoterm_code: "DAP" })).toBeNull();
       expect(formFreightTerms({ ...base, customer: own, payer: own, payer_source: "manual" })).toBeNull();

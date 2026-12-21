@@ -67,7 +67,8 @@ export function formFreightTerms(form: OrderForm): FreightTerms | null {
   if (form.order_type !== "goods" || form.customer?.own_company === true) return null;
   const shipper = form.shipper?.id ?? null;
   const consignee = form.consignee?.id ?? null;
-  if (form.payer_source === "manual") return freightTermsFor(form.payer?.id ?? null, shipper, consignee);
+  // as `apply_derived_payer`: a manual source without a payer takes the suggestion
+  if (form.payer_source === "manual" && form.payer) return freightTermsFor(form.payer.id, shipper, consignee);
   const side = form.incoterm_code !== "" ? INCOTERM_PAYER_SIDE[form.incoterm_code] : undefined;
   const payer = side === undefined ? (form.customer?.id ?? null) : side === "seller" ? shipper : consignee;
   return freightTermsFor(payer, shipper, consignee);
