@@ -51,6 +51,7 @@ export function findingDetail(t: TFunction, code: string, detail: string | null 
   if (code === "customer_hold_active" && customerHold(detail)) return null; // said in the label
   if (code === "order_hold_active") return holdCategory(t, detail);
   if (code === "payer_customer_inactive" && detail === "archived") return t("orders.findingDetail.customerArchived");
+  if (code === "payer_orderer_check") return t("orders.findingDetail.seaRule", { term: detail });
   if (code === "payer_manual_required") {
     const [term, party] = detail.split(":");
     if (term && (party === "shipper" || party === "consignee"))

@@ -3658,7 +3658,7 @@ class _OrderSpec:
     delivery_type: TimeType | None = None
     delivery_times: tuple[time | None, time | None] = (None, None)
     load_type: LoadType | None = None
-    # D140: the delivery term; the freight terms are derived from it.
+    # D140: the delivery term; the freight terms are derived from the final payer.
     incoterm: Incoterm | None = None
     incoterm_place: str | None = None
     # A payer chosen by hand (`payer_source` manual); None = the suggestion.

@@ -211,6 +211,8 @@ describe("refusals", () => {
       expect(formFreightTerms({ ...base, incoterm_code: "FOB" })).toBe("third_party");
       expect(formFreightTerms({ ...base, customer: party("shipper") })).toBe("prepaid");
       expect(formFreightTerms({ ...base, incoterm_code: "DAP", shipper: null })).toBeNull();
+      // freight terms belong to a goods carriage only
+      expect(formFreightTerms({ ...base, order_type: "washing" })).toBeNull();
     });
 
     it("a manual payer decides whatever the Incoterm", () => {

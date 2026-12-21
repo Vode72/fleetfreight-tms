@@ -329,6 +329,9 @@ class OrderInput:
     payer_notes: Sequence[PayerNote] = ()
     # The stored payer follows the suggestion and its customer card is archived (D140).
     suggested_payer_archived: bool = False
+    # The payer, to name a customer's hold by its role: the payer's role wins when the orderer
+    # pays as well, since the credit risk is the payer's (D140).
+    payer_customer_id: uuid.UUID | None = None
 
 
 def has_blocking(findings: Sequence[Finding]) -> bool:
@@ -721,7 +724,11 @@ def validate_for_confirmation(
             findings.append(Finding(FindingCode.ORDER_HOLD_ACTIVE, None, category))
             continue
         # The customer's role on the order goes with the category, e.g. `payer:credit` (D140).
-        role = "payer" if effective.origin is HoldOrigin.CUSTOMER_AS_PAYER else "orderer"
+        is_payer = effective.origin is HoldOrigin.CUSTOMER_AS_PAYER or (
+            order.payer_customer_id is not None
+            and effective.hold.customer_id == order.payer_customer_id
+        )
+        role = "payer" if is_payer else "orderer"
         findings.append(Finding(FindingCode.CUSTOMER_HOLD_ACTIVE, None, f"{role}:{category}"))
     if (
         order.status in (OrderStatus.QUOTE, OrderStatus.QUOTED)

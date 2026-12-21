@@ -143,6 +143,7 @@ describe("order view", () => {
     expect(findings).toHaveTextContent(`${en.orders.detail.payerSuggestion}: Demo Paper Oy (${en.orders.detail.payerBasis.orderer})`);
     // the suggestion's notes are findings, said once (D140)
     expect(within(findings).getAllByText(en.orders.finding.payer_orderer_check, { exact: false })).toHaveLength(1);
+    expect(findings).toHaveTextContent(en.orders.findingDetail.seaRule.replace("{{term}}", "FOB"));
     expect(screen.getByText(en.orders.marks.holdLong)).toBeInTheDocument();
   });
 

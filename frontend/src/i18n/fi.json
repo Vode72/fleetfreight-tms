@@ -573,7 +573,7 @@
     "freightTerms": {
       "prepaid": "Prepaid (lähettäjä maksaa)",
       "collect": "Collect (vastaanottaja maksaa)",
-      "third_party": "Kolmas osapuoli maksaa"
+      "third_party": "Third party (kolmas osapuoli maksaa)"
     },
     "goodsCategory": {
       "food": "Elintarvike",
@@ -885,7 +885,7 @@
     },
     "findingDetail": {
       "payerPartyMissing": "{{term}}: orderilta puuttuu {{party}}",
-      "customerArchived": "asiakaskortti arkistoitu",
+      "customerArchived": "arkistoitu",
       "creditHold": {
         "payer": "Maksajalla luottorajaesto",
         "orderer": "Tilaajalla luottorajaesto"
@@ -893,7 +893,8 @@
       "hold": {
         "payer": "Maksajalla esto: {{category}}",
         "orderer": "Tilaajalla esto: {{category}}"
-      }
+      },
+      "seaRule": "{{term}}: meriehto, ei kerro maantiekuljetuksen maksajaa"
     },
     "total_one": "{{count}} order",
     "total_other": "{{count}} orderia",

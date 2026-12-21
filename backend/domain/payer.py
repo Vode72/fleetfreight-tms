@@ -62,6 +62,12 @@ def incoterm_payer(code: Incoterm | None) -> IncotermPayer | None:
     return None
 
 
+def carries_freight_terms(suggestion: PayerSuggestion) -> bool:
+    """Freight terms belong to a goods carriage for an outside customer: an internal order
+    (rule 1) and an order without goods (rule 2) have none (D140, 21.12.2026)."""
+    return suggestion.basis not in (PayerBasis.INTERNAL, PayerBasis.ORDER_TYPE)
+
+
 def freight_terms_for(
     payer_id: uuid.UUID | None, shipper_id: uuid.UUID | None, consignee_id: uuid.UUID | None
 ) -> FreightTerms | None:

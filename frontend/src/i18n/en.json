@@ -573,7 +573,7 @@
     "freightTerms": {
       "prepaid": "Prepaid",
       "collect": "Collect",
-      "third_party": "Third party pays"
+      "third_party": "Third party"
     },
     "goodsCategory": {
       "food": "Food",
@@ -885,7 +885,7 @@
     },
     "findingDetail": {
       "payerPartyMissing": "{{term}}: the order has no {{party}}",
-      "customerArchived": "customer card archived",
+      "customerArchived": "archived",
       "creditHold": {
         "payer": "Payer has a credit hold",
         "orderer": "Orderer has a credit hold"
@@ -893,7 +893,8 @@
       "hold": {
         "payer": "Payer has a hold: {{category}}",
         "orderer": "Orderer has a hold: {{category}}"
-      }
+      },
+      "seaRule": "{{term}}: a sea carriage rule, it does not name the road leg's payer"
     },
     "total_one": "{{count}} order",
     "total_other": "{{count}} orders",

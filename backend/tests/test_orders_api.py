@@ -784,6 +784,30 @@ def test_an_archived_suggested_payer_is_a_warning_and_a_manual_one_is_not(
     assert "payer_customer_inactive" not in _codes(chosen["findings"])
 
 
+def test_an_order_without_goods_or_an_internal_one_has_no_freight_terms(
+    client: TestClient, planner: User, world: dict[str, uuid.UUID], test_engine: Engine
+) -> None:
+    """Freight terms belong to a goods carriage for an outside customer (D140, 21.12.2026)."""
+    washing = _create(client, {"customer_id": str(world["customer"]), "order_type": "washing"})
+    assert (washing["payer_customer_id"], washing["freight_terms"]) == (
+        str(world["customer"]),
+        None,
+    )
+    own = _customer(test_engine, "Demo Own Freight Oy", type="own_company")
+    internal = _create(client, _example(world, customer_id=str(own)))
+    assert (internal["payer_customer_id"], internal["freight_terms"]) == (str(own), None)
+
+
+def test_the_orderers_credit_hold_reads_as_the_payers_when_it_pays(
+    client: TestClient, planner: User, world: dict[str, uuid.UUID], test_engine: Engine
+) -> None:
+    """The credit risk is the payer's: the orderer that pays has a payer's hold (D140)."""
+    _hold(test_engine, None, customer_id=world["customer"], source="system")
+    order = _create(client, _example(world))  # DAP: the orderer (the shipper) pays
+    holds = [f["detail"] for f in order["findings"] if f["code"] == "customer_hold_active"]
+    assert holds == ["payer:credit"]
+
+
 def test_a_payers_credit_hold_names_the_role_and_is_said_once(
     client: TestClient, planner: User, world: dict[str, uuid.UUID], test_engine: Engine
 ) -> None:

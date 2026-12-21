@@ -509,6 +509,7 @@ def order_input(
         delivery=_window(fields, "delivery"),
         delivery_time_type=TimeType(time_type) if time_type else None,
         payer_set=fields.get("payer_customer_id") is not None,
+        payer_customer_id=fields.get("payer_customer_id"),
         po_number=fields.get("po_number"),
         customer_po_required=bool(approver and approver.po_required),
         customer_reference=fields.get("customer_reference"),

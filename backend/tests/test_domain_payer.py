@@ -13,6 +13,7 @@ from domain.payer import (
     PayerSuggestion,
     PayerWarning,
     apply_derived_payer,
+    carries_freight_terms,
     freight_terms_for,
     incoterm_payer,
     suggest_payer,
@@ -82,6 +83,13 @@ def test_the_freight_terms_follow_the_payer() -> None:
 
 
 # The freight terms before 21.12.2026, read straight from the Incoterm.
+def test_freight_terms_belong_to_a_goods_carriage_for_an_outside_customer() -> None:
+    assert carries_freight_terms(suggest(incoterm=Incoterm.DAP))
+    assert carries_freight_terms(suggest())
+    assert not carries_freight_terms(suggest(orderer_is_own_company=True))
+    assert not carries_freight_terms(suggest(order_type=OrderType.WASHING))
+
+
 OLD_FREIGHT_TERMS = {
     Incoterm.CPT: FreightTerms.PREPAID,
     Incoterm.CIP: FreightTerms.PREPAID,

@@ -511,6 +511,12 @@ def test_active_holds_warn_and_released_ones_do_not_d117() -> None:
     assert confirm(demo_order(holds=(payer,))) == [
         Finding(C.CUSTOMER_HOLD_ACTIVE, None, "payer:credit")
     ]
+    # an orderer that also pays is reported once, with the payer's role
+    paying = hold(customer_id=uuid.uuid4())
+    orderer = EffectiveHold(paying, HoldOrigin.CUSTOMER_AS_ORDERER)
+    assert confirm(demo_order(holds=(orderer,), payer_customer_id=paying.customer_id)) == [
+        Finding(C.CUSTOMER_HOLD_ACTIVE, None, "payer:credit")
+    ]
     from datetime import UTC, datetime
 
     released = EffectiveHold(

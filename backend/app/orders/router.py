@@ -96,7 +96,7 @@ from domain.order_states import (
 )
 from domain.order_validation import Finding
 from domain.orders import LoadType
-from domain.payer import freight_terms_for
+from domain.payer import carries_freight_terms, freight_terms_for
 from domain.roles import Role
 
 router = APIRouter(tags=["orders"])
@@ -278,8 +278,12 @@ def _detail(session: Session, order: Order) -> s.OrderDetail:
     current = OrderStatus(order.status)
     return s.OrderDetail(
         **{name: getattr(order, name) for name in _DETAIL_COLUMNS},
-        freight_terms=freight_terms_for(
-            order.payer_customer_id, order.shipper_customer_id, order.consignee_customer_id
+        freight_terms=(
+            freight_terms_for(
+                order.payer_customer_id, order.shipper_customer_id, order.consignee_customer_id
+            )
+            if carries_freight_terms(suggestion)
+            else None
         ),
         pickup=_window(order, "pickup"),
         delivery=_window(order, "delivery"),

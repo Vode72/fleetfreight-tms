@@ -55,14 +55,16 @@ export function freightTermsFor(payer: string | null, shipper: string | null, co
 
 /**
  * The freight terms the form's values give before the save: from the payer chosen by hand, or
- * from the payer the server would suggest (the Incoterm's side, else the orderer). An internal
- * order is not told apart here; the saved order shows the server's value.
+ * from the payer the server would suggest (the Incoterm's side, else the orderer). An order
+ * without goods has none. An internal order is not told apart here; the saved order shows the
+ * server's value (none).
  */
 export function formFreightTerms(form: OrderForm): FreightTerms | null {
+  if (form.order_type !== "goods") return null;
   const shipper = form.shipper?.id ?? null;
   const consignee = form.consignee?.id ?? null;
   if (form.payer_source === "manual") return freightTermsFor(form.payer?.id ?? null, shipper, consignee);
-  const side = form.order_type === "goods" && form.incoterm_code !== "" ? INCOTERM_PAYER_SIDE[form.incoterm_code] : undefined;
+  const side = form.incoterm_code !== "" ? INCOTERM_PAYER_SIDE[form.incoterm_code] : undefined;
   const payer = side === undefined ? (form.customer?.id ?? null) : side === "seller" ? shipper : consignee;
   return freightTermsFor(payer, shipper, consignee);
 }
