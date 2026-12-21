@@ -1153,3 +1153,96 @@ def test_reference_migration_adds_and_removes_the_columns(test_engine: Engine) -
         assert "customer_reference_required" not in columns("customers")
     finally:
         command.upgrade(cfg, "head")
+
+
+def test_incoterm_migration_marks_each_derived_payer_by_the_rule_that_gives_it(
+    test_engine: Engine,
+) -> None:
+    """D140: a derived payer becomes 'incoterm' or 'order_rule' only where that rule gives the
+    stored payer now; a payer the old freight terms gave against the Incoterm becomes 'manual'."""
+    from tests.test_orders_db import _order
+    from tests.test_registers_db import _customer
+
+    cfg = _config(test_engine)
+    command.downgrade(cfg, "669eaf58aa6d")  # before D140
+    try:
+        orderer = _customer(test_engine, "Demo Orderer Oy")
+        shipper = _customer(test_engine, "Demo Shipper Oy")
+        consignee = _customer(test_engine, "Demo Consignee GmbH")
+        own = _customer(test_engine, "Demo Own Oy", type="own_company")
+        parties: dict[str, Any] = {
+            "shipper_customer_id": shipper,
+            "consignee_customer_id": consignee,
+        }
+        cases: dict[str, tuple[Any, dict[str, Any]]] = {
+            "dap_shipper": (orderer, {"incoterms": "DAP", "payer_customer_id": shipper}),
+            # freight terms came first: DAP + collect derived the consignee
+            "dap_collect": (
+                orderer,
+                {"incoterms": "DAP", "freight_terms": "collect", "payer_customer_id": consignee},
+            ),
+            "fca_consignee": (orderer, {"incoterms": "FCA", "payer_customer_id": consignee}),
+            "fob_orderer": (orderer, {"incoterms": "FOB", "payer_customer_id": orderer}),
+            "none_orderer": (orderer, {"payer_customer_id": orderer}),
+            "none_collect": (
+                orderer,
+                {"freight_terms": "collect", "payer_customer_id": consignee},
+            ),
+            "internal": (own, {"incoterms": "DAP", "payer_customer_id": own}),
+            "washing": (
+                orderer,
+                {"order_type": "washing", "incoterms": "DAP", "payer_customer_id": orderer},
+            ),
+            "no_payer": (orderer, {"incoterms": "EXW", "payer_customer_id": None}),
+            "manual": (
+                orderer,
+                {"incoterms": "DAP", "payer_customer_id": consignee, "payer_source": "manual"},
+            ),
+        }
+        ids = {
+            name: _order(test_engine, customer, **({"payer_source": "derived"} | parties | values))
+            for name, (customer, values) in cases.items()
+        }
+
+        def sources() -> dict[str, str]:
+            with test_engine.connect() as conn:
+                rows = conn.execute(text("SELECT id, payer_source FROM orders")).all()
+            by_id = {row.id: row.payer_source for row in rows}
+            return {name: by_id[order_id] for name, order_id in ids.items()}
+
+        command.upgrade(cfg, "afd52caafc14")
+        assert sources() == {
+            "dap_shipper": "incoterm",
+            "dap_collect": "manual",
+            "fca_consignee": "incoterm",
+            "fob_orderer": "order_rule",
+            "none_orderer": "order_rule",
+            "none_collect": "manual",
+            "internal": "order_rule",
+            "washing": "order_rule",
+            "no_payer": "incoterm",
+            "manual": "manual",
+        }
+        with test_engine.connect() as conn:
+            code = conn.execute(
+                text("SELECT incoterm_code, incoterm_version FROM orders WHERE id = :i"),
+                {"i": ids["dap_collect"]},
+            ).one()
+        assert tuple(code) == ("DAP", "2020")
+        columns = {c["name"] for c in inspect(test_engine).get_columns("orders")}
+        assert "freight_terms" not in columns
+
+        command.downgrade(cfg, "669eaf58aa6d")
+        back = sources()
+        assert back["dap_shipper"] == back["internal"] == "derived"
+        assert back["manual"] == back["dap_collect"] == "manual"
+        with test_engine.connect() as conn:
+            assert (
+                conn.execute(
+                    text("SELECT incoterms FROM orders WHERE id = :i"), {"i": ids["fca_consignee"]}
+                ).scalar_one()
+                == "FCA"
+            )
+    finally:
+        _clean_order_data(test_engine)
+        command.upgrade(cfg, "head")

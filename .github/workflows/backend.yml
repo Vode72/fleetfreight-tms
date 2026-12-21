@@ -5,11 +5,15 @@ on:
     paths:
       - "backend/**"
       - ".github/workflows/backend.yml"
+      # the Incoterm table mirrored in the form (D140), checked by tests/test_domain_payer.py
+      - "frontend/src/features/orders/orderForm.ts"
   push:
     branches: [main]
     paths:
       - "backend/**"
       - ".github/workflows/backend.yml"
+      # the Incoterm table mirrored in the form (D140), checked by tests/test_domain_payer.py
+      - "frontend/src/features/orders/orderForm.ts"
 
 permissions:
   contents: read

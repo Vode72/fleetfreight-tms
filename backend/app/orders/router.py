@@ -95,7 +95,8 @@ from domain.order_states import (
     is_deletable,
 )
 from domain.order_validation import Finding
-from domain.orders import LoadType
+from domain.orders import FreightTerms, Incoterm, LoadType
+from domain.payer import incoterm_payer
 from domain.roles import Role
 
 router = APIRouter(tags=["orders"])
@@ -277,6 +278,7 @@ def _detail(session: Session, order: Order) -> s.OrderDetail:
     current = OrderStatus(order.status)
     return s.OrderDetail(
         **{name: getattr(order, name) for name in _DETAIL_COLUMNS},
+        freight_terms=_freight_terms(order.incoterm_code),
         pickup=_window(order, "pickup"),
         delivery=_window(order, "delivery"),
         declared_value=(
@@ -342,6 +344,9 @@ def _detail(session: Session, order: Order) -> s.OrderDetail:
         payer_suggestion=s.PayerSuggestionOut(
             customer_id=suggestion.customer_id,
             basis=suggestion.basis,
+            source=suggestion.source,
+            incoterm=suggestion.incoterm,
+            side=suggestion.side,
             notes=[
                 s.PayerNoteOut(warning=n.warning.value, detail=n.detail) for n in suggestion.notes
             ],
@@ -349,6 +354,12 @@ def _detail(session: Session, order: Order) -> s.OrderDetail:
         names=_names(session, order),
         actions=_actions(current),
     )
+
+
+def _freight_terms(code: str | None) -> FreightTerms | None:
+    """Prepaid or collect, derived from the Incoterm (D140); never stored."""
+    payer = incoterm_payer(Incoterm(code) if code else None)
+    return payer.freight_terms if payer else None
 
 
 def _named(row: Contact | None) -> s.NamedRef | None:
@@ -429,8 +440,9 @@ _DETAIL_COLUMNS = (
     "po_number",
     "pickup_reference",
     "delivery_reference",
-    "freight_terms",
-    "incoterms",
+    "incoterm_code",
+    "incoterm_place",
+    "incoterm_version",
     "goods_category",
     "high_value_category",
     "tail_lift",

@@ -5,7 +5,6 @@ import en from "../../i18n/en.json";
 type FieldKey = keyof typeof en.orders.detail.field;
 type FindingKey = keyof typeof en.orders.finding;
 type EntityKey = keyof typeof en.orders.detail.history.entity;
-type PayerWarningKey = keyof typeof en.orders.payerWarning;
 type LineFieldKey = keyof typeof en.orders.form.lineField;
 type PlaceTypeKey = keyof typeof en.orders.form.placeType;
 
@@ -23,12 +22,22 @@ export function findingLabel(t: TFunction, code: string): string {
   return has<FindingKey>(en.orders.finding, code) ? t(`orders.finding.${code}`) : code;
 }
 
-export function entityLabel(t: TFunction, entity: string): string {
-  return has<EntityKey>(en.orders.detail.history.entity, entity) ? t(`orders.detail.history.entity.${entity}`) : entity;
+/**
+ * A finding's detail as text. Most details are values (a code, a field); the missing Incoterm
+ * party comes as "DAP:shipper" and is said in words (D34, D140).
+ */
+export function findingDetail(t: TFunction, code: string, detail: string | null | undefined): string | null {
+  if (!detail) return null;
+  if (code === "payer_manual_required") {
+    const [term, party] = detail.split(":");
+    if (term && (party === "shipper" || party === "consignee"))
+      return t("orders.findingDetail.payerPartyMissing", { term, party: fieldLabel(t, `${party}_customer_id`).toLocaleLowerCase() });
+  }
+  return detail;
 }
 
-export function payerWarningLabel(t: TFunction, warning: string): string {
-  return has<PayerWarningKey>(en.orders.payerWarning, warning) ? t(`orders.payerWarning.${warning}`) : warning;
+export function entityLabel(t: TFunction, entity: string): string {
+  return has<EntityKey>(en.orders.detail.history.entity, entity) ? t(`orders.detail.history.entity.${entity}`) : entity;
 }
 
 /** A location's type (terminal, port…); an unknown type shows nothing rather than a code. */

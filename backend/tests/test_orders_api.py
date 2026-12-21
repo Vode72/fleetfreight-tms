@@ -58,7 +58,8 @@ def _example(world: dict[str, uuid.UUID], **kw: Any) -> dict[str, Any]:
         "pickup_location_id": str(world["mill"]),
         "delivery_location_id": str(world["warehouse"]),
         "load_type": "PTL",
-        "freight_terms": "prepaid",
+        "incoterm_code": "DAP",
+        "incoterm_place": "Hamburg",
         "pickup": {
             "earliest_date": "2026-12-15",
             "earliest_time": "06:00:00",
@@ -121,6 +122,7 @@ _OUTPUT_ONLY = {
     "findings",
     "holds",
     "payer_suggestion",
+    "freight_terms",  # derived from the Incoterm (D140)
     "actions",
 }
 
@@ -233,9 +235,11 @@ def test_the_demo_example_from_draft_to_cancel_with_history(
     assert draft["metrics"]["chargeable_weight_kg"] == "14800.00"
     assert draft["metrics"]["quantity"] == 20
     assert draft["lines"][0]["ldm"] == "8.0"
-    # prepaid: the shipper pays, derived (D130)
+    # DAP: the seller (shipper) pays, by the Incoterm (D130, D140)
     assert draft["payer_customer_id"] == str(world["customer"])
-    assert draft["payer_source"] == "derived"
+    assert draft["payer_source"] == "incoterm"
+    assert (draft["incoterm_code"], draft["incoterm_place"]) == ("DAP", "Hamburg")
+    assert (draft["incoterm_version"], draft["freight_terms"]) == ("2020", "prepaid")
     assert draft["actions"] == {
         "can_edit": True,
         "editable_fields": None,
@@ -504,7 +508,7 @@ def test_a_draft_without_references_names_only_the_customer_and_payer(
 ) -> None:
     names = _create(client, {"customer_id": str(world["customer"])})["names"]
     assert names["customer"]["name"] == "Demo Paper Oy"
-    assert names["payer"] == names["customer"]  # derived: the orderer (D136)
+    assert names["payer"] == names["customer"]  # suggested by the order rule: the orderer (D140)
     assert {k: v for k, v in names.items() if k not in ("customer", "payer")} == {
         "contact": None,
         "shipper": None,
@@ -658,18 +662,94 @@ def test_a_line_id_of_another_order_is_refused(
     assert response.json()["detail"] == {"code": "line_reference_invalid", "field": "lines[0].id"}
 
 
-def test_a_manual_payer_stays_and_a_derived_one_follows_the_terms(
+def test_a_manual_payer_stays_and_a_suggested_one_follows_the_incoterm(
     client: TestClient, planner: User, world: dict[str, uuid.UUID]
 ) -> None:
     draft = _create(client, _example(world))
-    collect = _put(client, draft, freight_terms="collect").json()
-    assert collect["payer_customer_id"] == str(world["consignee"])
+    fca = _put(client, draft, incoterm_code="FCA", incoterm_place="Tampere").json()
+    assert fca["payer_customer_id"] == str(world["consignee"])
+    assert (fca["payer_source"], fca["freight_terms"]) == ("incoterm", "collect")
     manual = _put(
-        client, collect, payer_customer_id=str(world["customer"]), payer_source="manual"
+        client, fca, payer_customer_id=str(world["customer"]), payer_source="manual"
     ).json()
     assert manual["payer_source"] == "manual"
-    kept = _put(client, manual, freight_terms="collect", incoterms="EXW").json()
+    kept = _put(client, manual, incoterm_code="EXW").json()
     assert kept["payer_customer_id"] == str(world["customer"])
+    assert kept["payer_source"] == "manual"
+
+
+def test_a_manual_payer_override_is_logged(
+    client: TestClient, planner: User, world: dict[str, uuid.UUID]
+) -> None:
+    """D140: overriding the suggested payer is logged in the history (audit_log)."""
+    order = _confirm(client, _create(client, _example(world))).json()
+    assert order["payer_source"] == "incoterm"
+    _put(client, order, payer_customer_id=str(world["consignee"]), payer_source="manual")
+    entries = client.get(f"/orders/{order['id']}/history").json()["items"][0]["entries"]
+    changes = {e["field"]: (e["old_value"], e["new_value"]) for e in entries}
+    assert changes == {
+        "payer_customer_id": (str(world["customer"]), str(world["consignee"])),
+        "payer_source": ("incoterm", "manual"),
+    }
+
+
+@pytest.mark.parametrize(
+    ("incoterm", "source", "payer", "freight_terms"),
+    [
+        ("EXW", "incoterm", "consignee", "collect"),
+        ("FCA", "incoterm", "consignee", "collect"),
+        ("CPT", "incoterm", "customer", "prepaid"),
+        ("CIP", "incoterm", "customer", "prepaid"),
+        ("DAP", "incoterm", "customer", "prepaid"),
+        ("DPU", "incoterm", "customer", "prepaid"),
+        ("DDP", "incoterm", "customer", "prepaid"),
+        ("FOB", "order_rule", "customer", None),
+        (None, "order_rule", "customer", None),
+    ],
+)
+def test_the_incoterm_gives_the_payer_and_the_freight_terms(
+    client: TestClient,
+    planner: User,
+    world: dict[str, uuid.UUID],
+    incoterm: str | None,
+    source: str,
+    payer: str,
+    freight_terms: str | None,
+) -> None:
+    # the orderer is the shipper here; the consignee pays when the buyer pays
+    order = _create(client, _example(world, incoterm_code=incoterm, incoterm_place=None))
+    assert order["payer_customer_id"] == str(world[payer])
+    assert (order["payer_source"], order["freight_terms"]) == (source, freight_terms)
+    assert order["payer_suggestion"]["source"] == source
+    assert order["payer_suggestion"]["incoterm"] == incoterm
+    orderer_check = "payer_orderer_check" in _codes(order["findings"])
+    assert orderer_check is (source == "order_rule")
+
+
+def test_an_incoterm_without_its_party_needs_a_manual_payer(
+    client: TestClient, planner: User, world: dict[str, uuid.UUID]
+) -> None:
+    """D140: DAP without a shipper gives no suggestion; the payer must be chosen by hand."""
+    order = _create(client, _example(world, shipper_customer_id=None))
+    assert order["payer_customer_id"] is None
+    assert order["payer_suggestion"]["customer_id"] is None
+    finding = next(f for f in order["findings"] if f["code"] == "payer_manual_required")
+    assert (finding["path"], finding["detail"]) == ("payer_customer_id", "DAP:shipper")
+    chosen = _put(
+        client, order, payer_customer_id=str(world["consignee"]), payer_source="manual"
+    ).json()
+    assert chosen["payer_customer_id"] == str(world["consignee"])
+    assert "payer_manual_required" not in _codes(chosen["findings"])
+
+
+def test_a_place_needs_an_incoterm(
+    client: TestClient, planner: User, world: dict[str, uuid.UUID]
+) -> None:
+    response = client.post(
+        "/orders", json=_example(world, incoterm_code=None, incoterm_place="Hamburg")
+    )
+    assert response.status_code == 422
+    assert "incoterm_place_without_code" in _codes(response.json()["detail"]["findings"])
 
 
 def test_a_confirmed_order_keeps_its_required_values(
@@ -888,7 +968,6 @@ def test_the_confirmation_snapshot_holds_the_parties_goods_and_load_totals(
     body = _example(
         world,
         goods_category="food",
-        incoterms="DAP",
         declared_value={"amount": "125000.50", "currency": "EUR"},
         po_number="DEMO-PO-1",
         pickup_reference="DEMO-LOAD-1",
@@ -919,8 +998,7 @@ def test_the_confirmation_snapshot_holds_the_parties_goods_and_load_totals(
     assert snapshot["shipper_customer_id"] == str(world["customer"])
     assert snapshot["consignee_customer_id"] == str(world["consignee"])
     assert snapshot["goods_category"] == "food"
-    assert snapshot["freight_terms"] == "prepaid"
-    assert snapshot["incoterms"] == "DAP"
+    assert (snapshot["incoterm_code"], snapshot["incoterm_place"]) == ("DAP", "Hamburg")
     assert snapshot["declared_value_cents"] == 12500050
     assert snapshot["declared_value_currency"] == "EUR"
     assert snapshot["temp_min_c"] == "2.0"
@@ -1022,7 +1100,7 @@ def test_reference_and_po_flags_are_read_from_the_payer(
             {"id": world["consignee"]},
         )
     draft = _create(client, _example(world, customer_reference=None))
-    # prepaid: the orderer pays, and the orderer has no requirements
+    # DAP: the orderer (the seller) pays, and the orderer has no requirements
     assert draft["payer_customer_id"] == str(world["customer"])
     assert not {"customer_reference_missing", "missing_po_number"} & _codes(draft["findings"])
     # the consignee pays: its requirements apply
@@ -1030,9 +1108,9 @@ def test_reference_and_po_flags_are_read_from_the_payer(
         client, draft, payer_customer_id=str(world["consignee"]), payer_source="manual"
     ).json()
     assert {"customer_reference_missing", "missing_po_number"} <= _codes(switched["findings"])
-    # derived by collect terms to the consignee as well
+    # suggested by FCA (the buyer pays) to the consignee as well
     collect = _put(
-        client, switched, payer_customer_id=None, payer_source="derived", freight_terms="collect"
+        client, switched, payer_customer_id=None, payer_source="order_rule", incoterm_code="FCA"
     ).json()
     assert collect["payer_customer_id"] == str(world["consignee"])
     assert {"customer_reference_missing", "missing_po_number"} <= _codes(collect["findings"])
@@ -1287,7 +1365,8 @@ def test_parallel_confirmations_through_the_service_get_unique_consecutive_codes
         "pickup_location_id": world["mill"],
         "delivery_location_id": world["warehouse"],
         "load_type": "PTL",
-        "freight_terms": "prepaid",
+        "incoterm_code": "DAP",
+        "incoterm_place": "Hamburg",
         "pickup_earliest_date": date(2026, 12, 15),
         "pickup_latest_date": date(2026, 12, 15),
         "delivery_earliest_date": date(2026, 12, 17),
@@ -1367,10 +1446,10 @@ def test_several_dangerous_goods_rows_keep_their_order_and_follow_reordered_line
 def test_a_note_does_not_derive_the_payer_again(
     client: TestClient, planner: User, world: dict[str, uuid.UUID], test_engine: Engine
 ) -> None:
-    """Rule 8: the derived payer changes only when what it follows changes."""
+    """Rule 8: the suggested payer changes only when what it follows changes."""
     order = _confirm(client, _create(client, _example(world))).json()
     assert order["payer_customer_id"] == str(world["customer"])
-    # a stored derived payer that no longer matches the rule (e.g. the rule or data changed)
+    # a stored suggested payer that no longer matches the rule (e.g. the rule or data changed)
     with test_engine.begin() as conn:
         conn.execute(
             text("UPDATE orders SET payer_customer_id = :p WHERE id = :id"),
@@ -1379,9 +1458,9 @@ def test_a_note_does_not_derive_the_payer_again(
     order = client.get(f"/orders/{order['id']}").json()
     noted = _put(client, order, note_internal="Demo note").json()
     assert noted["payer_customer_id"] == str(world["consignee"])
-    terms = _put(client, noted, freight_terms="collect").json()
-    assert terms["payer_customer_id"] == str(world["consignee"])  # derived again: collect
-    prepaid = _put(client, terms, freight_terms="prepaid").json()
+    terms = _put(client, noted, incoterm_code="FCA").json()
+    assert terms["payer_customer_id"] == str(world["consignee"])  # suggested again: FCA
+    prepaid = _put(client, terms, incoterm_code="DAP").json()
     assert prepaid["payer_customer_id"] == str(world["customer"])
 
 

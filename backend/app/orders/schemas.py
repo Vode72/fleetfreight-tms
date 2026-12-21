@@ -9,7 +9,7 @@ cents in the database, converted only in `domain.money` (D28). Decimals leave th
 import unicodedata
 from datetime import date, datetime, time
 from decimal import Decimal
-from typing import Annotated, Any, Self
+from typing import Annotated, Any, Literal, Self
 from uuid import UUID
 
 from pydantic import AfterValidator, BaseModel, BeforeValidator, ConfigDict, Field
@@ -32,7 +32,7 @@ from domain.orders import (
     PayerSource,
 )
 from domain.parties import ContactRole, CustomerType
-from domain.payer import PayerBasis
+from domain.payer import PayerBasis, PayerSide
 from domain.time_types import TimeType
 
 MAX_LINES = 200
@@ -161,9 +161,11 @@ class OrderIn(Strict):
     load_type: LoadType | None = None
     customer_id: UUID
     contact_id: UUID | None = None
-    # `derived` (default): the server derives the payer from the terms; `manual`: this one.
+    # Unless `payer_source` is `manual`, the server suggests the payer (Incoterm or order, D140).
     payer_customer_id: UUID | None = None
-    payer_source: PayerSource = PayerSource.DERIVED
+    # A suggested payer is stored with the suggestion's rule whatever is sent here; only
+    # `manual` is the user's choice (D140).
+    payer_source: PayerSource = PayerSource.ORDER_RULE
     shipper_customer_id: UUID | None = None
     consignee_customer_id: UUID | None = None
     pickup_location_id: UUID | None = None
@@ -176,8 +178,10 @@ class OrderIn(Strict):
     po_number: Reference | None = None
     pickup_reference: Reference | None = None
     delivery_reference: Reference | None = None
-    freight_terms: FreightTerms | None = None
-    incoterms: Incoterm | None = None
+    # D140: the delivery term (e.g. DAP Hamburg); the freight terms are derived, not sent.
+    incoterm_code: Incoterm | None = None
+    incoterm_place: Reference | None = None
+    incoterm_version: Literal["2020"] = "2020"
     goods_category: GoodsCategory | None = None
     high_value_category: HighValueCategory | None = None
     tail_lift: bool = False
@@ -329,8 +333,14 @@ class PayerNoteOut(BaseModel):
 
 
 class PayerSuggestionOut(BaseModel):
-    customer_id: UUID
-    basis: PayerBasis
+    """The suggested payer (D140); `customer_id` is null when the dispatcher must choose."""
+
+    customer_id: UUID | None
+    basis: PayerBasis | None
+    source: PayerSource
+    incoterm: Incoterm | None
+    # Who pays the main carriage under the Incoterm, e.g. DAP -> seller.
+    side: PayerSide | None
     notes: list[PayerNoteOut]
 
 
@@ -414,8 +424,11 @@ class OrderDetail(BaseModel):
     po_number: str | None
     pickup_reference: str | None
     delivery_reference: str | None
+    incoterm_code: Incoterm | None
+    incoterm_place: str | None
+    incoterm_version: str
+    # Derived from the Incoterm, never stored (D140): None without a code that names a side.
     freight_terms: FreightTerms | None
-    incoterms: Incoterm | None
     goods_category: GoodsCategory | None
     high_value_category: HighValueCategory | None
     tail_lift: bool

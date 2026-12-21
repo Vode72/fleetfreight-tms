@@ -1,7 +1,7 @@
 import { createContext, useContext, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 
-import { findingLabel } from "./labels";
+import { findingDetail, findingLabel } from "./labels";
 import { fieldElementId, findingsAt, isEditable, type Finding } from "./orderForm";
 
 /**
@@ -45,7 +45,7 @@ export function FindingMessages({ findings, id }: { findings: readonly Finding[]
       {findings.map((finding, index) => (
         <li key={`${finding.code}-${String(index)}`} data-tone={finding.severity === "blocking" ? "severity-red" : "severity-orange"}>
           {`${t(finding.severity === "blocking" ? "orders.form.blockingShort" : "orders.form.warningShort")}: ${findingLabel(t, finding.code)}`}
-          {finding.detail ? ` · ${finding.detail}` : ""}
+          {finding.detail ? ` · ${findingDetail(t, finding.code, finding.detail) ?? ""}` : ""}
         </li>
       ))}
     </ul>

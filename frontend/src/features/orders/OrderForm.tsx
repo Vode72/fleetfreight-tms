@@ -7,10 +7,10 @@ import { DangerousGoodsEditor, LineEditor, TemperatureEditor } from "./GoodsEdit
 import { fieldLabel, placeTypeLabel } from "./labels";
 import { LookupField } from "./LookupField";
 import {
-  FREIGHT_TERMS,
   GOODS_CATEGORIES,
   HIGH_VALUE_CATEGORIES,
   INCOTERMS,
+  INCOTERM_VERSION,
   LOAD_TYPES,
   ORDER_TYPES,
   LOAD_UNIT_REQUIREMENTS,
@@ -18,6 +18,7 @@ import {
   TIME_TYPES,
   fieldElementId,
   findingsAt,
+  incotermFreightTerms,
   type ContactChoice,
   type CustomerChoice,
   type InstructionVisibility,
@@ -122,12 +123,15 @@ function MegaRequirement({ form, set }: { form: Form; set: (patch: Partial<Form>
   );
 }
 
-/** Hints from the chosen rows' flags (D120, D138), or nothing. The findings stay the server's. */
-function hints(items: (string | false | null | undefined)[]): ReactNode {
+/**
+ * Hints from the chosen rows' flags (D120, D138), or nothing. The findings stay the server's.
+ * A requirement the field already meets is said plainly, not as a warning.
+ */
+function hints(items: (string | false | null | undefined)[], met = false): ReactNode {
   const shown = items.filter((x): x is string => Boolean(x));
   if (shown.length === 0) return undefined;
   return shown.map((text) => (
-    <span key={text} className="order-flag-hint">
+    <span key={text} className={met ? "order-hint" : "order-flag-hint"}>
       {text}
     </span>
   ));
@@ -172,8 +176,8 @@ export function OrderFormSections({ form, setForm }: { form: Form; setForm: (upd
   const { t } = useTranslation();
   const { findings } = useContext(FormContext);
   // A field's flag hint gives way to the server's finding on the same field, so it is not said twice.
-  const fieldHints = (path: string, items: (string | false | null | undefined)[]) =>
-    findingsAt(findings, path).length > 0 ? undefined : hints(items);
+  const fieldHints = (path: string, items: (string | false | null | undefined)[], value?: string) =>
+    findingsAt(findings, path).length > 0 ? undefined : hints(items, Boolean(value?.trim()));
   // The street address tells apart a customer's sites in one city (shown when the search gave it).
   const placeText = (p: PlaceChoice) =>
     [
@@ -191,6 +195,8 @@ export function OrderFormSections({ form, setForm }: { form: Form; setForm: (upd
   const none = t("orders.none");
   // D138: the payer's flags decide (the orderer's while there is no payer).
   const billed = form.payer ?? form.customer;
+  // D140: the freight terms follow the Incoterm and are not entered.
+  const freightTerms = incotermFreightTerms(form.incoterm_code);
   const pickup = form.pickup_location;
   const delivery = form.delivery_location;
 
@@ -228,9 +234,9 @@ export function OrderFormSections({ form, setForm }: { form: Form; setForm: (upd
               setForm((f) => {
                 const same = c?.id === f.customer?.id;
                 const next: Form = { ...f, customer: c, contact: same ? f.contact : null };
-                // A derived payer follows the orderer: the server derives it again on save, so the
-                // old one (and its flags as hints) no longer applies (D130, D138).
-                if (!same && f.payer_source === "derived") next.payer = null;
+                // A suggested payer follows the orderer: the server suggests it again on save, so
+                // the old one (and its flags as hints) no longer applies (D138, D140).
+                if (!same && f.payer_source !== "manual") next.payer = null;
                 // POST fills it too (D80); the form shows the orderer's default at once.
                 if (c && "default_delivery_time_type" in c && c.default_delivery_time_type && f.delivery_time_type === "")
                   next.delivery_time_type = c.default_delivery_time_type;
@@ -264,13 +270,13 @@ export function OrderFormSections({ form, setForm }: { form: Form; setForm: (upd
             describe={(c) => ("place" in c ? c.place : null)}
             hint={
               <>
-                <span>{t(form.payer_source === "derived" ? "orders.form.payerDerived" : "orders.form.payerManual")}</span>
+                <span>{t(form.payer_source === "manual" ? "orders.form.payerManual" : "orders.form.payerDerived")}</span>
                 {form.payer_source === "manual" && (
                   <button
                     type="button"
                     className="order-link-button"
                     onClick={() => {
-                      set({ payer_source: "derived" });
+                      set({ payer_source: "order_rule" });
                     }}
                   >
                     {t("orders.form.useSuggestedPayer")}
@@ -279,7 +285,7 @@ export function OrderFormSections({ form, setForm }: { form: Form; setForm: (upd
               </>
             }
             onChange={(c) => {
-              set(c ? { payer: c, payer_source: "manual" } : { payer: null, payer_source: "derived" });
+              set(c ? { payer: c, payer_source: "manual" } : { payer: null, payer_source: "order_rule" });
             }}
           />
           <LookupField<CustomerOption | CustomerChoice>
@@ -307,7 +313,7 @@ export function OrderFormSections({ form, setForm }: { form: Form; setForm: (upd
             label={label("customer_reference")}
             value={form.customer_reference}
             maxLength={100}
-            hint={fieldHints("customer_reference", [billed?.customer_reference_required && t("orders.form.hint.customerReferenceRequired")])}
+            hint={fieldHints("customer_reference", [billed?.customer_reference_required && t("orders.form.hint.customerReferenceRequired")], form.customer_reference)}
             onChange={(v) => {
               set({ customer_reference: v });
             }}
@@ -317,31 +323,44 @@ export function OrderFormSections({ form, setForm }: { form: Form; setForm: (upd
             label={label("po_number")}
             value={form.po_number}
             maxLength={100}
-            hint={fieldHints("po_number", [billed?.po_required && t("orders.form.hint.poRequired")])}
+            hint={fieldHints("po_number", [billed?.po_required && t("orders.form.hint.poRequired")], form.po_number)}
             onChange={(v) => {
               set({ po_number: v });
             }}
           />
           <SelectInput
-            path="freight_terms"
-            label={label("freight_terms")}
-            value={form.freight_terms}
-            emptyLabel={none}
-            options={enumOptions(FREIGHT_TERMS, (v) => t(`orders.freightTerms.${v}`))}
-            onChange={(v) => {
-              set({ freight_terms: v });
-            }}
-          />
-          <SelectInput
-            path="incoterms"
-            label={label("incoterms")}
-            value={form.incoterms}
+            path="incoterm_code"
+            label={label("incoterm_code")}
+            value={form.incoterm_code}
             emptyLabel={none}
             options={enumOptions(INCOTERMS, (v) => v)}
+            hint={
+              // Information, not a flag: the version and the freight terms the term gives (D140).
+              <span>
+                {[
+                  t("orders.form.hint.incotermVersion", { version: INCOTERM_VERSION }),
+                  freightTerms && t("orders.form.hint.freightTerms", { terms: t(`orders.freightTerms.${freightTerms}`) }),
+                ]
+                  .filter(Boolean)
+                  .join(" · ")}
+              </span>
+            }
             onChange={(v) => {
-              set({ incoterms: v });
+              // A place belongs to a term (D140): no term, no place.
+              set(v === "" ? { incoterm_code: v, incoterm_place: "" } : { incoterm_code: v });
             }}
           />
+          {form.incoterm_code !== "" && (
+            <TextInput
+              path="incoterm_place"
+              label={label("incoterm_place")}
+              value={form.incoterm_place}
+              maxLength={100}
+              onChange={(v) => {
+                set({ incoterm_place: v });
+              }}
+            />
+          )}
           <TextArea
             path="note_internal"
             label={label("note_internal")}
@@ -402,7 +421,7 @@ export function OrderFormSections({ form, setForm }: { form: Form; setForm: (upd
               label={label("pickup_reference")}
               value={form.pickup_reference}
               maxLength={100}
-              hint={fieldHints("pickup_reference", [pickup?.requires_pickup_reference && t("orders.form.hint.pickupReferenceRequired")])}
+              hint={fieldHints("pickup_reference", [pickup?.requires_pickup_reference && t("orders.form.hint.pickupReferenceRequired")], form.pickup_reference)}
               onChange={(v) => {
                 set({ pickup_reference: v });
               }}
@@ -466,7 +485,7 @@ export function OrderFormSections({ form, setForm }: { form: Form; setForm: (upd
               label={label("delivery_reference")}
               value={form.delivery_reference}
               maxLength={100}
-              hint={fieldHints("delivery_reference", [delivery?.requires_delivery_reference && t("orders.form.hint.deliveryReferenceRequired")])}
+              hint={fieldHints("delivery_reference", [delivery?.requires_delivery_reference && t("orders.form.hint.deliveryReferenceRequired")], form.delivery_reference)}
               onChange={(v) => {
                 set({ delivery_reference: v });
               }}

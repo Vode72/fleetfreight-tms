@@ -105,7 +105,12 @@ describe.each([
     await user.type(screen.getByLabelText(en.orders.detail.field.customer_id), "Demo");
     await user.click(await screen.findByRole("button", { name: /^Demo Paper Oy/ }));
     // The payer's flags are hints (the orderer's while there is no payer, D138).
-    expect(screen.getByText(f.hint.poRequired)).toBeInTheDocument();
+    // A missing PO is a warning; once given, the same text is a plain hint.
+    expect(screen.getByText(f.hint.poRequired)).toHaveClass("order-flag-hint");
+    await user.type(screen.getByLabelText(en.orders.detail.field.po_number), "DEMO-PO-1");
+    expect(screen.getByText(f.hint.poRequired)).toHaveClass("order-hint");
+    await user.clear(screen.getByLabelText(en.orders.detail.field.po_number));
+    expect(screen.getByText(f.hint.poRequired)).toHaveClass("order-flag-hint");
     // The orderer's default delivery time type is filled in (D80).
     expect(screen.getByLabelText(en.orders.detail.field.delivery_time_type)).toHaveValue("TERMIN");
     await user.type(screen.getByLabelText(en.orders.form.lineField.quantity), "20");
@@ -346,6 +351,37 @@ describe.each([
 
     await screen.findByText(en.orders.notice.saved);
     expect(body(backend, "PUT", `/orders/${ORDER_ID}`)).toMatchObject({ min_internal_height_m: null });
+  });
+
+  it("the delivery terms take a place, show the derived freight terms and are sent with the version (D140)", async () => {
+    const backend = backendWith(detail(DRAFT));
+    backend.routes[`PUT /orders/${ORDER_ID}`] = () =>
+      json(detail({ ...DRAFT, incoterm_code: "FOB", incoterm_place: "Rotterdam", freight_terms: null, updated_at: SAVED_AT }));
+    await renderApp(`/orders/${ORDER_ID}?edit=1`, { backend });
+    const user = userEvent.setup();
+    const field = en.orders.detail.field;
+    const terms = (v: string) => en.orders.form.hint.freightTerms.replace("{{terms}}", v);
+
+    const code = await screen.findByLabelText(field.incoterm_code);
+    expect(code).toHaveValue("DAP");
+    expect(code).toHaveAccessibleDescription(expect.stringContaining(terms(en.orders.freightTerms.prepaid)));
+    expect(screen.getByLabelText(field.incoterm_place)).toHaveValue("Hamburg");
+    await user.selectOptions(code, "FCA");
+    expect(code).toHaveAccessibleDescription(expect.stringContaining(terms(en.orders.freightTerms.collect)));
+    // no term, no place
+    await user.selectOptions(code, "");
+    expect(screen.queryByLabelText(field.incoterm_place)).not.toBeInTheDocument();
+    // a sea term gives no freight terms (and no Incoterm payer)
+    await user.selectOptions(code, "FOB");
+    expect(code).toHaveAccessibleDescription("Incoterms 2020");
+    await user.type(screen.getByLabelText(field.incoterm_place), "Rotterdam");
+    await user.click(within(editBar()).getByRole("button", { name: f.save }));
+
+    await screen.findByText(en.orders.notice.saved);
+    const sent = body(backend, "PUT", `/orders/${ORDER_ID}`);
+    expect(sent).toMatchObject({ incoterm_code: "FOB", incoterm_place: "Rotterdam", incoterm_version: "2020" });
+    expect(sent).not.toHaveProperty("freight_terms");
+    expect(screen.getByText("FOB Rotterdam (Incoterms 2020)")).toBeInTheDocument();
   });
 
   it("asks before discarding unsaved changes", async () => {

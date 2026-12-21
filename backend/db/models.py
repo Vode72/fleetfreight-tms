@@ -70,7 +70,6 @@ from domain.orders import (
     TRANSPORT_CATEGORIES,
     UN_NUMBER_PATTERN,
     DangerousQuantityUnit,
-    FreightTerms,
     GoodsCategory,
     HighValueCategory,
     Incoterm,
@@ -2640,8 +2639,12 @@ class Order(Base):
         CheckConstraint(in_list("order_type", OrderType), name="ck_orders_order_type"),
         CheckConstraint(in_list("load_type", LoadType), name="ck_orders_load_type"),
         CheckConstraint(in_list("source", OrderSource), name="ck_orders_source"),
-        CheckConstraint(in_list("freight_terms", FreightTerms), name="ck_orders_freight_terms"),
-        CheckConstraint(in_list("incoterms", Incoterm), name="ck_orders_incoterms"),
+        CheckConstraint(in_list("incoterm_code", Incoterm), name="ck_orders_incoterm_code"),
+        CheckConstraint("incoterm_version IN ('2020')", name="ck_orders_incoterm_version"),
+        CheckConstraint(
+            "incoterm_place IS NULL OR (incoterm_code IS NOT NULL AND btrim(incoterm_place) <> '')",
+            name="ck_orders_incoterm_place",
+        ),
         CheckConstraint(in_list("goods_category", GoodsCategory), name="ck_orders_goods_category"),
         CheckConstraint(
             "min_internal_height_m IS NULL OR min_internal_height_m > 0",
@@ -2797,7 +2800,9 @@ class Order(Base):
     payer_customer_id: Mapped[uuid.UUID | None] = mapped_column(
         UUID(as_uuid=True), _fk("customers.id", "fk_orders_payer_customer_id")
     )
-    payer_source: Mapped[str] = mapped_column(String(10), server_default=PayerSource.DERIVED.value)
+    payer_source: Mapped[str] = mapped_column(
+        String(10), server_default=PayerSource.ORDER_RULE.value
+    )
     # T8: the shipper and the consignee as parties, apart from the pickup and delivery places.
     shipper_customer_id: Mapped[uuid.UUID | None] = mapped_column(
         UUID(as_uuid=True), _fk("customers.id", "fk_orders_shipper_customer_id")
@@ -2828,8 +2833,11 @@ class Order(Base):
     # booking number of a time slot, D120); `customer_reference` is the orderer's own reference.
     pickup_reference: Mapped[str | None] = mapped_column(String(100))
     delivery_reference: Mapped[str | None] = mapped_column(String(100))
-    freight_terms: Mapped[str | None] = mapped_column(String(10))
-    incoterms: Mapped[str | None] = mapped_column(String(3))
+    # D140: the delivery term, e.g. DAP Hamburg (Incoterms 2020); the freight terms (prepaid /
+    # collect) are derived from it and not stored.
+    incoterm_code: Mapped[str | None] = mapped_column(String(3))
+    incoterm_place: Mapped[str | None] = mapped_column(String(100))
+    incoterm_version: Mapped[str] = mapped_column(String(4), server_default="2020")
     goods_category: Mapped[str | None] = mapped_column(String(20))
     # D135: a high-risk goods group (D121); goods_category stays, e.g. alcohol is also food.
     high_value_category: Mapped[str | None] = mapped_column(String(20))

@@ -104,7 +104,7 @@ def test_seed_content(test_engine: Engine) -> None:
         q("SELECT count(*) FROM customers WHERE type = 'own_company' AND name = 'Demo Freight Oy'")
         == 1
     )
-    assert q("SELECT count(*) FROM customers WHERE type = 'customer'") == 9
+    assert q("SELECT count(*) FROM customers WHERE type = 'customer'") == 10
     assert q("SELECT count(*) FROM customers WHERE pallet_exchange_agreed") == 1
     assert 3 <= q("SELECT count(*) FROM carriers") <= 4
     assert q("SELECT count(*) FROM carriers WHERE type = 'own'") == 1
@@ -1867,7 +1867,7 @@ def test_seed_orders_cover_the_demo_scenarios(test_engine: Engine) -> None:
             " payer_customer_id IS NOT NULL FROM orders",
         )
     }
-    assert set(rows) == {f"DEMO-REF-100{n}" for n in range(1, 6)}
+    assert set(rows) == {f"DEMO-REF-100{n}" for n in range(1, 7)}
     # the demo example comes first and takes FF-000001
     assert rows["DEMO-REF-1001"][1:4] == ("open", "FF-000001", "PTL")
     assert rows["DEMO-REF-1002"][1:4] == ("draft", None, None)  # the draft: no code, incomplete
@@ -1876,10 +1876,18 @@ def test_seed_orders_cover_the_demo_scenarios(test_engine: Engine) -> None:
     assert rows["DEMO-REF-1005"][1] == "cancelled" and rows["DEMO-REF-1005"][2] is not None
     assert "postponed" in str(rows["DEMO-REF-1005"][5])
     codes = sorted(str(r[2]) for r in rows.values() if r[2] is not None)
-    assert codes == ["FF-000001", "FF-000002", "FF-000003", "FF-000004"]  # gap-free
-    assert _count(test_engine, "SELECT next_number FROM order_code_counters") == 5
-    for reference in ("DEMO-REF-1001", "DEMO-REF-1003", "DEMO-REF-1004", "DEMO-REF-1005"):
-        assert rows[reference][4:] == ("derived", rows[reference][5], True, True, True)
+    assert codes == ["FF-000001", "FF-000002", "FF-000003", "FF-000004", "FF-000005"]  # gap-free
+    assert _count(test_engine, "SELECT next_number FROM order_code_counters") == 6
+    # D140: the payer follows the Incoterm (DAP, FCA), the order rule (no Incoterm) or is manual
+    sources = {
+        "DEMO-REF-1001": "incoterm",
+        "DEMO-REF-1003": "incoterm",
+        "DEMO-REF-1004": "order_rule",
+        "DEMO-REF-1005": "order_rule",
+        "DEMO-REF-1006": "manual",
+    }
+    for reference, source in sources.items():
+        assert rows[reference][4:] == (source, rows[reference][5], True, True, True)
 
 
 def test_the_demo_example_order_computes_as_in_d130(test_engine: Engine) -> None:
@@ -1904,7 +1912,7 @@ def test_the_demo_example_order_computes_as_in_d130(test_engine: Engine) -> None
     )
     assert (metrics.ldm, metrics.chargeable_weight_kg) == (Decimal("8.00"), Decimal("14800.00"))
     assert suggest_load_type(metrics.ldm, metrics.actual_weight_kg).value == "PTL"  # type: ignore[union-attr]
-    # prepaid + DAP: the shipper pays (domain.payer), the consignee is a different customer
+    # DAP Hamburg: the seller (shipper) pays (domain.payer), the consignee is a different customer
     assert _rows(
         test_engine,
         "SELECT p.name, c.name, s.name FROM orders o JOIN customers p ON p.id = o.payer_customer_id"
@@ -1913,15 +1921,21 @@ def test_the_demo_example_order_computes_as_in_d130(test_engine: Engine) -> None
     ) == [("Demo Paper Oy", "Demo Papier GmbH", "Demo Paper Oy")]
 
 
-def test_the_collect_demo_order_is_paid_by_its_consignee(test_engine: Engine) -> None:
-    """D136: collect freight is paid by the consignee, so the order must have one."""
+def test_the_demo_orders_show_each_payer_basis(test_engine: Engine) -> None:
+    """D140: FCA is paid by the buyer (consignee), DAP by the seller, and one payer is manual."""
     _run(test_engine)
     assert _rows(
         test_engine,
-        "SELECT p.name, o.freight_terms FROM orders o"
-        " JOIN customers p ON p.id = o.payer_customer_id"
-        " WHERE o.customer_reference = 'DEMO-REF-1003'",
-    ) == [("Demo Konepaja Oy", "collect")]
+        "SELECT o.customer_reference, p.name, o.incoterm_code, o.incoterm_place,"
+        " o.incoterm_version FROM orders o JOIN customers p ON p.id = o.payer_customer_id"
+        " WHERE o.customer_reference IN ('DEMO-REF-1001', 'DEMO-REF-1003', 'DEMO-REF-1004',"
+        " 'DEMO-REF-1006') ORDER BY o.customer_reference",
+    ) == [
+        ("DEMO-REF-1001", "Demo Paper Oy", "DAP", "Hamburg", "2020"),
+        ("DEMO-REF-1003", "Demo Konepaja Oy", "FCA", "Tampere", "2020"),
+        ("DEMO-REF-1004", "Demo Meijeri Oy", None, None, "2020"),
+        ("DEMO-REF-1006", "Demo Huolinta Oy", "DAP", "Oslo", "2020"),
+    ]
 
 
 def test_the_adr_and_thermo_orders_have_their_rows(test_engine: Engine) -> None:
@@ -1947,8 +1961,8 @@ def test_the_adr_and_thermo_orders_have_their_rows(test_engine: Engine) -> None:
 def test_seed_writes_the_change_log_of_the_demo_orders(test_engine: Engine) -> None:
     _run(test_engine)
     # each order, line, dangerous goods row and requirement has a create entry
-    assert _count(test_engine, "SELECT count(*) FROM audit_log WHERE action = 'create'") == 12
-    # the confirmation: the status, the code and the confirmation data of four orders
+    assert _count(test_engine, "SELECT count(*) FROM audit_log WHERE action = 'create'") == 14
+    # the confirmation: the status, the code and the confirmation data of five orders
     changed = {
         r[0]
         for r in _rows(
@@ -2005,6 +2019,7 @@ def test_seed_orders_pass_the_confirmation_rules() -> None:
         "open",
         "open",
         "cancelled",
+        "open",
     ]
     assert all(spec.reference.startswith("DEMO-REF-") for spec in seed.ORDERS)
     assert seed.ORDERS[0].lines[0].quantity == 20 and seed.ORDERS[0].lines[0].weight_kg == "5000"
@@ -2051,7 +2066,7 @@ def test_the_demo_snapshots_hold_the_extended_values(test_engine: Engine) -> Non
             " WHERE confirmed_snapshot IS NOT NULL",
         )
     }
-    assert len(snapshots) == 4
+    assert len(snapshots) == 5
     assert all(set(s) == expected for s in snapshots.values())
     example = snapshots["FF-000001"]
     # 20 EUR pallets, 5 000 kg (D130): 8.00 LDM, chargeable 14 800 kg
