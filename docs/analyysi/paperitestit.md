@@ -236,9 +236,9 @@ Kolme käytännön vaihtoehtoa:
 
 - **A. Sama traileri, eri Trip.** Kun tyhjäksi purettu traileri lastataan uudelleen uudella kaupallisella kuormalla, kyse on uudesta Tripistä (vienti), vaikka traileri ja kuljettaja ovat samat. Muuten tuontikuorman Trip "jatkuu palautukseen" ja samaan Tripiin tulee vientiorder, jolloin tuonnin ja viennin kate sekoittuvat. Suositus R1:ssä: **Trip päättyy, kun traileri tyhjenee ja seuraava tapahtuma on uusi lastaus. Jos se lähtee tyhjänä, Trip jatkuu palautukseen.** Peräkkäiset Tripit samalla trailerilla voi ryhmitellä valinnaisella RoundTripillä (FF-periaate).
 - **B. Saman tripin tyhjä vaihe 0 km.** Variantissa 4a TRP-40:llä ei ole tyhjää siirtymää lainkaan. Tämä on hyvä tapaus: KPI näyttää 0 tyhjää km:ä, mikä vastaa todellisuutta.
-- **C. Tapahtuma ilman kuljettajaa.** Variantissa 4b purku tapahtuu, kun kuljettajaa ei ole paikalla, eikä FEC-kuittaus toimi (FP:n FEC-linkki on Trip-kohtainen ja kuljettajan käytössä). IOD:n lähteenä on asiakkaan ilmoitus tai terminaalin kuittaus. `handling_events.source` (FEC / terminaali / asiakas / manuaali) tarvitaan. Tämä vaikuttaa FP:n automaattiin "FEC delivery_completed → delivered_at".
+- **C. Tapahtuma ilman kuljettajaa.** Variantissa 4b purku tapahtuu, kun kuljettajaa ei ole paikalla, eikä kuljettajan kuittaus toimi (FP:n kuittaussivun linkki on Trip-kohtainen ja kuljettajan käytössä). IOD:n lähteenä on asiakkaan ilmoitus tai terminaalin kuittaus. `handling_events.source` (kuljettajan kuittaus / terminaali / asiakas / manuaali) tarvitaan. Tämä vaikuttaa FP:n automaattiin, joka asettaa `delivered_at`-ajan kuljettajan delivery_completed-kuittauksesta.
 - **D. Odotus purun aikana.** Variantissa 4a DRV-06 odottaa noin 3 h. Ajo- ja lepoaika-asetuksen kannalta odotus ei ole lepoa. Työaikadirektiivin mukaan ennalta tiedossa oleva odotus voi olla valmiusaikaa, ja muuten se on työaikaa. Yksityiskohdat (mm. milloin odotus "tiedetään etukäteen") on varmistettava, enkä anna niistä tarkkoja ehtoja. Mallissa: duty-tyyppi `AVAILABILITY` erikseen tyypistä `OTHER_WORK`, ja suunnittelija valitsee.
-- **E. Seisonta ja ylikäyttö.** Variantissa 4b TR-EU4 seisoo asiakkaalla. Kenen laskuun? FP:ssä on koodi 830 (trailerin ylikäyttö) ja 400 trailervuokra FEC-päivien mukaan (#7). Uudessa mallissa seisontapäivät lasketaan `trailer_positions`-historiasta. Laskentasääntö (vapaa-aika tunneissa, laskutettava asiakkaalta) puuttuu.
+- **E. Seisonta ja ylikäyttö.** Variantissa 4b TR-EU4 seisoo asiakkaalla. Kenen laskuun? FP:ssä on koodi 830 (trailerin ylikäyttö) ja 400 trailervuokra kuljettajan kuittauksista laskettujen päivien mukaan (#7). Uudessa mallissa seisontapäivät lasketaan `trailer_positions`-historiasta. Laskentasääntö (vapaa-aika tunneissa, laskutettava asiakkaalta) puuttuu.
 - **F. Hangon release.** Saattamattoman tuontitrailerin voi hakea satamasta vasta, kun lauttayhtiö on vapauttanut sen (rahti maksettu, mahdollinen tulli selvitetty, noutotunnus). Malli tarvitsee `ferry_bookings`-tilan "vapautettu" ja noutotunnuksen, ja Plan Check varoittaa, jos Job on suunniteltu ennen vapautusta.
 
 **Skenaario 4: yhteenveto.** Malli kestää molemmat variantit, kun Tripin päättymissääntö on selvä ja tapahtumalla voi olla muu lähde kuin kuljettaja. Drop & hook (live vs. drop -käsittely) on lisättävä orderin tai pysähdyksen ominaisuudeksi.
@@ -309,7 +309,7 @@ Kolme käytännön vaihtoehtoa:
 | Tripin päättymissääntö (tyhjenee → uusi lastaus = uusi Trip) | ⚠️ | ⚠️ | | ❌ | | Päätettävä R1/R3 |
 | Tyhjän palautuksen kulujen jako | | ❌ | | | | Päätettävä R2 |
 | Osittainen käsittely | | ⚠️ | | | | V1: orderin jako |
-| Tapahtuman lähde (FEC / terminaali / asiakas) | | | | ❌ | | Kenttä, halpa |
+| Tapahtuman lähde (kuljettajan kuittaus / terminaali / asiakas) | | | | ❌ | | Kenttä, halpa |
 | Lautan varauksen tilat (cut-off, release) | ⚠️ | ⚠️ | | ⚠️ | | V1: perustilat |
 | Aikavyöhykkeet | ⚠️ | ⚠️ | | | | V1: UTC + `locations.timezone` |
 | Tripin liput johdetaan ordereista | | ⚠️ | | | ⚠️ | V1 |
@@ -442,7 +442,7 @@ Arvio: **V1** = kuuluu ensimmäiseen yhdistettyyn versioon (vaiheet 2–6) · **
 | **Sinetit** | Sinettinumero lastauksessa, tarkistus purussa | Saattamaton traileri on lähes aina sinetöity. Rikkoutunut sinetti on reklamaatioperuste | **V1-kenttä** (käsittelytapahtumalla), halpa |
 | **Live vs. drop -käsittely** | Kuljettaja odottaa lastauksen ja purun, tai jättää trailerin | S4: vaikuttaa kuljettajan aikaan, trailerin varaukseen ja odotusaikakuluun | **V1** (pysähdyksen kenttä) |
 | **Aikavyöhykkeet** | FI ja DE eri aikavyöhykkeillä, kesäaika | S1: IOP–IOD-aika väärin ilman | **V1**: UTC kannassa + `locations.timezone` |
-| **Tapahtuman lähde** | FEC, terminaali, asiakas, manuaali, ajopiirturi | S4: purku ilman kuljettajaa. Suunniteltu ja toteutunut erotetaan (FF-periaate) | **V1-kenttä** |
+| **Tapahtuman lähde** | kuljettajan kuittaus, terminaali, asiakas, manuaali, ajopiirturi | S4: purku ilman kuljettajaa. Suunniteltu ja toteutunut erotetaan (FF-periaate) | **V1-kenttä** |
 | **Orderin jako (osittainen käsittely)** | Yksi order jaetaan kahdeksi, ja viittaus alkuperäiseen säilyy | S2. FF:n avoin kohta | **V1**: `parent_order_id` + jakotoiminto |
 | **ADR 1.1.3.6 -vapautuslaskenta** | Kuljetusluokka × määrä, 1 000 pisteen raja | Ratkaisee, tarvitaanko ADR-ajolupa ja täydet varusteet | **V1-kenttä** (kuljetusluokka `dangerous_goods`-riville). Laskenta vaiheessa 4 |
 | **ADR-varoituslipukkeet ja yhteenlastaus** | Lipukkeet aineittain, yhteenlastauskieltotaulukko | S5. Luokka ei yksin riitä | **V1-kenttä**. Tarkistus vaiheessa 4 |
