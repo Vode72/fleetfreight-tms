@@ -321,7 +321,10 @@ Toteutussuunnitelma hyväksytty 7.12.2026 (Toni). Edellyttää 2B-täydennystä 
     - **Vahvistuksen säännöt (D143):** rivin pakolliset tiedot, lavametrien poikkeama, puuttuva lähettäjä tai vastaanottaja
     - **Demodata:** kolme osastoa, asiakkaiden oletusosastot, plannerin oma osasto ja Demo Meijeri Konserni Oy (Demo Meijeri Oy:n maksava yhtiö, `DEMO-REF-1004`). Vanhaan kehityskantaan: migraatio ja molemmat seedit uudelleen; ennestään vahvistetut demo-orderit jäävät ilman osastoa, ja sen voi antaa toiminnolla Siirrä osastolle
     - **Kuvat:** `docs/images/2c-1d-1/` (Business Light ja Control Dark; tietokone, tabletti ja puhelin)
-  - **PR 2 (tulossa):** asiakkaan muokkauslomake (oletusosasto, maksava yhtiö), osastojen ylläpito, orderilistan suodattimet osastolle ja suunnalle (vienti / tuonti / kotimaa / Ulkomaiden välinen, johdetaan maista). Osastojen arkistoinnin yhteydessä päätetään, tuleeko luonnoksen arkistoidusta osastosta löydös vahvistuksessa
+  - **PR 2 (tulossa):** asiakkaan muokkauslomake (oletusosasto, maksava yhtiö), osastojen ylläpito, orderilistan suodattimet osastolle ja suunnalle (vienti / tuonti / kotimaa / Ulkomaiden välinen, johdetaan maista). Lisäksi (Toni 22.12.2026):
+    - **Arkistoitu osasto luonnoksella** estää vahvistuksen ja pyytää valitsemaan osaston (D141)
+    - **Varoitus, kun rivillä on vain tilavuus** ja lavametrit puuttuvat; ei estä vahvistusta (D143)
+    - **Ei nyt, ideapankkiin:** leveiden kollien lavametrit (kollit, jotka eivät mahdu rinnakkain, vievät koko leveyden; laskettu arvo on niillä liian pieni)
 - **Valmis kun:** demoesimerkin order voidaan luoda luonnoksena, vahvistaa tilauskoodilla `FF-000001`, monistaa ja perua, luonnos poistaa, ja jokainen muutos näkyy historiassa
 
 ### Tilakoneet (R3, D50, D53) · tulossa
