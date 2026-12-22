@@ -63,7 +63,7 @@ Jokainen on oma haaransa ja PR:nsä. ff-reviewer katselmoi jokaisen, eikä mitä
 ### 1D Kirjautuminen ja roolit
 - Ensimmäinen Alembic-revisio: `users` (sähköposti, salasanatiiviste, rooli, aktiivinen)
 - Salasanat argon2:lla, istunto httpOnly-evästeessä, istunnon vanheneminen
-- Roolit: `admin`, `planner` (suunnittelija), `viewer` (katselija). Kuljettajan FEC-linkki tehdään myöhemmin omalla tokenillaan
+- Roolit: `admin`, `planner` (suunnittelija), `viewer` (katselija). Kuljettajan kuittaussivun linkki tehdään myöhemmin omalla tokenillaan
 - Kaikki endpointit suojattu oletuksena, ja poikkeukset (esim. `/health`, kirjautuminen) on merkitty erikseen
 - Kirjautumissivu ja uloskirjautuminen. Demokäyttäjät luodaan demodatan siemennyksessä, ei migraatiossa
 - ff-security tarkistaa ennen yhdistämistä

@@ -46,7 +46,7 @@ Puhdas logiikka, testattu, eikä riippuvuutta vanhaan tietomalliin. Testien fixt
 | Rahasarakkeiden kartta: `MONEY_COLUMNS`, `column(s)`, `row_from_db`, `values_to_db` | `money.py:28-56, 151-181` | `test_money.py`: API-muototestit | Taulujen ja sarakkeiden nimet ovat vanhasta skeemasta |
 | Automaatti 120 → 200 (polttoainelisä) | `app.py:1262-1282` | `test_costs.py`: 3 testiä | Flaskin `request` → domain-palvelu. Kohdistuu tripiin, ja uudessa mallissa kohde voi olla order tai leg (R2/R3) |
 | Automaatti vahvistus → 400-rivit (päivät × leasing/vuokra) | `app.py:772-808` | `test_trailer_rental_added_on_confirmation`, `test_trailer_rental_not_duplicated`, `test_no_legacy_trailer_code` | Status-merkkijono ja `trips.trailer_id` → trailerivaraus (`resource_reservations`) |
-| Automaatit 800 (odotusaika) ja `delivered_at` (FEC) | `app.py:1783-1833` | **Ei testejä** | Arvattava trip-ID. Lisäksi virheitä, ks. ristiriita T1. Kirjoitetaan uudelleen `handling_events`-tauluun, ja vain sääntö säilyy |
+| Automaatit 800 (odotusaika) ja `delivered_at` (kuljettajan kuittaus) | `app.py:1783-1833` | **Ei testejä** | Arvattava trip-ID. Lisäksi virheitä, ks. ristiriita T1. Kirjoitetaan uudelleen `handling_events`-tauluun, ja vain sääntö säilyy |
 | Kapasiteetin tarkistus (paino, LDM, tilavuus) | `app.py:206-215, 1160-1177` + `TRAILER_SPECS` `app.py:55-112` | **Ei testejä** | `orders.trip_id`-summa → summa tripin legeistä (R1). Float ja `round` |
 | LDM ja tilavuus: `calculate_loading_meters`, `calculate_volume` | `app.py:163-172` | **Ei testejä** | Puhdas, mutta float. `stackable`-kenttää ei huomioida |
 | Lukitus `is_locked` (Laskutettu) | `app.py:202-203` + noin 10 kutsua | Ei suoria testejä | R3: laskutus kohdistuu Orderiin, joten lukitussääntö muuttuu |
@@ -68,7 +68,7 @@ Puhdas logiikka, testattu, eikä riippuvuutta vanhaan tietomalliin. Testien fixt
 
 | Kohde | Tiedosto | Testit | Huomio |
 |---|---|---|---|
-| Freight Plannerin näkymät: TripDetail, TripForm, TripList, OrderForm, OrderList, AddToTripModal (kapasiteettipalkit 70/90, reittiosuma ✅⚠️❌), Dashboard, CostsDashboard, CustomerList/Form, DriverPage (FEC-mobiili), Login | `fp/frontend/src/components/*.js` (noin 7 000 riviä) | Ei testejä (`App.test.js` on tyhjä) | JavaScriptiä ja inline-CSS:ää, joten D10/D11 estävät suoran siirron. Kenttäjaot, välilehdet ja työnkulku ovat hyvä malli |
+| Freight Plannerin näkymät: TripDetail, TripForm, TripList, OrderForm, OrderList, AddToTripModal (kapasiteettipalkit 70/90, reittiosuma ✅⚠️❌), Dashboard, CostsDashboard, CustomerList/Form, DriverPage (kuljettajan kuittaussivu, mobiili), Login | `fp/frontend/src/components/*.js` (noin 7 000 riviä) | Ei testejä (`App.test.js` on tyhjä) | JavaScriptiä ja inline-CSS:ää, joten D10/D11 estävät suoran siirron. Kenttäjaot, välilehdet ja työnkulku ovat hyvä malli |
 | Hallintanäkymät: HallintaKalusto (huolto/katsastus, `DueBadge`), HallintaHinnoittelu, HallintaAsetukset, CountryRestrictionsPage | `fp/frontend/src/components/*.jsx` | — | Sama kuin yllä |
 | Toast-järjestelmä | `context/ToastContext.js`, `hooks/useToast.js`, `components/ToastContainer.js` | — | Pieni ja toimiva. Voidaan kirjoittaa TypeScriptiksi ja tokeneille noin tunnissa |
 | CostCalculatorin kaava (myyntihinta = kulut / (1 − kate)) | `CostCalculator.js:131-145` | — | Kaava on oikea. Hinnat on kovakoodattu (T4), joten ne eivät siirry |
@@ -128,7 +128,7 @@ Molemmat ovat vain dokumentaatiossa (`FREIGHT_PLANNER_KONTEKSTI.txt:1005-1045`),
 
 ### Tärkeä
 
-**T1. FEC-odotusaika (800) on virheellinen eikä sitä ole testattu** (`app.py:1783-1833`).
+**T1. Kuljettajan kuittauksista laskettu odotusaika (800) on virheellinen eikä sitä ole testattu** (`app.py:1783-1833`).
 - `now` on UTC-aikaa (`datetime.utcnow()`, `:1793`), mutta sitä verrataan paikalliseen `loading_time_end`-aikaan (`:1812`). Suomen ajassa viive aliarvioidaan 2–3 tuntia.
 - Kaikki virheet niellään (`except Exception: pass`, `:1822`).
 - Lukitusta ei tarkisteta, joten Laskutettu-keikalle voi syntyä 800-rivi.
@@ -216,7 +216,7 @@ Mitä testeille tapahtuu siirrossa (karkea jako):
 - **API-testit kirjoitetaan uudelleen samoin tapauksin:** noin 105 (CRUD, 409, validointi, kulut, dashboard, ID:t, demodata)
 - **Ei siirry:** noin 75 (alembic 16, fuel 40, db_path noin 12, palvelukoodiston vanhat migraatiot noin 5)
 
-Testaamattomat mutta siirtymässä olevat kohteet: FEC, statussiirtymät, kapasiteetti, LDM, reittiosuma, maarajoitukset ja FleetFlow'n Plan Check.
+Testaamattomat mutta siirtymässä olevat kohteet: kuljettajan kuittaussivu, statussiirtymät, kapasiteetti, LDM, reittiosuma, maarajoitukset ja FleetFlow'n Plan Check.
 
 ---
 
@@ -240,7 +240,7 @@ Testaamattomat mutta siirtymässä olevat kohteet: FEC, statussiirtymät, kapasi
 3. **P3. Korjataanko luku 2B (K2)?** Perälauta ja pressu ⚠️-tilaan, sekä työmäärä uutena toteutuksena.
 4. **P4. Rahamuoto PostgreSQL:ssä:** säilyykö INTEGER `*_cents`/`*_e4`, vai siirrytäänkö `NUMERIC`-tyyppiin? INTEGER-perustelu (`CLAUDE.md`: SQLitessä ei ole desimaalityyppiä) ei päde PostgreSQL:ään. Päätös vaikuttaa `money.py`:n laajuuteen.
 5. **P5. Siirretäänkö FleetFlow'n ajoaikalogiikkaa lainkaan, vai aloitetaanko `feasibility.py` puhtaalta pöydältä säädöstekstin pohjalta (T6)?** Suositus: puhdas pöytä, ja FleetFlow'sta otetaan vain tulosrakenne ja UI.
-6. **P6. FEC-odotusajan sääntö (T1):** aikavyöhyke, porrastus (30 min karenssi, €/h), lukitus ja kohdistus (order vai trip).
+6. **P6. Kuljettajan kuittauksiin perustuvan odotusajan sääntö (T1):** aikavyöhyke, porrastus (30 min karenssi, €/h), lukitus ja kohdistus (order vai trip).
 7. **P7. Statusketju (T2):** sallitaanko vain `STATUS_FLOW`-mukaiset siirtymät, ja tehdäänkö Orderille, Tripille ja Jobille erilliset ketjut (R3)?
 8. **P8. Kovakoodatut hinnat (T4):** yksi lähde (kanta) laskimelle, lauttareiteille ja km-hinnoille.
 9. **P9. Kirjoitetaanko maarajoitusmoottorille testit vanhaan repoon ennen siirtoa (T8), jotta käyttäytyminen lukitaan?**
