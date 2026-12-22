@@ -43,6 +43,7 @@ async function searchCustomers(search: string, signal: AbortSignal): Promise<Cus
     archived: false,
     po_required: c.po_required,
     customer_reference_required: c.customer_reference_required,
+    own_company: c.type === "own_company",
     default_delivery_time_type: c.default_delivery_time_type,
     place: [c.city, c.country].filter(Boolean).join(", "),
   }));

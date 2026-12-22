@@ -571,14 +571,14 @@ def order_input(
         duplicate_open_order=_duplicate_open_order(session, order_id, fields),
         holds=tuple(effective_holds(session, order_id, fields)),
         payer_notes=tuple(payer_notes),
-        suggested_payer_archived=_suggested_payer_archived(session, fields),
+        payer_archived=_payer_archived(session, fields),
     )
 
 
-def _suggested_payer_archived(session: Session, fields: Mapping[str, Any]) -> bool:
-    """D140 (21.12.2026): a payer that follows the suggestion has no active customer card."""
+def _payer_archived(session: Session, fields: Mapping[str, Any]) -> bool:
+    """D140 (21.12.2026): the payer, suggested or manual, has no active customer card."""
     payer_id = fields.get("payer_customer_id")
-    if payer_id is None or fields.get("payer_source") == PayerSource.MANUAL.value:
+    if payer_id is None:
         return False
     payer = session.get(Customer, payer_id)
     return payer is not None and payer.archived_at is not None

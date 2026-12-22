@@ -45,25 +45,30 @@ const INCOTERM_PAYER_SIDE: Partial<Record<Incoterm, "seller" | "buyer">> = {
   DDP: "seller",
 };
 
-/** As `domain.payer.freight_terms_for` (D140, 21.12.2026): the freight terms follow the payer. */
+/**
+ * As `domain.payer.freight_terms_for` (D140, 21.12.2026): the freight terms follow the payer.
+ * Third party only with both parties on the order: with one missing, the payer may be it.
+ */
 export function freightTermsFor(payer: string | null, shipper: string | null, consignee: string | null): FreightTerms | null {
   if (payer === null) return null;
   if (payer === shipper) return "prepaid";
   if (payer === consignee) return "collect";
+  if (shipper === null || consignee === null) return null;
   return "third_party";
 }
 
 /**
  * The freight terms the form's values give before the save: from the payer chosen by hand, or
  * from the payer the server would suggest (the Incoterm's side, else the orderer). An order
- * without goods has none. An internal order is not told apart here; the saved order shows the
- * server's value (none).
+ * without goods and an internal one (the orderer is the own company, read from the customer's
+ * type as the server reads it) have none, as `domain.payer.carries_freight_terms`.
  */
 export function formFreightTerms(form: OrderForm): FreightTerms | null {
-  if (form.order_type !== "goods") return null;
+  if (form.order_type !== "goods" || form.customer?.own_company === true) return null;
   const shipper = form.shipper?.id ?? null;
   const consignee = form.consignee?.id ?? null;
-  if (form.payer_source === "manual") return freightTermsFor(form.payer?.id ?? null, shipper, consignee);
+  // as `apply_derived_payer`: a manual source without a payer takes the suggestion
+  if (form.payer_source === "manual" && form.payer) return freightTermsFor(form.payer.id, shipper, consignee);
   const side = form.incoterm_code !== "" ? INCOTERM_PAYER_SIDE[form.incoterm_code] : undefined;
   const payer = side === undefined ? (form.customer?.id ?? null) : side === "seller" ? shipper : consignee;
   return freightTermsFor(payer, shipper, consignee);
@@ -90,6 +95,8 @@ export interface CustomerChoice {
   archived: boolean;
   po_required: boolean;
   customer_reference_required: boolean;
+  /** The own company: its orders are internal (D54) and carry no freight terms (D140). */
+  own_company: boolean;
 }
 
 export interface ContactChoice {

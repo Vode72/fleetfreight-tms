@@ -58,7 +58,7 @@ describe("order form conversions", () => {
   });
 
   it("leaves out the blank new lines at the end, so an empty line never counts as a goods line (D130)", () => {
-    const customer = { id: CUSTOMER_ID, name: "Demo Paper Oy", archived: false, po_required: false, customer_reference_required: false };
+    const customer = { id: CUSTOMER_ID, name: "Demo Paper Oy", archived: false, po_required: false, customer_reference_required: false, own_company: false };
     const filled = { ...emptyLine(), quantity: "20", pallet_type: "EUR" as const };
     const base = { ...emptyForm(), customer, payer: customer };
     expect(readForm(base).input?.lines).toEqual([]);
@@ -72,7 +72,7 @@ describe("order form conversions", () => {
   });
 
   it("Mega is form state only: the height is sent while it is ticked (D139)", () => {
-    const customer = { id: CUSTOMER_ID, name: "Demo Paper Oy", archived: false, po_required: false, customer_reference_required: false };
+    const customer = { id: CUSTOMER_ID, name: "Demo Paper Oy", archived: false, po_required: false, customer_reference_required: false, own_company: false };
     const base = { ...emptyForm(), customer, payer: customer, min_internal_height_m: "3.00" };
     expect(readForm({ ...base, mega: true }).input?.min_internal_height_m).toBe("3.00");
     expect(readForm({ ...base, mega: false }).input?.min_internal_height_m).toBeNull();
@@ -195,7 +195,7 @@ describe("refusals", () => {
   });
 
   describe("freight terms before the save follow the payer (D140, 21.12.2026)", () => {
-    const party = (id: string) => ({ id, name: id, archived: false, po_required: false, customer_reference_required: false });
+    const party = (id: string) => ({ id, name: id, archived: false, po_required: false, customer_reference_required: false, own_company: false });
     const base = { ...emptyForm(), customer: party("orderer"), shipper: party("shipper"), consignee: party("consignee") };
 
     it("follow the payer: shipper prepaid, consignee collect, anyone else third party", () => {
@@ -203,6 +203,11 @@ describe("refusals", () => {
       expect(freightTermsFor("c", "s", "c")).toBe("collect");
       expect(freightTermsFor("x", "s", "c")).toBe("third_party");
       expect(freightTermsFor(null, "s", "c")).toBeNull();
+      // PR #69's open points: with a party missing, a payer that is not the other gives none
+      expect(freightTermsFor("s", "s", null)).toBe("prepaid");
+      expect(freightTermsFor("c", null, "c")).toBe("collect");
+      expect(freightTermsFor("x", "s", null)).toBeNull();
+      expect(freightTermsFor("x", null, null)).toBeNull();
     });
 
     it("a suggested payer follows the Incoterm's side, else the orderer", () => {
@@ -211,8 +216,14 @@ describe("refusals", () => {
       expect(formFreightTerms({ ...base, incoterm_code: "FOB" })).toBe("third_party");
       expect(formFreightTerms({ ...base, customer: party("shipper") })).toBe("prepaid");
       expect(formFreightTerms({ ...base, incoterm_code: "DAP", shipper: null })).toBeNull();
-      // freight terms belong to a goods carriage only
+      // freight terms belong to a goods carriage for an outside customer only, as the server
+      // stores them (backend test_an_order_without_goods_or_an_internal_one_has_no_freight_terms)
       expect(formFreightTerms({ ...base, order_type: "washing" })).toBeNull();
+      // a manual source without a payer takes the suggestion, as the server does
+      expect(formFreightTerms({ ...base, incoterm_code: "FCA", payer: null, payer_source: "manual" })).toBe("collect");
+      const own = { ...party("own"), own_company: true };
+      expect(formFreightTerms({ ...base, customer: own, incoterm_code: "DAP" })).toBeNull();
+      expect(formFreightTerms({ ...base, customer: own, payer: own, payer_source: "manual" })).toBeNull();
     });
 
     it("a manual payer decides whatever the Incoterm", () => {

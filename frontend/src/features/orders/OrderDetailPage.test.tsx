@@ -149,7 +149,7 @@ describe("order view", () => {
 
   it("a payer chosen by hand is said so, with the suggestion it overrides (D140)", async () => {
     const base = detail();
-    const consignee = { id: CONSIGNEE_ID, name: "Demo Papier GmbH", archived: false, po_required: false, customer_reference_required: false };
+    const consignee = { id: CONSIGNEE_ID, name: "Demo Papier GmbH", archived: false, po_required: false, customer_reference_required: false, own_company: false };
     const overridden = detail({
       payer_customer_id: CONSIGNEE_ID,
       payer_source: "manual",

@@ -1952,7 +1952,7 @@ def test_the_demo_orders_show_each_payer_basis(test_engine: Engine) -> None:
         "DEMO-REF-1002": None,
         "DEMO-REF-1003": "collect",
         "DEMO-REF-1004": "prepaid",
-        "DEMO-REF-1005": "third_party",  # no shipper or consignee on the order
+        "DEMO-REF-1005": None,  # no shipper or consignee: the relation cannot be told (PR #69)
         "DEMO-REF-1006": "third_party",
     }
 

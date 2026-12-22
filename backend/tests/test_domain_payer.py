@@ -76,13 +76,17 @@ def test_the_freight_terms_follow_the_payer() -> None:
     assert freight_terms_for(CONSIGNEE, SHIPPER, CONSIGNEE) is FreightTerms.COLLECT
     assert freight_terms_for(other, SHIPPER, CONSIGNEE) is FreightTerms.THIRD_PARTY
     assert freight_terms_for(None, SHIPPER, CONSIGNEE) is None
-    # without the parties on the order any payer is a third party
-    assert freight_terms_for(other, None, None) is FreightTerms.THIRD_PARTY
+    # PR #69's open points (21.12.2026): with a party missing, a payer that is the other party
+    # still gives its terms, any other payer none (it may be the missing party)
+    assert freight_terms_for(SHIPPER, SHIPPER, None) is FreightTerms.PREPAID
+    assert freight_terms_for(CONSIGNEE, None, CONSIGNEE) is FreightTerms.COLLECT
+    assert freight_terms_for(other, SHIPPER, None) is None
+    assert freight_terms_for(other, None, CONSIGNEE) is None
+    assert freight_terms_for(other, None, None) is None
     # a shipper that is also the consignee pays prepaid
     assert freight_terms_for(SHIPPER, SHIPPER, SHIPPER) is FreightTerms.PREPAID
 
 
-# The freight terms before 21.12.2026, read straight from the Incoterm.
 def test_freight_terms_belong_to_a_goods_carriage_for_an_outside_customer() -> None:
     assert carries_freight_terms(suggest(incoterm=Incoterm.DAP))
     assert carries_freight_terms(suggest())
@@ -90,6 +94,7 @@ def test_freight_terms_belong_to_a_goods_carriage_for_an_outside_customer() -> N
     assert not carries_freight_terms(suggest(order_type=OrderType.WASHING))
 
 
+# The freight terms before 21.12.2026, read straight from the Incoterm.
 OLD_FREIGHT_TERMS = {
     Incoterm.CPT: FreightTerms.PREPAID,
     Incoterm.CIP: FreightTerms.PREPAID,
@@ -155,16 +160,39 @@ def test_sea_carriage_rules_and_no_code_give_no_side(code: Incoterm | None) -> N
 
 @pytest.mark.parametrize("code", SELLER_PAYS)
 def test_a_seller_pays_rule_suggests_the_shipper(code: Incoterm) -> None:
-    assert suggest(incoterm=code) == PayerSuggestion(
+    assert suggest(incoterm=code, orderer_id=SHIPPER) == PayerSuggestion(
         SHIPPER, PayerBasis.INCOTERM, PayerSource.INCOTERM, code, PayerSide.SELLER
     )
 
 
 @pytest.mark.parametrize("code", BUYER_PAYS)
 def test_a_buyer_pays_rule_suggests_the_consignee(code: Incoterm) -> None:
-    assert suggest(incoterm=code) == PayerSuggestion(
+    assert suggest(incoterm=code, orderer_id=CONSIGNEE) == PayerSuggestion(
         CONSIGNEE, PayerBasis.INCOTERM, PayerSource.INCOTERM, code, PayerSide.BUYER
     )
+
+
+@pytest.mark.parametrize("code", [*SELLER_PAYS, *BUYER_PAYS])
+def test_a_third_party_orderer_is_checked_with_a_usable_incoterm_too(code: Incoterm) -> None:
+    """PR #69's open points (21.12.2026): a forwarder orders, the Incoterm's party is still
+    suggested, and the payer is to be checked (no detail: the suggestion names the side)."""
+    result = suggest(incoterm=code)
+    assert result.customer_id == (SHIPPER if code in SELLER_PAYS else CONSIGNEE)
+    assert result.basis is PayerBasis.INCOTERM
+    assert result.notes == (PayerNote(PayerWarning.ORDERER_CHECK),)
+
+
+@pytest.mark.parametrize("code", [*SELLER_PAYS, *BUYER_PAYS, *SEA_CARRIAGE, None])
+@pytest.mark.parametrize(
+    "changes",
+    [{"shipper_id": None}, {"consignee_id": None}, {"shipper_id": None, "consignee_id": None}],
+)
+def test_with_a_party_missing_a_third_party_orderer_is_not_checked(
+    code: Incoterm | None, changes: dict[str, object]
+) -> None:
+    """The payer's relation to the parties cannot be told: no check (21.12.2026)."""
+    notes = suggest(incoterm=code, **changes).notes
+    assert all(note.warning is not PayerWarning.ORDERER_CHECK for note in notes)
 
 
 @pytest.mark.parametrize("code", [*SEA_CARRIAGE, None])

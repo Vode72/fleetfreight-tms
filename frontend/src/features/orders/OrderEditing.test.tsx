@@ -384,6 +384,19 @@ describe.each([
     expect(screen.getByText("FOB Rotterdam (Incoterms 2020)")).toBeInTheDocument();
   });
 
+  it("an internal order's form predicts no freight terms, as the server stores none (D140, P6)", async () => {
+    // the server reads an internal order from the orderer's customer type and stores no terms
+    // (backend test_an_order_without_goods_or_an_internal_one_has_no_freight_terms)
+    const base = detail(DRAFT);
+    const own = { ...base.names.customer, name: "Demo Own Freight Oy", own_company: true };
+    const internal = detail({ ...DRAFT, freight_terms: null, names: { ...base.names, customer: own, payer: own } });
+    expect(internal.freight_terms).toBeNull();
+    await renderApp(`/orders/${ORDER_ID}?edit=1`, { backend: backendWith(internal) });
+    const code = await screen.findByLabelText(en.orders.detail.field.incoterm_code);
+    expect(code).toHaveValue("DAP");
+    expect(code).toHaveAccessibleDescription("Incoterms 2020");
+  });
+
   it("asks before discarding unsaved changes", async () => {
     await renderApp(`/orders/${ORDER_ID}?edit=1`, { backend: backendWith(detail(DRAFT)) });
     const user = userEvent.setup();

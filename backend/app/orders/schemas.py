@@ -376,6 +376,9 @@ class CustomerRef(NamedRef):
 
     po_required: bool
     customer_reference_required: bool
+    # The own company: an order it places is internal (D54), with no freight terms (D140). The
+    # form predicts the terms from this, as the server tells an internal order apart.
+    own_company: bool
 
 
 class PlaceRef(NamedRef):

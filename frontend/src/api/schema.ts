@@ -749,6 +749,8 @@ export interface components {
             po_required: boolean;
             /** Customer Reference Required */
             customer_reference_required: boolean;
+            /** Own Company */
+            own_company: boolean;
         };
         /**
          * CustomerType
