@@ -18,7 +18,7 @@ const a = en.orders.actions;
 
 type Order = ReturnType<typeof detail>;
 
-const DRAFT_ACTIONS: Order["actions"] = { can_edit: true, editable_fields: null, can_confirm: true, can_cancel: true, can_delete: true, can_copy: true };
+const DRAFT_ACTIONS: Order["actions"] = { can_edit: true, editable_fields: null, can_confirm: true, can_cancel: true, can_delete: true, can_copy: true, can_move_department: false, move_reason_required: true };
 const DRAFT: Partial<Order> = {
   order_code: null,
   status: "draft",
@@ -207,6 +207,7 @@ describe.each([
         can_cancel: false,
         can_delete: false,
         can_copy: true,
+        can_move_department: true, move_reason_required: true,
       },
     });
     const backend = backendWith(order);

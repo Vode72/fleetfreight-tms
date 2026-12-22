@@ -4,6 +4,7 @@ history, the list and the lookups."""
 import threading
 import uuid
 from collections.abc import Callable
+from decimal import Decimal
 from typing import Any
 
 import pytest
@@ -37,9 +38,11 @@ def planner(client: TestClient, add_user: Callable[..., User]) -> User:
 @pytest.fixture
 def world(test_engine: Engine) -> dict[str, uuid.UUID]:
     """The demo example's parties and places (D130): a paper mill to a German warehouse."""
-    shipper = _customer(test_engine, "Demo Paper Oy")
+    department = _insert(test_engine, "departments", name="Pressu, kansainvälinen")
+    shipper = _customer(test_engine, "Demo Paper Oy", default_department_id=department)
     consignee = _customer(test_engine, "Demo Papier GmbH", country="DE")
     return {
+        "department": department,
         "customer": shipper,
         "consignee": consignee,
         "mill": _location(test_engine, "Demo Paper Mill Site"),
@@ -122,6 +125,7 @@ _OUTPUT_ONLY = {
     "findings",
     "holds",
     "payer_suggestion",
+    "payer_party_customer_id",  # follows the payer (D142)
     "freight_terms",  # derived from the Incoterm (D140)
     "actions",
 }
@@ -161,6 +165,7 @@ WRITES: tuple[tuple[str, str, Any], ...] = (
     ("post", "/orders/{id}/confirm", {}),
     ("post", "/orders/{id}/copy", None),
     ("post", "/orders/{id}/cancel", {}),
+    ("post", "/orders/{id}/move-department", {}),
 )
 READS = (
     "/orders",
@@ -168,6 +173,7 @@ READS = (
     "/orders/{id}/history",
     "/lookups/customers",
     "/lookups/locations",
+    "/lookups/departments",
 )
 
 
@@ -247,6 +253,8 @@ def test_the_demo_example_from_draft_to_cancel_with_history(
         "can_cancel": False,
         "can_delete": True,
         "can_copy": True,
+        "can_move_department": False,
+        "move_reason_required": False,
     }
     assert not [f for f in draft["findings"] if f["severity"] == "blocking"]
 
@@ -511,8 +519,11 @@ def test_a_draft_without_references_names_only_the_customer_and_payer(
     names = _create(client, {"customer_id": str(world["customer"])})["names"]
     assert names["customer"]["name"] == "Demo Paper Oy"
     assert names["payer"] == names["customer"]  # suggested by the order rule: the orderer (D140)
-    assert {k: v for k, v in names.items() if k not in ("customer", "payer")} == {
+    assert names["department"]["name"] == "Pressu, kansainvälinen"  # the orderer's (D141)
+    known = ("customer", "payer", "department")
+    assert {k: v for k, v in names.items() if k not in known} == {
         "contact": None,
+        "payer_party": None,
         "shipper": None,
         "consignee": None,
         "pickup_location": None,
@@ -1518,7 +1529,7 @@ def test_parallel_confirmations_through_the_service_get_unique_consecutive_codes
         "delivery_latest_date": date(2026, 12, 17),
         "delivery_time_type": "ETA",
     }
-    line = {k: v for k, v in example["lines"][0].items() if k != "weight_kg"}
+    line = example["lines"][0] | {"weight_kg": Decimal(5000)}
     ids = []
     with factory() as session, session.begin():
         for number in range(8):

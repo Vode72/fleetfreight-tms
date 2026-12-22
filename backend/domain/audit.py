@@ -66,6 +66,8 @@ class AuditEntry:
     new_value: JsonValue
     has_old: bool
     has_new: bool
+    # Why, where the change needs one (moving an order to another department, D141).
+    reason: str | None = None
 
 
 def to_json(value: object) -> JsonValue:

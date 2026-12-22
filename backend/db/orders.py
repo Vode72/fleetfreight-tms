@@ -1,15 +1,16 @@
 """Order services: the whole order as plain values, its validation input, and the writes of
-2C-1a and 2C-1b (create, replace, confirm, cancel, copy, delete) with their change log (D129).
+2C-1a and 2C-1b (create, replace, confirm, cancel, copy, move, delete) with their change log (D129).
 
 The API builds on these, and so does the demo seed (confirmation). The rules stay in the domain
-modules (`order_states`, `order_validation`, `payer`, `load_metrics`, `holds`, `audit`); this
-module reads the rows the rules need and writes the result in the caller's transaction (the
-caller commits). Every write leaves its change log entries with one request id.
+modules (`order_states`, `order_validation`, `payer`, `departments`, `load_metrics`, `holds`,
+`audit`); this module reads the rows the rules need and writes the result in the caller's
+transaction (the caller commits). Every write leaves its change log entries with one request id.
 """
 
+import re
 import uuid
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import date, datetime
 from typing import Any
 from zoneinfo import ZoneInfo
@@ -23,11 +24,13 @@ from db.models import (
     Contact,
     Customer,
     DangerousGood,
+    Department,
     Hold,
     Location,
     Order,
     OrderLine,
     TemperatureRequirement,
+    User,
 )
 from db.order_codes import allocate_order_code
 from domain.audit import (
@@ -39,11 +42,18 @@ from domain.audit import (
     to_json,
     update_entries,
 )
+from domain.departments import (
+    DepartmentChoice,
+    DepartmentSource,
+    move_department,
+    suggest_department,
+)
 from domain.holds import EffectiveHold, HoldCategory, HoldType, effective_holds_for_order
 from domain.holds import Hold as DomainHold
 from domain.load_metrics import LineLoad, compute_metrics, total_quantity
 from domain.order_states import (
     CONFIRMED_STATES,
+    DEPARTMENT_FIELD,
     NotEditable,
     OrderStatus,
     editable_fields,
@@ -71,13 +81,20 @@ from domain.orders import (
     NOT_COPIED_FIELDS,
     GoodsCategory,
     Incoterm,
+    InstructionVisibility,
     LoadType,
     OrderType,
     PalletType,
     PayerSource,
 )
 from domain.parties import CustomerType
-from domain.payer import PayerSuggestion, apply_derived_payer, suggest_payer
+from domain.payer import (
+    InvoicedTo,
+    PayerSuggestion,
+    apply_derived_payer,
+    party_paid_for,
+    suggest_payer,
+)
 from domain.time_types import TimeBound, TimeType
 
 # --- the writable values ---------------------------------------------------------------------
@@ -90,6 +107,9 @@ ORDER_FIELDS: tuple[str, ...] = (
     "contact_id",
     "payer_customer_id",
     "payer_source",
+    "payer_party_customer_id",
+    "department_id",
+    "department_source",
     "shipper_customer_id",
     "consignee_customer_id",
     "pickup_location_id",
@@ -339,17 +359,85 @@ def check_references(
             or (contact.archived_at is not None and changed("contact_id"))
         ):
             raise ReferenceInvalid("contact_invalid", "contact_id")
+    department_id = data.fields.get(DEPARTMENT_FIELD)
+    if department_id is not None:
+        _check_department(session, department_id, new=changed(DEPARTMENT_FIELD))
     for position, dg in enumerate(data.dangerous_goods):
         line_index = dg.get("line_index")
         if line_index is not None and not 0 <= line_index < len(data.lines):
             raise ReferenceInvalid("line_reference_invalid", f"dangerous_goods[{position}]")
 
 
+def _check_department(session: Session, department_id: uuid.UUID, *, new: bool) -> None:
+    department = session.get(Department, department_id)
+    if department is None or (department.archived_at is not None and new):
+        raise ReferenceInvalid("department_invalid", DEPARTMENT_FIELD)
+
+
+# --- department ----------------------------------------------------------------------------------
+
+
+def _active_department(session: Session, department_id: uuid.UUID | None) -> uuid.UUID | None:
+    department = session.get(Department, department_id) if department_id is not None else None
+    return department.id if department is not None and department.archived_at is None else None
+
+
+def department_suggestion(
+    session: Session, customer_id: uuid.UUID | None, user_id: uuid.UUID | None
+) -> DepartmentChoice:
+    """The orderer's default department, else the user's own (D141); archived ones are passed."""
+    customer = session.get(Customer, customer_id) if customer_id else None
+    user = session.get(User, user_id) if user_id else None
+    return suggest_department(
+        _active_department(session, customer.default_department_id if customer else None),
+        _active_department(session, user.department_id if user else None),
+    )
+
+
+def _set_department(
+    session: Session,
+    fields: dict[str, Any],
+    user_id: uuid.UUID | None,
+    *,
+    stored: Mapping[str, Any] | None = None,
+) -> None:
+    """Store the suggested department unless the user chose one (`department_source` manual). A
+    suggested one is suggested again only when the orderer changed or nothing is stored."""
+    chosen, source = fields.get(DEPARTMENT_FIELD), fields.get("department_source")
+    if chosen is not None and source == DepartmentSource.MANUAL.value:
+        return
+    if (
+        stored is not None
+        and stored.get(DEPARTMENT_FIELD) is not None
+        and stored.get("department_source") == source
+        and stored.get("customer_id") == fields.get("customer_id")
+    ):
+        fields[DEPARTMENT_FIELD] = stored[DEPARTMENT_FIELD]
+        return
+    suggestion = department_suggestion(session, fields.get("customer_id"), user_id)
+    fields[DEPARTMENT_FIELD] = suggestion.department_id
+    fields["department_source"] = suggestion.source.value if suggestion.source else None
+
+
 # --- payer -------------------------------------------------------------------------------------
 
+_PARTY_FIELDS = ("customer_id", "shipper_customer_id", "consignee_customer_id")
 
-def payer_suggestion(session: Session, fields: Mapping[str, Any]) -> PayerSuggestion:
-    """The suggested payer for these values (D130, D136, D140)."""
+
+def invoiced_to(session: Session, fields: Mapping[str, Any]) -> dict[uuid.UUID, uuid.UUID]:
+    """The paying companies of the order's parties, from the customer cards (D142)."""
+    result = {}
+    for name in _PARTY_FIELDS:
+        party = session.get(Customer, fields[name]) if fields.get(name) else None
+        if party is not None and party.invoice_customer_id is not None:
+            result[party.id] = party.invoice_customer_id
+    return result
+
+
+def payer_suggestion(
+    session: Session, fields: Mapping[str, Any], companies: InvoicedTo | None = None
+) -> PayerSuggestion:
+    """The suggested payer for these values (D130, D136, D140, D142)."""
     orderer = session.get(Customer, fields["customer_id"])
     if orderer is None:
         raise ReferenceInvalid("customer_invalid", "customer_id")
@@ -361,15 +449,30 @@ def payer_suggestion(session: Session, fields: Mapping[str, Any]) -> PayerSugges
         shipper_id=fields.get("shipper_customer_id"),
         consignee_id=fields.get("consignee_customer_id"),
         incoterm=Incoterm(code) if code else None,
+        invoiced_to=invoiced_to(session, fields) if companies is None else companies,
     )
 
 
 def resolve_payer(session: Session, fields: dict[str, Any]) -> PayerSuggestion:
-    """Store the suggested payer unless the user chose one (`payer_source` manual)."""
-    suggestion = payer_suggestion(session, fields)
+    """Store the suggested payer unless the user chose one (`payer_source` manual), and the party
+    it pays for (D142)."""
+    companies = invoiced_to(session, fields)
+    suggestion = payer_suggestion(session, fields, companies)
     source = PayerSource(fields.get("payer_source") or PayerSource.ORDER_RULE)
     payer, source = apply_derived_payer(fields.get("payer_customer_id"), source, suggestion)
     fields["payer_customer_id"], fields["payer_source"] = payer, source.value
+    fields["payer_party_customer_id"] = (
+        party_paid_for(
+            payer,
+            suggestion,
+            shipper_id=fields.get("shipper_customer_id"),
+            consignee_id=fields.get("consignee_customer_id"),
+            orderer_id=fields["customer_id"],
+            invoiced_to=companies,
+        )
+        if source is PayerSource.MANUAL
+        else suggestion.party_id
+    )
     return suggestion
 
 
@@ -510,6 +613,10 @@ def order_input(
         delivery_time_type=TimeType(time_type) if time_type else None,
         payer_set=fields.get("payer_customer_id") is not None,
         payer_customer_id=fields.get("payer_customer_id"),
+        department_set=fields.get(DEPARTMENT_FIELD) is not None,
+        departments_exist=departments_exist(session),
+        shipper_set=fields.get("shipper_customer_id") is not None,
+        consignee_set=fields.get("consignee_customer_id") is not None,
         po_number=fields.get("po_number"),
         customer_po_required=bool(approver and approver.po_required),
         customer_reference=fields.get("customer_reference"),
@@ -575,6 +682,12 @@ def order_input(
     )
 
 
+def departments_exist(session: Session) -> bool:
+    """Whether there is an active department to choose (D141)."""
+    query = select(Department.id).where(Department.archived_at.is_(None)).limit(1)
+    return session.scalar(query) is not None
+
+
 def _payer_archived(session: Session, fields: Mapping[str, Any]) -> bool:
     """D140 (21.12.2026): the payer, suggested or manual, has no active customer card."""
     payer_id = fields.get("payer_customer_id")
@@ -613,6 +726,22 @@ def findings_for(session: Session, order: Order, data: OrderData, *, today: date
     )
 
 
+_ROW_PATH = re.compile(r"(lines|dangerous_goods)\[(\d+)\](.*)")
+
+
+def _finding_key(finding: Finding, data: OrderData) -> tuple[str, str | None]:
+    """A finding's identity across two versions of an order: a row is named by its id, not by
+    its position, so removing or moving a row does not make an old finding look new. A row
+    without an id is new, and so are its findings."""
+    match = _ROW_PATH.fullmatch(finding.path or "")
+    if match is None:
+        return finding.code.value, finding.path
+    name, position, rest = match.groups()
+    rows = data.lines if name == "lines" else data.dangerous_goods
+    row_id = rows[int(position)].get("id")
+    return finding.code.value, f"{name}[{row_id or f'new {position}'}]{rest}"
+
+
 def _check_save(
     session: Session,
     data: OrderData,
@@ -643,10 +772,10 @@ def _check_save(
         blocking = blocking_findings(validate_for_confirmation(source(data), today=today))
         if stored is not None and blocking:
             before = {
-                (f.code, f.path)
+                _finding_key(f, stored)
                 for f in blocking_findings(validate_for_confirmation(source(stored), today=today))
             }
-            blocking = [f for f in blocking if (f.code, f.path) not in before]
+            blocking = [f for f in blocking if _finding_key(f, data) not in before]
     else:
         blocking = blocking_findings(validate_for_save(source(data)))
     if blocking:
@@ -699,12 +828,24 @@ _BOOLEAN_DEFAULTS: dict[str, Any] = dict.fromkeys(
     False,
 ) | {
     "subsidiary_hazards": [],
-    "pickup_instruction_visibility": "internal",
-    "delivery_instruction_visibility": "internal",
+    # D99: a new order's instructions go on the printout.
+    "pickup_instruction_visibility": InstructionVisibility.PRINT.value,
+    "delivery_instruction_visibility": InstructionVisibility.PRINT.value,
     "order_type": OrderType.GOODS.value,
     "payer_source": PayerSource.ORDER_RULE.value,
     "incoterm_version": "2020",
 }
+
+
+# Kept from the stored order when a save leaves them out.
+_KEPT_FIELDS = (
+    "pickup_instruction_visibility",
+    "delivery_instruction_visibility",
+    "payer_customer_id",
+    "payer_source",
+    "department_id",
+    "department_source",
+)
 
 
 def _insert_children(
@@ -765,6 +906,7 @@ def create_order(
     data = OrderData(fields, data.lines, data.dangerous_goods, data.temperature)
     check_references(session, data)
     resolve_payer(session, fields)
+    _set_department(session, fields, changed_by)
     if fields.get("delivery_time_type") is None:
         customer = session.get(Customer, fields["customer_id"])
         if customer is not None:
@@ -806,8 +948,17 @@ def _keep_or_derive_payer(
     session: Session, stored: Mapping[str, Any], fields: dict[str, Any]
 ) -> None:
     """A suggested payer is suggested again only when what it follows changed (rule 8: a save of
-    a note never changes an agreed payer by itself); a manual payer is the user's choice."""
+    a note never changes an agreed payer by itself); a manual payer is the user's choice. The
+    party it pays for stays with it, whatever the customer cards say now (D142)."""
     unchanged = all(stored.get(n) == fields.get(n) for n in _PAYER_INPUTS)
+    if (
+        unchanged
+        and fields.get("payer_source") == stored.get("payer_source") == PayerSource.MANUAL.value
+        and stored.get("payer_customer_id") is not None
+        and fields.get("payer_customer_id") == stored.get("payer_customer_id")
+    ):
+        fields["payer_party_customer_id"] = stored.get("payer_party_customer_id")
+        return
     if (
         unchanged
         and fields.get("payer_source") in _FOLLOWING
@@ -815,6 +966,7 @@ def _keep_or_derive_payer(
         and stored.get("payer_customer_id") is not None
     ):
         fields["payer_customer_id"] = stored["payer_customer_id"]
+        fields["payer_party_customer_id"] = stored.get("payer_party_customer_id")
         return
     resolve_payer(session, fields)
 
@@ -826,7 +978,9 @@ def _changed_fields(old: OrderData, new: OrderData) -> list[str]:
     changed = [
         name
         for name in ORDER_FIELDS
-        if update_entries(
+        # The party a payer pays for only follows the payer and the parties, which are here (D142).
+        if name != "payer_party_customer_id"
+        and update_entries(
             AuditEntityType.ORDER,
             uuid.UUID(int=0),
             {name: old.fields.get(name)},
@@ -898,11 +1052,19 @@ def replace_order(
     if not editable_fields(status):
         raise NotEditable(status, [], frozenset())
     stored = load_order_data(session, order)
-    fields = {**_defaults(data.fields, ORDER_FIELDS)}
+    # Left out of the request, these keep the stored value: a default would turn an internal
+    # instruction into a printed one, or suggest an agreed payer again, unnoticed.
+    kept = {name: stored.fields[name] for name in _KEPT_FIELDS if name not in data.fields}
+    fields = {**_defaults({**data.fields, **kept}, ORDER_FIELDS)}
     data = OrderData(fields, data.lines, data.dangerous_goods, data.temperature)
     _normalize_ids(stored, data)
     check_references(session, data, stored.fields)
     _keep_or_derive_payer(session, stored.fields, fields)
+    if status not in CONFIRMED_STATES:
+        _set_department(session, fields, changed_by, stored=stored.fields)
+    else:
+        # D141: only `move_order_department` changes it now; another value is refused below.
+        fields["department_source"] = stored.fields["department_source"]
     # Unwritten defaults compare equal to the stored ones (e.g. an omitted boolean).
     data.lines = [{**_defaults(line, LINE_FIELDS), "id": line.get("id")} for line in data.lines]
     data.dangerous_goods = [
@@ -1107,6 +1269,35 @@ def confirm_order(
     return findings
 
 
+def move_order_department(
+    session: Session,
+    order: Order,
+    department_id: uuid.UUID,
+    reason: str | None,
+    *,
+    changed_by: uuid.UUID | None,
+) -> None:
+    """Move a confirmed order to another department, or give it its first one (D141).
+
+    Call after `lock_order` and `ensure_fresh`. The change and its reason go to the change log;
+    the confirmation snapshot stays. Raises NotEditable (409), DepartmentUnchanged,
+    DepartmentReasonRequired and ReferenceInvalid (422).
+    """
+    logged = move_department(OrderStatus(order.status), order.department_id, department_id, reason)
+    _check_department(session, department_id, new=True)
+    before = column_values(order)
+    order.department_id = department_id
+    order.department_source = DepartmentSource.MANUAL.value
+    _touch(order, changed_by)
+    session.flush()
+    session.refresh(order)
+    entries = [
+        replace(entry, reason=logged) if entry.field == DEPARTMENT_FIELD else entry
+        for entry in update_entries(AuditEntityType.ORDER, order.id, before, column_values(order))
+    ]
+    write_audit(session, entries, changed_by=changed_by, request_id=new_request_id())
+
+
 def cancel_order(
     session: Session, order: Order, reason: str | None, *, changed_by: uuid.UUID | None
 ) -> None:
@@ -1145,7 +1336,8 @@ def copy_order(
 ) -> Order:
     """A new draft from any order (D138), with `copied_from_order_id`; the source stays as it is.
 
-    A reference that has been archived since is still copied: the draft only shows the finding
+    A department that has been archived since is suggested again (D141). Any other reference
+    that has been archived since is still copied: the draft only shows the finding
     when someone saves it with another choice (an archived row is not chosen anew, D72).
     """
     data = copy_data(session, source)
@@ -1153,6 +1345,10 @@ def copy_order(
     data = OrderData(fields, data.lines, data.dangerous_goods, data.temperature)
     check_references(session, data, previous=data.fields)
     resolve_payer(session, fields)
+    # The copy keeps the department; a source without an active one gets a suggestion (D141).
+    if _active_department(session, fields[DEPARTMENT_FIELD]) is None:
+        fields[DEPARTMENT_FIELD] = fields["department_source"] = None
+    _set_department(session, fields, changed_by, stored=data.fields)
     _check_save(session, data, status=OrderStatus.DRAFT, order=None, today=today)
     order = Order(
         **fields,

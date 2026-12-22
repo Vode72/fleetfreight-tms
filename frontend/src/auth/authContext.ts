@@ -17,6 +17,8 @@ export interface AuthContextValue {
   login: (email: string, password: string) => Promise<LoginResult>;
   /** Resolves true when the user is signed out afterwards. */
   logout: () => Promise<boolean>;
+  /** Shows the values the server answered to a change of the signed-in user's own settings. */
+  updateUser: (user: AuthUser) => void;
   /** Repeats the startup session check (after a network error). */
   retry: () => void;
 }

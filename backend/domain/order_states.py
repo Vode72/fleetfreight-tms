@@ -250,6 +250,10 @@ DELIVERED_EDITABLE_FIELDS: frozenset[str] = frozenset(
 # Marker for "every field" in `editable_fields`.
 ALL_FIELDS = "*"
 
+# D141: a confirmed order's department changes only by moving the order (`domain.departments`),
+# never by an ordinary save, although the state lets every other field change.
+DEPARTMENT_FIELD = "department_id"
+
 
 def editable_fields(status: OrderStatus) -> frozenset[str]:
     """The fields that may change in this state: `{ALL_FIELDS}`, a list, or none (invoiced,
@@ -272,8 +276,11 @@ def ensure_editable(status: OrderStatus, changed: Sequence[str]) -> None:
     the order is closed. The dangerous goods and temperature count as the fields
     `dangerous_goods` and `temperature`; a change of a value on the same lines counts as
     `lines.<field>`, any other change of the lines (added, removed, reordered) as `lines`.
+    A confirmed order's department is refused in every state (D141).
     """
     allowed = editable_fields(status)
+    if DEPARTMENT_FIELD in changed and status in CONFIRMED_STATES:
+        raise NotEditable(status, [DEPARTMENT_FIELD], allowed)
     if ALL_FIELDS in allowed:
         return
     refused = [name for name in changed if name not in allowed]

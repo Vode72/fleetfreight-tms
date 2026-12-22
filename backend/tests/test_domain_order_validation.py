@@ -41,6 +41,18 @@ def b(day: int, at: time | None = None, month: int = 12) -> TimeBound:
     return TimeBound(date(2026, month, day), at)
 
 
+DEMO_LINE = LineInput(
+    LineLoad(quantity=20, pallet_type=PalletType.EUR, weight_kg=Decimal(5000)),
+    description="Demo printing paper",
+    package_type="pallet",
+)
+
+
+def demo_line(**load: object) -> LineInput:
+    """The demo line with changes to its load."""
+    return replace(DEMO_LINE, load=replace(DEMO_LINE.load, **load))  # type: ignore[arg-type]
+
+
 def demo_order(**changes: object) -> OrderInput:
     """The demo example (D130): confirmable with no findings at all."""
     order = OrderInput(
@@ -54,15 +66,10 @@ def demo_order(**changes: object) -> OrderInput:
         po_number="DEMO-PO-5001",
         customer_po_required=True,
         customer_reference="DEMO-REF-1001",
-        lines=(
-            LineInput(
-                LineLoad(
-                    quantity=20,
-                    pallet_type=PalletType.EUR,
-                    weight_kg=Decimal(5000),
-                )
-            ),
-        ),
+        department_set=True,
+        shipper_set=True,
+        consignee_set=True,
+        lines=(DEMO_LINE,),
     )
     return replace(order, **changes)  # type: ignore[arg-type]
 
@@ -130,9 +137,13 @@ def test_an_empty_order_lists_everything_that_is_missing_d130() -> None:
         C.MISSING_DELIVERY_TIME_TYPE,
         C.NO_GOODS_LINES,
         C.MISSING_PAYER,
+        C.MISSING_DEPARTMENT,
+        C.SHIPPER_MISSING,
+        C.CONSIGNEE_MISSING,
     }
-    assert has_blocking(findings) and blocking_findings(findings) == findings
-    assert warning_findings(findings) == []
+    assert has_blocking(findings)
+    # D143: a missing party only warns
+    assert codes(warning_findings(findings)) == {C.SHIPPER_MISSING, C.CONSIGNEE_MISSING}
 
 
 @pytest.mark.parametrize(
@@ -148,6 +159,11 @@ def test_an_empty_order_lists_everything_that_is_missing_d130() -> None:
         ({"delivery_time_type": None}, C.MISSING_DELIVERY_TIME_TYPE),
         ({"lines": ()}, C.NO_GOODS_LINES),
         ({"payer_set": False}, C.MISSING_PAYER),
+        ({"department_set": False}, C.MISSING_DEPARTMENT),
+        ({"department_set": False, "departments_exist": False}, C.NO_DEPARTMENTS),
+        ({"lines": (demo_line(weight_kg=None),)}, C.MISSING_LINE_WEIGHT),
+        ({"lines": (replace(DEMO_LINE, description=" "),)}, C.MISSING_LINE_DESCRIPTION),
+        ({"lines": (demo_line(quantity=None, declared_ldm=Decimal(8)),)}, C.MISSING_LINE_QUANTITY),
         ({"po_number": None}, C.MISSING_PO_NUMBER),
         ({"po_number": "  "}, C.MISSING_PO_NUMBER),
     ],
@@ -484,10 +500,7 @@ def test_booking_required_places_warn_d120() -> None:
 
 
 def test_odour_emitting_goods_warn_d110() -> None:
-    line = LineInput(
-        LineLoad(quantity=20, pallet_type=PalletType.EUR, weight_kg=Decimal(5000)),
-        odour_emitting=True,
-    )
+    line = replace(DEMO_LINE, odour_emitting=True)
     assert codes(confirm(demo_order(lines=(line,)))) == {C.ODOUR_EMITTING_GOODS}
 
 
@@ -785,3 +798,80 @@ def test_the_references_apply_only_to_goods_orders() -> None:
 def test_a_blank_reference_is_a_contradiction(name: str) -> None:
     findings = validate_for_save(demo_order(**{name: " "}))
     assert findings == [Finding(C.TEXT_BLANK, name)]
+
+
+# --- D143: what a goods line needs, and the new warnings
+
+
+def line_codes(line: LineInput, **order: object) -> set[FindingCode]:
+    return codes(confirm(demo_order(lines=(line,), **order)))
+
+
+def test_a_line_needs_a_package_type_or_a_pallet_type_that_says_the_package() -> None:
+    eur_only = replace(DEMO_LINE, package_type=None)
+    assert line_codes(eur_only) == set()
+    size = {"declared_ldm": Decimal(8)}
+    neither = replace(demo_line(pallet_type=None, **size), package_type=None)
+    assert line_codes(neither) == {C.MISSING_LINE_PACKAGE}
+    assert line_codes(demo_line(pallet_type=None, **size)) == set()
+    # "Other" tells nothing of the package by itself
+    other = replace(demo_line(pallet_type=PalletType.OTHER, **size), package_type=None)
+    assert line_codes(other) == {C.MISSING_LINE_PACKAGE}
+    assert line_codes(replace(other, package_type="crate")) == set()
+
+
+@pytest.mark.parametrize(
+    ("load", "missing"),
+    [
+        ({}, True),
+        ({"declared_ldm": Decimal(8)}, False),
+        ({"volume_m3": Decimal(12)}, False),
+        ({"length_cm": 120, "width_cm": 80}, False),  # the LDM is computed
+        ({"length_cm": 120, "height_cm": 100}, True),  # neither can be computed
+        ({"pallet_type": PalletType.FIN}, False),
+    ],
+)
+def test_a_line_needs_ldm_or_volume_given_or_computed(
+    load: dict[str, object], missing: bool
+) -> None:
+    line = demo_line(**{"pallet_type": None, **load})
+    found = confirm(demo_order(lines=(line,)))
+    assert (C.MISSING_LINE_SIZE in codes(found)) is missing
+    if missing:
+        assert [(f.path, f.severity) for f in found] == [("lines[0]", Severity.BLOCKING)]
+
+
+@pytest.mark.parametrize("load_type", [LoadType.PTL, LoadType.LTL])
+def test_a_quantity_is_required_on_ptl_and_ltl(load_type: LoadType) -> None:
+    line = demo_line(quantity=None, declared_ldm=Decimal(3), weight_kg=Decimal(900))
+    found = confirm(demo_order(lines=(line,), load_type=load_type))
+    assert Finding(C.MISSING_LINE_QUANTITY, "lines[0].quantity") in blocking_findings(found)
+
+
+def test_a_missing_quantity_only_warns_on_an_ftl() -> None:
+    line = demo_line(quantity=None, declared_ldm=Decimal("13.6"))
+    found = confirm(demo_order(lines=(line,), load_type=LoadType.FTL))
+    assert found == [Finding(C.FTL_LINE_QUANTITY_MISSING, "lines[0].quantity")]
+    assert not has_blocking(found)
+
+
+def test_a_declared_ldm_far_from_the_computed_one_warns() -> None:
+    # 20 EUR pallets are 8.0 LDM
+    found = confirm(demo_order(lines=(demo_line(declared_ldm=Decimal("5.0")),)))
+    assert found == [Finding(C.LINE_LDM_DEVIATES, "lines[0].declared_ldm", "5.00:8.00")]
+    assert not has_blocking(found)
+
+
+def test_the_line_rules_concern_goods_orders_and_only_the_confirmation() -> None:
+    empty = LineInput(LineLoad())
+    wash = demo_order(
+        order_type=OrderType.WASHING, load_type=None, lines=(empty,), shipper_set=False
+    )
+    assert confirm(wash) == []
+    assert validate_for_save(demo_order(lines=(empty,), department_set=False)) == []
+
+
+def test_every_order_type_needs_a_department() -> None:
+    for order_type in OrderType:
+        order = demo_order(order_type=order_type, department_set=False)
+        assert C.MISSING_DEPARTMENT in codes(confirm(order)), order_type

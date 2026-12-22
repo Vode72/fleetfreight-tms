@@ -34,6 +34,10 @@ from decimal import ROUND_HALF_UP, Decimal
 from domain.orders import LoadType, PalletType
 
 LDM_WIDTH_M = Decimal("2.4")
+# D143: a declared LDM differs clearly from the computed one when the difference is more than
+# both of these: a share of the computed value and a number of loading metres.
+LDM_DEVIATION_SHARE = Decimal("0.20")
+LDM_DEVIATION_MIN_LDM = Decimal("0.5")
 _TWO_PLACES = Decimal("0.01")
 _THREE_PLACES = Decimal("0.001")
 _CM_PER_M = Decimal(100)
@@ -123,6 +127,12 @@ def line_ldm(line: LineLoad) -> Decimal | None:
     """Loading metres of a line, unrounded; None without a declaration or a known footprint."""
     if line.declared_ldm is not None:
         return line.declared_ldm
+    return computed_line_ldm(line)
+
+
+def computed_line_ldm(line: LineLoad) -> Decimal | None:
+    """Loading metres from the dimensions or the pallet type, whatever is declared; a stackable
+    line stacks two high (D136)."""
     if line.quantity is None:
         return None
     if line.length_cm is not None and line.width_cm is not None:
@@ -134,6 +144,26 @@ def line_ldm(line: LineLoad) -> Decimal | None:
     else:
         return None
     return floor_ldm * _floor_places(line.quantity, line.stackable)
+
+
+def ldm_deviation(line: LineLoad, load_type: LoadType | None) -> tuple[Decimal, Decimal] | None:
+    """The declared and the computed LDM (to 0.01) when they differ clearly (D143), else None.
+
+    An FTL is compared only downwards: declaring the whole trailer (13.6) for a smaller load is
+    ordinary there.
+    """
+    declared, computed = line.declared_ldm, computed_line_ldm(line)
+    if declared is None or computed is None or declared <= 0 or computed <= 0:
+        return None
+    if load_type is LoadType.FTL and declared > computed:
+        return None
+    difference = abs(declared - computed)
+    if difference <= LDM_DEVIATION_MIN_LDM or difference <= computed * LDM_DEVIATION_SHARE:
+        return None
+    return (
+        declared.quantize(_TWO_PLACES, rounding=ROUND_HALF_UP),
+        computed.quantize(_TWO_PLACES, rounding=ROUND_HALF_UP),
+    )
 
 
 def line_volume_m3(line: LineLoad) -> Decimal | None:

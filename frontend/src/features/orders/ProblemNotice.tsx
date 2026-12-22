@@ -55,6 +55,8 @@ export function problemText(t: TFunction, problem: Problem): string {
       return t("orders.problem.forbiddenTransition", { current: status(t, problem.current), target: status(t, problem.target) });
     case "reason_required":
       return t("orders.problem.reasonRequired");
+    case "department_unchanged":
+      return t("orders.problem.departmentUnchanged");
     case "validation_failed":
       return t("orders.problem.validationFailed", { count: problem.findings.length });
     case "reference":

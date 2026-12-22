@@ -3,6 +3,7 @@ import { useTranslation } from "react-i18next";
 
 import { api } from "../../api/client";
 import { CheckInput, FindingMessages, FormContext, SelectInput, TextArea, TextInput } from "./FormFields";
+import { DepartmentField } from "./DepartmentField";
 import { DangerousGoodsEditor, LineEditor, TemperatureEditor } from "./GoodsEditors";
 import { fieldLabel, placeTypeLabel } from "./labels";
 import { LookupField } from "./LookupField";
@@ -160,7 +161,10 @@ function WindowEditor({ stop, value, onChange, place }: { stop: "pickup" | "deli
         />
       ))}
       <div className="edit-wide">
-        {place && <span className="order-hint">{t("orders.detail.timezoneNote", { timezone: place.timezone })}</span>}
+        {/* Said also before a place is chosen: the time never shifts when it is (D143). */}
+        <span className="order-hint">
+          {place ? t("orders.detail.timezoneNote", { timezone: place.timezone }) : t("orders.form.localTime")}
+        </span>
         <FindingMessages findings={findingsAt(findings, stop)} />
       </div>
     </fieldset>
@@ -173,7 +177,16 @@ const enumOptions = <V extends string>(values: readonly V[], label: (v: V) => st
  * Orderin lomake (D130 thin v1): the sections of the order view as inputs on the same page.
  * `setForm` takes an updater; the page keeps the form and sends it.
  */
-export function OrderFormSections({ form, setForm }: { form: Form; setForm: (update: (form: Form) => Form) => void }) {
+export function OrderFormSections({
+  form,
+  setForm,
+  departmentLocked = false,
+}: {
+  form: Form;
+  setForm: (update: (form: Form) => Form) => void;
+  /** A confirmed order's department is moved, not edited (D141). */
+  departmentLocked?: boolean;
+}) {
   const { t } = useTranslation();
   const { findings } = useContext(FormContext);
   // A field's flag hint gives way to the server's finding on the same field, so it is not said twice.
@@ -238,6 +251,11 @@ export function OrderFormSections({ form, setForm }: { form: Form; setForm: (upd
                 // A suggested payer follows the orderer: the server suggests it again on save, so
                 // the old one (and its flags as hints) no longer applies (D138, D140).
                 if (!same && f.payer_source !== "manual") next.payer = null;
+                // So does a suggested department (D141).
+                if (!same && !departmentLocked && f.department_source !== "manual") {
+                  next.department = null;
+                  next.department_source = null;
+                }
                 // POST fills it too (D80); the form shows the orderer's default at once.
                 if (c && "default_delivery_time_type" in c && c.default_delivery_time_type && f.delivery_time_type === "")
                   next.delivery_time_type = c.default_delivery_time_type;
@@ -289,6 +307,7 @@ export function OrderFormSections({ form, setForm }: { form: Form; setForm: (upd
               set(c ? { payer: c, payer_source: "manual" } : { payer: null, payer_source: "order_rule" });
             }}
           />
+          <DepartmentField form={form} set={set} locked={departmentLocked} />
           <LookupField<CustomerOption | CustomerChoice>
             path="shipper_customer_id"
             label={label("shipper_customer_id")}

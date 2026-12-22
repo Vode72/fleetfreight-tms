@@ -4,6 +4,7 @@ import { applyServerPreferences } from "../preferences/applyServerPreferences";
 import { onUnauthorized } from "../api/unauthorized";
 import { fetchMe, postLogin, postLogout, type LoginResult } from "./authApi";
 import { AuthContext, type AuthContextValue, type AuthState } from "./authContext";
+import type { AuthUser } from "./roles";
 
 /**
  * Holds the session state. The session itself is an httpOnly cookie that the browser sends
@@ -56,14 +57,19 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     return signedOut;
   }, []);
 
+  const updateUser = useCallback((user: AuthUser) => {
+    // An answer that arrives after a logout, or for another user, changes nothing.
+    setState((previous) => (previous.status === "authenticated" && previous.user.id === user.id ? { status: "authenticated", user } : previous));
+  }, []);
+
   const retry = useCallback(() => {
     setState({ status: "loading" });
     setAttempt((n) => n + 1);
   }, []);
 
   const value = useMemo<AuthContextValue>(
-    () => ({ state, user: state.status === "authenticated" ? state.user : null, login, logout, retry }),
-    [state, login, logout, retry],
+    () => ({ state, user: state.status === "authenticated" ? state.user : null, login, logout, updateUser, retry }),
+    [state, login, logout, updateUser, retry],
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

@@ -297,6 +297,14 @@
   align-content: start;
 }
 
+.edit-body > .edit-field + .edit-field {
+  margin-top: var(--space-4);
+}
+
+.edit-grid > .edit-field + .edit-field {
+  margin-top: 0;
+}
+
 .edit-field {
   display: flex;
   flex-direction: column;

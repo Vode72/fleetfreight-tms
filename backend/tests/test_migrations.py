@@ -1246,3 +1246,61 @@ def test_incoterm_migration_marks_each_derived_payer_by_the_rule_that_gives_it(
     finally:
         _clean_order_data(test_engine)
         command.upgrade(cfg, "head")
+
+
+def test_department_migration_leaves_existing_orders_as_they_were(test_engine: Engine) -> None:
+    """D99, D141, D142: the columns are empty on old rows, only the default of new rows changes,
+    and the downgrade brings the old default back."""
+    from tests.test_orders_db import _order
+    from tests.test_registers_db import _customer, _location
+
+    cfg = _config(test_engine)
+
+    def visibilities() -> list[str]:
+        with test_engine.connect() as conn:
+            return list(
+                conn.execute(
+                    text(
+                        "SELECT pickup_instruction_visibility || '/' ||"
+                        " delivery_instruction_visibility FROM orders ORDER BY created_at"
+                    )
+                ).scalars()
+            )
+
+    command.downgrade(cfg, "afd52caafc14")
+    try:
+        customer = _customer(test_engine, "Demo Old Oy")
+        place = _location(test_engine, "Demo Old Place")
+        _order(test_engine, customer)
+        old = _order(test_engine, customer, place, base="open", payer_customer_id=customer)
+        with test_engine.connect() as conn:
+            before = (
+                conn.execute(text("SELECT * FROM orders WHERE id = :i"), {"i": old})
+                .mappings()
+                .one()
+            )
+        command.upgrade(cfg, "head")
+        with test_engine.connect() as conn:
+            after = (
+                conn.execute(text("SELECT * FROM orders WHERE id = :i"), {"i": old})
+                .mappings()
+                .one()
+            )
+        added = {"department_id", "department_source", "payer_party_customer_id"}
+        assert set(after) - set(before) == added
+        assert {k: after[k] for k in before} == dict(before)
+        assert all(after[k] is None for k in added)
+        # an order confirmed without a department can still be updated
+        with test_engine.begin() as conn:
+            conn.execute(text("UPDATE orders SET note_internal = 'Demo'"))
+        _order(test_engine, customer)
+        assert visibilities() == ["internal/internal", "internal/internal", "print/print"]
+        command.downgrade(cfg, "afd52caafc14")
+        assert "departments" not in inspect(test_engine).get_table_names()
+        _order(test_engine, customer)
+        assert visibilities()[-1] == "internal/internal"
+    finally:
+        command.upgrade(cfg, "head")
+        _clean_order_data(test_engine)
+        with test_engine.begin() as conn:
+            conn.execute(text("DELETE FROM locations WHERE name = 'Demo Old Place'"))

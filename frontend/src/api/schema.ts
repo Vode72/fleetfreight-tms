@@ -73,7 +73,7 @@ export interface paths {
         head?: never;
         /**
          * Update Preferences
-         * @description Change the signed-in user's own theme and/or language (any role).
+         * @description Change the signed-in user's own theme, language and/or department (any role).
          */
         patch: operations["update_preferences_auth_me_preferences_patch"];
         trace?: never;
@@ -452,6 +452,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/orders/{order_id}/move-department": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Move
+         * @description Move a confirmed order to another department with a reason, or give it its first one
+         *     (D141). The change and the reason go to the change log.
+         */
+        post: operations["move_orders__order_id__move_department_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/orders/{order_id}/history": {
         parameters: {
             query?: never;
@@ -485,6 +506,26 @@ export interface paths {
          * @description Active customers and the own company (an internal order, D54) by name.
          */
         get: operations["lookup_customers_lookups_customers_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/lookups/departments": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Lookup Departments
+         * @description The active departments (D141), in the list's own order: a short list, so no search.
+         */
+        get: operations["lookup_departments_lookups_departments_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -572,6 +613,10 @@ export interface components {
             can_delete: boolean;
             /** Can Copy */
             can_copy: boolean;
+            /** Can Move Department */
+            can_move_department: boolean;
+            /** Move Reason Required */
+            move_reason_required: boolean;
         };
         /** ArchiveState */
         ArchiveState: {
@@ -856,6 +901,22 @@ export interface components {
             /** Currency */
             currency: string;
         };
+        /** DepartmentLookup */
+        DepartmentLookup: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Name */
+            name: string;
+        };
+        /**
+         * DepartmentSource
+         * @description What the stored department follows, or that it was chosen by hand.
+         * @enum {string}
+         */
+        DepartmentSource: "customer" | "user" | "manual";
         /**
          * Finding
          * @description A domain finding (`order_validation`); the UI translates the code (D34).
@@ -924,6 +985,8 @@ export interface components {
             old_value: unknown;
             /** New Value */
             new_value: unknown;
+            /** Reason */
+            reason: string | null;
         };
         /**
          * HistoryGroup
@@ -951,6 +1014,10 @@ export interface components {
         HistoryPage: {
             /** Items */
             items: components["schemas"]["HistoryGroup"][];
+            /** Names */
+            names: {
+                [key: string]: string;
+            };
             /** Total */
             total: number;
             /** Limit */
@@ -995,7 +1062,8 @@ export interface components {
         Incoterm: "EXW" | "FCA" | "FAS" | "FOB" | "CFR" | "CIF" | "CPT" | "CIP" | "DAP" | "DPU" | "DDP";
         /**
          * InstructionVisibility
-         * @description Pickup and delivery instructions (T24): internal only, or also on the printout.
+         * @description Pickup and delivery instructions (T24): internal only, or also on the printout. A new
+         *     order starts with `print` (D99, 22.12.2026).
          * @enum {string}
          */
         InstructionVisibility: "internal" | "print";
@@ -1459,6 +1527,11 @@ export interface components {
             /** Items */
             items: components["schemas"]["CustomerLookup"][];
         };
+        /** LookupPage[DepartmentLookup] */
+        LookupPage_DepartmentLookup_: {
+            /** Items */
+            items: components["schemas"]["DepartmentLookup"][];
+        };
         /** LookupPage[LocationLookup] */
         LookupPage_LocationLookup_: {
             /** Items */
@@ -1478,6 +1551,8 @@ export interface components {
             theme?: string | null;
             /** Language */
             language?: string | null;
+            /** Department Id */
+            department_id?: string | null;
         };
         /** Metrics */
         Metrics: {
@@ -1515,9 +1590,27 @@ export interface components {
          */
         ModelCode: "FB" | "FD" | "FS" | "CS" | "MEGA" | "COIL";
         /**
+         * MoveDepartmentRequest
+         * @description Siirrä osastolle (D141): the reason is required when the order already has a department.
+         */
+        MoveDepartmentRequest: {
+            /**
+             * Expected Updated At
+             * Format: date-time
+             */
+            expected_updated_at: string;
+            /**
+             * Department Id
+             * Format: uuid
+             */
+            department_id: string;
+            /** Reason */
+            reason?: string | null;
+        };
+        /**
          * NamedRef
-         * @description A customer or contact the order points to, for display. An archived row keeps its name
-         *     (D72): an old order never shows a blank.
+         * @description A customer, contact or department the order points to, for display. An archived row keeps
+         *     its name (D72): an old order never shows a blank.
          */
         NamedRef: {
             /**
@@ -1563,6 +1656,11 @@ export interface components {
             /** Payer Customer Id */
             payer_customer_id: string | null;
             payer_source: components["schemas"]["PayerSource"];
+            /** Payer Party Customer Id */
+            payer_party_customer_id: string | null;
+            /** Department Id */
+            department_id: string | null;
+            department_source: components["schemas"]["DepartmentSource"] | null;
             /** Shipper Customer Id */
             shipper_customer_id: string | null;
             /** Consignee Customer Id */
@@ -1679,6 +1777,9 @@ export interface components {
             payer_customer_id?: string | null;
             /** @default order_rule */
             payer_source: components["schemas"]["PayerSource"];
+            /** Department Id */
+            department_id?: string | null;
+            department_source?: components["schemas"]["DepartmentSource"] | null;
             /** Shipper Customer Id */
             shipper_customer_id?: string | null;
             /** Consignee Customer Id */
@@ -1752,11 +1853,11 @@ export interface components {
             note_freight_exchange?: string | null;
             /** Pickup Instruction */
             pickup_instruction?: string | null;
-            /** @default internal */
+            /** @default print */
             pickup_instruction_visibility: components["schemas"]["InstructionVisibility"];
             /** Delivery Instruction */
             delivery_instruction?: string | null;
-            /** @default internal */
+            /** @default print */
             delivery_instruction_visibility: components["schemas"]["InstructionVisibility"];
             /**
              * Lines
@@ -1927,6 +2028,8 @@ export interface components {
             customer: components["schemas"]["CustomerRef"];
             contact: components["schemas"]["NamedRef"] | null;
             payer: components["schemas"]["CustomerRef"] | null;
+            payer_party: components["schemas"]["CustomerRef"] | null;
+            department: components["schemas"]["NamedRef"] | null;
             shipper: components["schemas"]["CustomerRef"] | null;
             consignee: components["schemas"]["CustomerRef"] | null;
             pickup_location: components["schemas"]["PlaceRef"] | null;
@@ -1986,6 +2089,9 @@ export interface components {
             payer_customer_id?: string | null;
             /** @default order_rule */
             payer_source: components["schemas"]["PayerSource"];
+            /** Department Id */
+            department_id?: string | null;
+            department_source?: components["schemas"]["DepartmentSource"] | null;
             /** Shipper Customer Id */
             shipper_customer_id?: string | null;
             /** Consignee Customer Id */
@@ -2059,11 +2165,11 @@ export interface components {
             note_freight_exchange?: string | null;
             /** Pickup Instruction */
             pickup_instruction?: string | null;
-            /** @default internal */
+            /** @default print */
             pickup_instruction_visibility: components["schemas"]["InstructionVisibility"];
             /** Delivery Instruction */
             delivery_instruction?: string | null;
-            /** @default internal */
+            /** @default print */
             delivery_instruction_visibility: components["schemas"]["InstructionVisibility"];
             /**
              * Lines
@@ -2290,6 +2396,12 @@ export interface components {
         PayerSuggestionOut: {
             /** Customer Id */
             customer_id: string | null;
+            /** Customer Name */
+            customer_name: string | null;
+            /** Party Id */
+            party_id: string | null;
+            /** Party Name */
+            party_name: string | null;
             basis: components["schemas"]["PayerBasis"] | null;
             source: components["schemas"]["PayerSource"];
             incoterm: components["schemas"]["Incoterm"] | null;
@@ -2346,6 +2458,8 @@ export interface components {
             theme?: string | null;
             /** Language */
             language?: string | null;
+            /** Department Id */
+            department_id?: string | null;
         };
         /**
          * ReeferFields
@@ -2939,14 +3053,12 @@ export interface operations {
                     "application/json": components["schemas"]["MeResponse"];
                 };
             };
-            /** @description Validation Error */
+            /** @description an invalid value, or department_invalid */
             422: {
                 headers: {
                     [name: string]: unknown;
                 };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
+                content?: never;
             };
         };
     };
@@ -3997,6 +4109,53 @@ export interface operations {
             };
         };
     };
+    move_orders__order_id__move_department_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                order_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MoveDepartmentRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OrderDetail"];
+                };
+            };
+            /** @description order not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description stale, not_editable, not_deletable, deletion_blocked or forbidden_transition */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description validation_failed (findings), reason_required or a reference code */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
     history_orders__order_id__history_get: {
         parameters: {
             query?: {
@@ -4071,6 +4230,26 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    lookup_departments_lookups_departments_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LookupPage_DepartmentLookup_"];
                 };
             };
         };

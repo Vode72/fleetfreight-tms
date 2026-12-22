@@ -18,6 +18,7 @@ export type PalletType = Schemas["PalletType"];
 export type FreightTerms = Schemas["FreightTerms"];
 export type Incoterm = Schemas["Incoterm"];
 export type PayerSource = Schemas["PayerSource"];
+export type DepartmentSource = Schemas["DepartmentSource"];
 export type GoodsCategory = Schemas["GoodsCategory"];
 export type HighValueCategory = Schemas["HighValueCategory"];
 export type InstructionVisibility = Schemas["InstructionVisibility"];
@@ -47,7 +48,8 @@ const INCOTERM_PAYER_SIDE: Partial<Record<Incoterm, "seller" | "buyer">> = {
 
 /**
  * As `domain.payer.freight_terms_for` (D140, 21.12.2026): the freight terms follow the payer.
- * Third party only with both parties on the order: with one missing, the payer may be it.
+ * Third party only with both parties on the order: with one missing, the payer may be it. A paying
+ * company (D142) has its party's terms: `payer` is then the party.
  */
 export function freightTermsFor(payer: string | null, shipper: string | null, consignee: string | null): FreightTerms | null {
   if (payer === null) return null;
@@ -61,17 +63,25 @@ export function freightTermsFor(payer: string | null, shipper: string | null, co
  * The freight terms the form's values give before the save: from the payer chosen by hand, or
  * from the payer the server would suggest (the Incoterm's side, else the orderer). An order
  * without goods and an internal one (the orderer is the own company, read from the customer's
- * type as the server reads it) have none, as `domain.payer.carries_freight_terms`.
+ * type as the server reads it) have none, as `domain.payer.carries_freight_terms`. A payer that is
+ * neither the shipper nor the consignee may be their paying company (D142); only the server knows,
+ * so its terms are shown once saved.
  */
 export function formFreightTerms(form: OrderForm): FreightTerms | null {
   if (form.order_type !== "goods" || form.customer?.own_company === true) return null;
   const shipper = form.shipper?.id ?? null;
   const consignee = form.consignee?.id ?? null;
+  const knownTerms = (payer: string | null) => {
+    const terms = freightTermsFor(payer, shipper, consignee);
+    return terms === "third_party" ? null : terms;
+  };
   // as `apply_derived_payer`: a manual source without a payer takes the suggestion
-  if (form.payer_source === "manual" && form.payer) return freightTermsFor(form.payer.id, shipper, consignee);
+  if (form.payer_source === "manual" && form.payer) {
+    return knownTerms(form.payer.id);
+  }
   const side = form.incoterm_code !== "" ? INCOTERM_PAYER_SIDE[form.incoterm_code] : undefined;
   const payer = side === undefined ? (form.customer?.id ?? null) : side === "seller" ? shipper : consignee;
-  return freightTermsFor(payer, shipper, consignee);
+  return knownTerms(payer);
 }
 export const GOODS_CATEGORIES: readonly GoodsCategory[] = ["food", "feed", "medicine", "chemical", "general"];
 export const HIGH_VALUE_CATEGORIES: readonly HighValueCategory[] = ["alcohol", "tobacco", "electronics", "pharmaceuticals", "valuables"];
@@ -87,6 +97,9 @@ export function isMegaHeight(value: string): boolean {
   return /^3(\.0*)?$/.test(value.trim());
 }
 export type Requirement = (typeof REQUIREMENTS)[number];
+
+/** A chosen row as the form shows it. */
+export type NamedChoice = components["schemas"]["NamedRef"];
 
 /** A customer as the form shows it: the flags are hints (D138: the payer's flags decide). */
 export interface CustomerChoice {
@@ -191,6 +204,9 @@ export interface OrderForm {
   payer: CustomerChoice | null;
   /** Anything but "manual" follows the server's suggestion (D140). */
   payer_source: PayerSource;
+  department: NamedChoice | null;
+  /** "manual": chosen by hand; else the server's suggestion, or none yet (D141). */
+  department_source: DepartmentSource | null;
   shipper: CustomerChoice | null;
   consignee: CustomerChoice | null;
   pickup_location: PlaceChoice | null;
@@ -314,6 +330,8 @@ export function emptyForm(): OrderForm {
     contact: null,
     payer: null,
     payer_source: "order_rule",
+    department: null,
+    department_source: null,
     shipper: null,
     consignee: null,
     pickup_location: null,
@@ -338,9 +356,9 @@ export function emptyForm(): OrderForm {
     note_carrier: "",
     note_freight_exchange: "",
     pickup_instruction: "",
-    pickup_instruction_visibility: "internal",
+    pickup_instruction_visibility: "print",
     delivery_instruction: "",
-    delivery_instruction_visibility: "internal",
+    delivery_instruction_visibility: "print",
     lines: [emptyLine()],
     dangerous_goods: [],
     temperature: null,
@@ -357,6 +375,8 @@ export function formFromDetail(order: OrderDetail): OrderForm {
     contact: names.contact,
     payer: names.payer,
     payer_source: order.payer_source,
+    department: names.department,
+    department_source: order.department_source,
     shipper: names.shipper,
     consignee: names.consignee,
     pickup_location: names.pickup_location,
@@ -600,6 +620,8 @@ export function readForm(form: OrderForm): FormReading {
       // A suggested payer is the server's to keep or suggest again (D140); a manual one is kept.
       payer_customer_id: form.payer?.id ?? null,
       payer_source: form.payer_source,
+      department_id: form.department?.id ?? null,
+      department_source: form.department_source,
       shipper_customer_id: form.shipper?.id ?? null,
       consignee_customer_id: form.consignee?.id ?? null,
       pickup_location_id: form.pickup_location?.id ?? null,

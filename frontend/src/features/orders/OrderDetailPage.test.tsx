@@ -125,6 +125,9 @@ describe("order view", () => {
       ],
       payer_suggestion: {
         customer_id: CUSTOMER_ID,
+        customer_name: "Demo Paper Oy",
+        party_id: null,
+        party_name: null,
         basis: "orderer",
         source: "order_rule",
         incoterm: "FOB",
@@ -200,6 +203,9 @@ describe("order view", () => {
       findings: [{ code: "payer_manual_required", severity: "warning", path: "payer_customer_id", detail: "DAP:shipper" }],
       payer_suggestion: {
         customer_id: null,
+        customer_name: null,
+        party_id: null,
+        party_name: null,
         basis: null,
         source: "incoterm",
         incoterm: "DAP",

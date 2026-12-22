@@ -14,6 +14,7 @@ from uuid import UUID
 
 from pydantic import AfterValidator, BaseModel, BeforeValidator, ConfigDict, Field
 
+from domain.departments import DepartmentSource
 from domain.holds import HoldCategory, HoldOrigin, HoldType
 from domain.load_metrics import LoadMetrics
 from domain.locations import LocationType
@@ -166,6 +167,11 @@ class OrderIn(Strict):
     # A suggested payer is stored with the suggestion's rule whatever is sent here; only
     # `manual` is the user's choice (D140).
     payer_source: PayerSource = PayerSource.ORDER_RULE
+    # D141: the server suggests the department (the orderer's default, else the user's own)
+    # unless it is chosen: `department_source` `manual`, or a department without a source.
+    # A confirmed order's department changes only with `POST /orders/{id}/move-department`.
+    department_id: UUID | None = None
+    department_source: DepartmentSource | None = None
     shipper_customer_id: UUID | None = None
     consignee_customer_id: UUID | None = None
     pickup_location_id: UUID | None = None
@@ -197,15 +203,16 @@ class OrderIn(Strict):
     note_carrier: Note | None = None
     note_freight_exchange: Note | None = None
     pickup_instruction: Note | None = None
-    pickup_instruction_visibility: InstructionVisibility = InstructionVisibility.INTERNAL
+    pickup_instruction_visibility: InstructionVisibility = InstructionVisibility.PRINT
     delivery_instruction: Note | None = None
-    delivery_instruction_visibility: InstructionVisibility = InstructionVisibility.INTERNAL
+    delivery_instruction_visibility: InstructionVisibility = InstructionVisibility.PRINT
     lines: Annotated[list[OrderLineIn], Field(max_length=MAX_LINES)] = []
     dangerous_goods: Annotated[list[DangerousGoodIn], Field(max_length=MAX_DANGEROUS_GOODS)] = []
     temperature: TemperatureIn | None = None
 
 
 class OrderUpdate(OrderIn):
+    # An instruction visibility left out keeps the stored one (the default is a new order's).
     # `updated_at` of the order as the client read it; another value means 409 `stale`.
     expected_updated_at: datetime
 
@@ -217,6 +224,14 @@ class ConfirmRequest(Strict):
 class CancelRequest(Strict):
     expected_updated_at: datetime
     reason: Note
+
+
+class MoveDepartmentRequest(Strict):
+    """Siirrä osastolle (D141): the reason is required when the order already has a department."""
+
+    expected_updated_at: datetime
+    department_id: UUID
+    reason: Note | None = None
 
 
 # --- output -----------------------------------------------------------------------------------
@@ -336,6 +351,10 @@ class PayerSuggestionOut(BaseModel):
     """The suggested payer (D140); `customer_id` is null when the dispatcher must choose."""
 
     customer_id: UUID | None
+    customer_name: str | None
+    # D142: the party the suggested company pays for; null = the payer pays for itself.
+    party_id: UUID | None
+    party_name: str | None
     basis: PayerBasis | None
     source: PayerSource
     incoterm: Incoterm | None
@@ -354,6 +373,9 @@ class Actions(BaseModel):
     can_cancel: bool
     can_delete: bool
     can_copy: bool
+    # D141: a confirmed order's department is not edited but moved (`move-department`).
+    can_move_department: bool
+    move_reason_required: bool
 
 
 class OrderRef(BaseModel):
@@ -362,8 +384,8 @@ class OrderRef(BaseModel):
 
 
 class NamedRef(BaseModel):
-    """A customer or contact the order points to, for display. An archived row keeps its name
-    (D72): an old order never shows a blank."""
+    """A customer, contact or department the order points to, for display. An archived row keeps
+    its name (D72): an old order never shows a blank."""
 
     id: UUID
     name: str
@@ -399,6 +421,9 @@ class OrderNames(BaseModel):
     customer: CustomerRef
     contact: NamedRef | None
     payer: CustomerRef | None
+    # D142: the party the payer pays for.
+    payer_party: CustomerRef | None
+    department: NamedRef | None
     shipper: CustomerRef | None
     consignee: CustomerRef | None
     pickup_location: PlaceRef | None
@@ -416,6 +441,9 @@ class OrderDetail(BaseModel):
     contact_id: UUID | None
     payer_customer_id: UUID | None
     payer_source: PayerSource
+    payer_party_customer_id: UUID | None
+    department_id: UUID | None
+    department_source: DepartmentSource | None
     shipper_customer_id: UUID | None
     consignee_customer_id: UUID | None
     pickup_location_id: UUID | None
@@ -430,7 +458,7 @@ class OrderDetail(BaseModel):
     incoterm_code: Incoterm | None
     incoterm_place: str | None
     incoterm_version: str
-    # Derived from the Incoterm, never stored (D140): None without a code that names a side.
+    # Derived from the payer, or the party it pays for (D140, D142), never stored.
     freight_terms: FreightTerms | None
     goods_category: GoodsCategory | None
     high_value_category: HighValueCategory | None
@@ -522,6 +550,8 @@ class HistoryEntry(BaseModel):
     field: str | None
     old_value: Any
     new_value: Any
+    # Why, for a change that needs a reason (D141).
+    reason: str | None
 
 
 class HistoryGroup(BaseModel):
@@ -537,6 +567,9 @@ class HistoryGroup(BaseModel):
 
 class HistoryPage(BaseModel):
     items: list[HistoryGroup]
+    # Names of the departments and customers the page's changes mention, by id (D141, D142),
+    # archived ones included.
+    names: dict[str, str]
     total: int
     limit: int
     offset: int
@@ -552,6 +585,11 @@ class CustomerLookup(BaseModel):
     po_required: bool
     customer_reference_required: bool
     default_delivery_time_type: TimeType | None
+
+
+class DepartmentLookup(BaseModel):
+    id: UUID
+    name: str
 
 
 class ContactLookup(BaseModel):

@@ -44,7 +44,7 @@ export function findingLabel(t: TFunction, code: string, detail?: string | null)
 
 /**
  * A finding's detail as text. Most details are values (a code, a field); the missing Incoterm
- * party comes as "DAP:shipper" and is said in words (D34, D140).
+ * party comes as "DAP:shipper" and a deviating LDM as "5.00:8.00", said in words (D34, D140, D143).
  */
 export function findingDetail(t: TFunction, code: string, detail: string | null | undefined): string | null {
   if (!detail) return null;
@@ -56,6 +56,10 @@ export function findingDetail(t: TFunction, code: string, detail: string | null 
     const [term, party] = detail.split(":");
     if (term && (party === "shipper" || party === "consignee"))
       return t("orders.findingDetail.payerPartyMissing", { term, party: fieldLabel(t, `${party}_customer_id`).toLocaleLowerCase() });
+  }
+  if (code === "line_ldm_deviates") {
+    const [declared, computed] = detail.split(":").map(Number);
+    if (declared !== undefined && computed !== undefined) return t("orders.findingDetail.ldmDeviates", { declared, computed });
   }
   return detail;
 }

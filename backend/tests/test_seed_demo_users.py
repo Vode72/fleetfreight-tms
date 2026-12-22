@@ -80,3 +80,48 @@ def test_seed_revokes_sessions_when_password_changes(test_engine: Engine, app: o
             conn.execute(text("SELECT count(*) FROM sessions WHERE revoked_at IS NULL")).scalar()
             == 0
         )
+
+
+@pytest.mark.usefixtures("clean_registers")
+@pytest.mark.parametrize("users_first", [True, False])
+def test_the_planner_gets_a_department_whichever_seed_runs_first(
+    test_engine: Engine, users_first: bool
+) -> None:
+    """D141: and a later run keeps the department the planner has chosen."""
+    from scripts.seed_demo_data import seed_demo_data
+
+    factory = sessionmaker(bind=test_engine)
+
+    def users() -> None:
+        with factory() as session:
+            seed_demo_users(session, PASSWORD, cheap_passwords())
+
+    def data() -> None:
+        with factory() as session:
+            seed_demo_data(session)
+
+    def departments() -> list[tuple[str, str | None]]:
+        query = (
+            "SELECT u.role, d.name FROM users u LEFT JOIN departments d"
+            " ON d.id = u.department_id ORDER BY u.role"
+        )
+        with test_engine.connect() as conn:
+            return [(r[0], r[1]) for r in conn.execute(text(query))]
+
+    for step in (users, data) if users_first else (data, users):
+        step()
+    assert departments() == [
+        ("admin", None),
+        ("planner", "Pressu, kansainvälinen"),
+        ("viewer", None),
+    ]
+    with test_engine.begin() as conn:
+        conn.execute(
+            text(
+                "UPDATE users SET department_id = (SELECT id FROM departments"
+                " WHERE name = 'Thermo') WHERE role = 'planner'"
+            )
+        )
+    users()
+    data()
+    assert ("planner", "Thermo") in departments()

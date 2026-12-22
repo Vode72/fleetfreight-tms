@@ -125,7 +125,8 @@
       "unexpected": "Kirjautuminen epäonnistui odottamattomasti. Yritä uudelleen."
     },
     "user": {
-      "label": "Kirjautunut käyttäjä"
+      "label": "Kirjautunut käyttäjä",
+      "settings": "Omat asetukset"
     },
     "roles": {
       "admin": "Ylläpitäjä",
@@ -601,6 +602,11 @@
       "agent": "Agentti",
       "edi": "EDI"
     },
+    "departmentSource": {
+      "customer": "tilaajan oletusosasto",
+      "user": "oma osasto",
+      "manual": "valittu käsin"
+    },
     "payerSource": {
       "incoterm": "ehdotettu toimitusehdosta",
       "order_rule": "ehdotettu orderin mukaan",
@@ -769,7 +775,10 @@
         "temp_tolerance_min": "Sallittu ylitysaika (min)",
         "precool_required": "Esijäähdytys",
         "gdp": "GDP",
-        "min_internal_height_m": "Sisäkorkeus vähintään (m)"
+        "min_internal_height_m": "Sisäkorkeus vähintään (m)",
+        "department_id": "Osasto",
+        "department_source": "Osaston peruste",
+        "payer_party_customer_id": "Kenen puolesta maksaja maksaa"
       },
       "lines": "Rivit",
       "noLines": "Ei rivejä.",
@@ -807,9 +816,11 @@
           "hold": "esto",
           "dangerous_goods": "ADR-rivi",
           "temperature_requirements": "lämpötilavaatimus"
-        }
+        },
+        "reason": "syy: {{reason}}"
       },
-      "megaWithHeight": "Mega, sisäkorkeus vähintään {{height}} m"
+      "megaWithHeight": "Mega, sisäkorkeus vähintään {{height}} m",
+      "paysFor": "osapuolen {{name}} puolesta"
     },
     "finding": {
       "pickup_latest_before_earliest": "Nouto: viimeistään on ennen aikaisintaan-aikaa",
@@ -881,7 +892,18 @@
       "pickup_reference_missing": "Noutopaikka vaatii lastausviitteen",
       "customer_reference_missing": "Maksaja vaatii asiakkaan viitteen",
       "min_internal_height_not_positive": "Sisäkorkeuden on oltava suurempi kuin nolla",
-      "incoterm_place_without_code": "Toimitusehdon paikka vaatii toimitusehdon"
+      "incoterm_place_without_code": "Toimitusehdon paikka vaatii toimitusehdon",
+      "missing_department": "Osasto puuttuu",
+      "no_departments": "Osastoja ei ole lisätty: orderia ei voi vahvistaa ilman osastoa",
+      "missing_line_weight": "Rivin paino puuttuu",
+      "missing_line_description": "Rivin kuvaus puuttuu",
+      "missing_line_package": "Rivin pakkaustyyppi tai lavatyyppi puuttuu (lavatyyppi Muu vaatii pakkaustyypin)",
+      "missing_line_size": "Rivi vaatii LDM:n tai tilavuuden, tai määrän ja mitat niiden laskemiseen",
+      "missing_line_quantity": "Rivin määrä (kpl) puuttuu",
+      "ftl_line_quantity_missing": "Rivin määrää (kpl) ei ole annettu",
+      "line_ldm_deviates": "Ilmoitettu LDM poikkeaa selvästi lasketusta",
+      "shipper_missing": "Lähettäjä puuttuu",
+      "consignee_missing": "Vastaanottaja puuttuu"
     },
     "findingDetail": {
       "payerPartyMissing": "{{term}}: orderilta puuttuu {{party}}",
@@ -894,7 +916,8 @@
         "payer": "Maksajalla esto: {{category}}",
         "orderer": "Tilaajalla esto: {{category}}"
       },
-      "seaRule": "{{term}}: meriehto, ei kerro maantiekuljetuksen maksajaa"
+      "seaRule": "{{term}}: meriehto, ei kerro maantiekuljetuksen maksajaa",
+      "ldmDeviates": "annettu {{declared, number}}, laskettu {{computed, number}}"
     },
     "total_one": "{{count}} order",
     "total_other": "{{count}} orderia",
@@ -980,7 +1003,12 @@
       "savedTotals": "Tallennettu yhteenveto",
       "savedTotalsHint": "Viimeksi tallennetun mukaan: päivittyy tallennettaessa.",
       "mega": "Mega",
-      "minHeightHint": "Tarkistetaan kuormatilaa vasten, kun order liitetään tripille."
+      "minHeightHint": "Tarkistetaan kuormatilaa vasten, kun order liitetään tripille.",
+      "localTime": "Kellonaika on aina paikan paikallista aikaa, myös ennen paikan valintaa annettuna.",
+      "departmentSuggest": "Ehdotetaan tallennettaessa",
+      "departmentDerived": "Ehdotus tallennettaessa: tilaajan oletusosasto, muuten oma osastosi.",
+      "departmentManual": "Asetettu käsin.",
+      "departmentLocked": "Vahvistetun orderin osasto vaihdetaan toiminnolla Siirrä osastolle."
     },
     "actions": {
       "label": "Orderin toiminnot",
@@ -1000,7 +1028,13 @@
       "cancelText": "Peruttu order säilyy historiassa, eikä sitä voi enää muokata.",
       "cancelReason": "Syy",
       "keep": "Säilytä order",
-      "cancelConfirm": "Peruuta order"
+      "cancelConfirm": "Peruuta order",
+      "move": "Siirrä osastolle",
+      "moveText": "Order on osastolla {{department}}. Muutos ja sen syy jäävät historiaan.",
+      "moveFirstText": "Order on vahvistettu ilman osastoa. Valinta jää historiaan.",
+      "moveReason": "Syy",
+      "moveKeep": "Älä siirrä",
+      "moveConfirm": "Siirrä order"
     },
     "notice": {
       "created": "Luonnos tallennettu.",
@@ -1009,7 +1043,8 @@
       "saved": "Muutokset tallennettu.",
       "confirmed": "Order vahvistettu: {{code}}.",
       "cancelled": "Order peruttu.",
-      "copiedDraft": "Uusi luonnos monistettiin. Täytä aikaikkunat ja viitteet ja tallenna; poista luonnos, jos et tarvitse sitä."
+      "copiedDraft": "Uusi luonnos monistettiin. Täytä aikaikkunat ja viitteet ja tallenna; poista luonnos, jos et tarvitse sitä.",
+      "moved": "Osasto vaihdettu."
     },
     "problem": {
       "stale": "Order on muuttunut sen jälkeen, kun avasit sen. Lataa se uudelleen nähdäksesi uusimman version; tallentamattomat muutoksesi menetetään.",
@@ -1021,7 +1056,7 @@
         "holds": "siihen asetetut estot"
       },
       "forbiddenTransition": "Order on nyt tilassa {{current}}, eikä sitä voi siirtää tilaan {{target}}. Lataa se uudelleen.",
-      "reasonRequired": "Anna peruutuksen syy.",
+      "reasonRequired": "Anna syy.",
       "validationFailed_one": "Ei tehty: {{count}} estävä löydös. Se näkyy löydöspaneelissa ja kentän kohdalla.",
       "validationFailed_other": "Ei tehty: {{count}} estävää löydöstä. Ne näkyvät löydöspaneelissa ja kenttien kohdalla.",
       "reference": {
@@ -1029,13 +1064,27 @@
         "party_invalid": "{{field}}: osapuoli on arkistoitu tai ei enää kelpaa. Valitse toinen.",
         "contact_invalid": "{{field}}: yhteyshenkilö on arkistoitu tai ei ole tilaajan. Valitse toinen.",
         "location_invalid": "{{field}}: paikka on arkistoitu tai ei enää kelpaa. Valitse toinen.",
-        "line_reference_invalid": "{{field}}: ADR-rivi viittaa riviin, jota ei ole."
+        "line_reference_invalid": "{{field}}: ADR-rivi viittaa riviin, jota ei ole.",
+        "department_invalid": "{{field}}: osasto on arkistoitu tai ei enää kelpaa. Valitse toinen."
       },
       "invalidInput": "Tarkista nämä arvot: {{fields}}.",
       "forbidden": "Sinulla ei ole oikeuksia tähän.",
       "notFound": "Orderia ei enää ole.",
       "failed": "Pyyntö epäonnistui. Yritä uudelleen.",
-      "reload": "Lataa uudelleen"
+      "reload": "Lataa uudelleen",
+      "departmentUnchanged": "Order on jo tällä osastolla."
     }
+  },
+  "departments": {
+    "noOthers": "Muita osastoja ei ole.",
+    "own": "Oma osasto",
+    "ownHint": "Ehdotetaan uusille ordereille, kun tilaajalla ei ole oletusosastoa. Ei rajaa sitä, mitä näet.",
+    "notChosen": "Ei valittu",
+    "archived": "Arkistoitu osasto",
+    "none": "Osastoja ei ole lisätty.",
+    "loading": "Ladataan osastoja…",
+    "error": "Osastoja ei voitu ladata.",
+    "saved": "Tallennettu.",
+    "saveFailed": "Tallennus epäonnistui. Aiempi valinta on edelleen käytössä."
   }
 }

@@ -213,7 +213,7 @@ describe("refusals", () => {
     it("a suggested payer follows the Incoterm's side, else the orderer", () => {
       expect(formFreightTerms({ ...base, incoterm_code: "DAP" })).toBe("prepaid");
       expect(formFreightTerms({ ...base, incoterm_code: "FCA" })).toBe("collect");
-      expect(formFreightTerms({ ...base, incoterm_code: "FOB" })).toBe("third_party");
+      expect(formFreightTerms({ ...base, incoterm_code: "FOB" })).toBeNull(); // the server tells (D142)
       expect(formFreightTerms({ ...base, customer: party("shipper") })).toBe("prepaid");
       expect(formFreightTerms({ ...base, incoterm_code: "DAP", shipper: null })).toBeNull();
       // freight terms belong to a goods carriage for an outside customer only, as the server
@@ -228,7 +228,8 @@ describe("refusals", () => {
 
     it("a manual payer decides whatever the Incoterm", () => {
       expect(formFreightTerms({ ...base, incoterm_code: "FCA", payer: party("shipper"), payer_source: "manual" })).toBe("prepaid");
-      expect(formFreightTerms({ ...base, incoterm_code: "DAP", payer: party("agent"), payer_source: "manual" })).toBe("third_party");
+      expect(formFreightTerms({ ...base, incoterm_code: "DAP", payer: party("agent"), payer_source: "manual" })).toBeNull();
+      // ^ it may be a party's paying company (D142): the server says after the save
     });
   });
 });

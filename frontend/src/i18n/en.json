@@ -125,7 +125,8 @@
       "unexpected": "Sign-in failed unexpectedly. Try again."
     },
     "user": {
-      "label": "Signed-in user"
+      "label": "Signed-in user",
+      "settings": "My settings"
     },
     "roles": {
       "admin": "Administrator",
@@ -601,6 +602,11 @@
       "agent": "Agent",
       "edi": "EDI"
     },
+    "departmentSource": {
+      "customer": "the orderer's default",
+      "user": "own department",
+      "manual": "chosen manually"
+    },
     "payerSource": {
       "incoterm": "suggested from the Incoterm",
       "order_rule": "suggested by the order",
@@ -769,7 +775,10 @@
         "temp_tolerance_min": "Allowed excursion (min)",
         "precool_required": "Pre-cooling",
         "gdp": "GDP",
-        "min_internal_height_m": "Minimum internal height (m)"
+        "min_internal_height_m": "Minimum internal height (m)",
+        "department_id": "Department",
+        "department_source": "Basis of the department",
+        "payer_party_customer_id": "Payer pays for"
       },
       "lines": "Lines",
       "noLines": "No lines.",
@@ -807,9 +816,11 @@
           "hold": "hold",
           "dangerous_goods": "ADR line",
           "temperature_requirements": "temperature requirement"
-        }
+        },
+        "reason": "reason: {{reason}}"
       },
-      "megaWithHeight": "Mega, internal height at least {{height}} m"
+      "megaWithHeight": "Mega, internal height at least {{height}} m",
+      "paysFor": "pays for: {{name}}"
     },
     "finding": {
       "pickup_latest_before_earliest": "Pickup: latest is before earliest",
@@ -881,7 +892,18 @@
       "pickup_reference_missing": "Pickup location requires a loading reference",
       "customer_reference_missing": "Customer reference is required by the payer",
       "min_internal_height_not_positive": "The minimum internal height must be greater than zero",
-      "incoterm_place_without_code": "A delivery terms place needs a delivery term"
+      "incoterm_place_without_code": "A delivery terms place needs a delivery term",
+      "missing_department": "Department is missing",
+      "no_departments": "No departments have been added: an order cannot be confirmed without one",
+      "missing_line_weight": "Line weight is missing",
+      "missing_line_description": "Line description is missing",
+      "missing_line_package": "Line package type or pallet type is missing (pallet type Other needs a package type)",
+      "missing_line_size": "Line needs LDM or volume, or the quantity and dimensions to compute them",
+      "missing_line_quantity": "Line quantity is missing",
+      "ftl_line_quantity_missing": "Line quantity is not given",
+      "line_ldm_deviates": "Declared LDM differs clearly from the computed one",
+      "shipper_missing": "Shipper is missing",
+      "consignee_missing": "Consignee is missing"
     },
     "findingDetail": {
       "payerPartyMissing": "{{term}}: the order has no {{party}}",
@@ -894,7 +916,8 @@
         "payer": "Payer has a hold: {{category}}",
         "orderer": "Orderer has a hold: {{category}}"
       },
-      "seaRule": "{{term}}: a sea carriage rule, it does not name the road leg's payer"
+      "seaRule": "{{term}}: a sea carriage rule, it does not name the road leg's payer",
+      "ldmDeviates": "given {{declared, number}}, computed {{computed, number}}"
     },
     "total_one": "{{count}} order",
     "total_other": "{{count}} orders",
@@ -980,7 +1003,12 @@
       "savedTotals": "Saved totals",
       "savedTotalsHint": "As last saved: updates when you save.",
       "mega": "Mega",
-      "minHeightHint": "Checked against the load unit when the order is planned onto a trip."
+      "minHeightHint": "Checked against the load unit when the order is planned onto a trip.",
+      "localTime": "Clock times are always the place's local time, also when given before the place.",
+      "departmentSuggest": "Suggested on save",
+      "departmentDerived": "Suggested on save: the orderer's default department, otherwise your own.",
+      "departmentManual": "Set by hand.",
+      "departmentLocked": "A confirmed order's department is changed with Move to department."
     },
     "actions": {
       "label": "Order actions",
@@ -1000,7 +1028,13 @@
       "cancelText": "A cancelled order stays in the history and can no longer be edited.",
       "cancelReason": "Reason",
       "keep": "Keep the order",
-      "cancelConfirm": "Cancel order"
+      "cancelConfirm": "Cancel order",
+      "move": "Move to department",
+      "moveText": "The order is in department {{department}}. The change and its reason stay in the history.",
+      "moveFirstText": "The order was confirmed without a department. The choice stays in the history.",
+      "moveReason": "Reason",
+      "moveKeep": "Do not move",
+      "moveConfirm": "Move order"
     },
     "notice": {
       "created": "Draft saved.",
@@ -1009,7 +1043,8 @@
       "saved": "Changes saved.",
       "confirmed": "Order confirmed: {{code}}.",
       "cancelled": "Order cancelled.",
-      "copiedDraft": "A new draft was copied. Fill in the windows and references and save it; delete it if you do not need it."
+      "copiedDraft": "A new draft was copied. Fill in the windows and references and save it; delete it if you do not need it.",
+      "moved": "Department changed."
     },
     "problem": {
       "stale": "The order has changed since you opened it. Reload it to see the latest version; your unsaved changes are lost.",
@@ -1021,7 +1056,7 @@
         "holds": "holds on it"
       },
       "forbiddenTransition": "The order is now {{current}} and cannot become {{target}}. Reload it.",
-      "reasonRequired": "Give a reason for the cancellation.",
+      "reasonRequired": "Give a reason.",
       "validationFailed_one": "Not done: {{count}} blocking finding. It is shown in the findings panel and at the field.",
       "validationFailed_other": "Not done: {{count}} blocking findings. They are shown in the findings panel and at the fields.",
       "reference": {
@@ -1029,13 +1064,27 @@
         "party_invalid": "{{field}}: the party is archived or no longer valid. Choose another.",
         "contact_invalid": "{{field}}: the contact is archived or is not the orderer's. Choose another.",
         "location_invalid": "{{field}}: the location is archived or no longer valid. Choose another.",
-        "line_reference_invalid": "{{field}}: the ADR line points to a line that does not exist."
+        "line_reference_invalid": "{{field}}: the ADR line points to a line that does not exist.",
+        "department_invalid": "{{field}}: the department is archived or no longer valid. Choose another."
       },
       "invalidInput": "Check these values: {{fields}}.",
       "forbidden": "You do not have the rights for this.",
       "notFound": "The order no longer exists.",
       "failed": "The request failed. Try again.",
-      "reload": "Reload"
+      "reload": "Reload",
+      "departmentUnchanged": "The order is already in this department."
     }
+  },
+  "departments": {
+    "noOthers": "There are no other departments.",
+    "own": "Own department",
+    "ownHint": "Suggested on new orders when the orderer has no default department. It does not limit what you see.",
+    "notChosen": "Not chosen",
+    "archived": "Archived department",
+    "none": "No departments have been added.",
+    "loading": "Loading departments…",
+    "error": "Departments could not be loaded.",
+    "saved": "Saved.",
+    "saveFailed": "Saving failed. The earlier choice is still in use."
   }
 }

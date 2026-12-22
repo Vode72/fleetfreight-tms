@@ -17,6 +17,7 @@ from db.models import (
     in_list,
 )
 from domain.audit import AuditAction, AuditEntityType
+from domain.departments import DepartmentSource
 from domain.holds import HoldCategory, HoldSource, HoldType
 from domain.lines import ADR_CLASSES
 from domain.order_codes import ORDER_CODE_PATTERN
@@ -55,6 +56,10 @@ MIN_HEIGHT_MIGRATION = (
 INCOTERM_MIGRATION = (
     Path(__file__).parents[1] / "migrations/versions/afd52caafc14_incoterms_as_the_payer_basis.py"
 )
+DEPARTMENT_MIGRATION = (
+    Path(__file__).parents[1]
+    / "migrations/versions/c4d81f6e2b37_departments_and_the_paying_company.py"
+)
 REFERENCE_MIGRATION = (
     Path(__file__).parents[1]
     / "migrations/versions/b7e2c41d9a05_order_loading_and_unloading_references.py"
@@ -70,6 +75,7 @@ ENUM_CHECKS = [
     (Order, "ck_orders_goods_category", "goods_category", GoodsCategory),
     (Order, "ck_orders_high_value_category", "high_value_category", HighValueCategory),
     (Order, "ck_orders_payer_source", "payer_source", PayerSource),
+    (Order, "ck_orders_department_source", "department_source", DepartmentSource),
     (
         Order,
         "ck_orders_pickup_instruction_visibility",
@@ -105,7 +111,13 @@ def _checks(model: type) -> dict[str, str]:
 
 def _migration_text() -> str:
     # The migration splits long strings over several lines; join them before comparing.
-    migrations = (MIGRATION, REFERENCE_MIGRATION, MIN_HEIGHT_MIGRATION, INCOTERM_MIGRATION)
+    migrations = (
+        MIGRATION,
+        REFERENCE_MIGRATION,
+        MIN_HEIGHT_MIGRATION,
+        INCOTERM_MIGRATION,
+        DEPARTMENT_MIGRATION,
+    )
     text = "\n".join(m.read_text(encoding="utf-8") for m in migrations)
     return re.sub(r'"\s*"', "", text)
 
