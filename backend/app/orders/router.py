@@ -72,7 +72,7 @@ from domain.departments import (
     can_move_department,
     move_reason_required,
 )
-from domain.directions import DIRECTION_ENDS, HOME_COUNTRY, OrderDirection, order_direction
+from domain.directions import DIRECTION_ENDS, HOME_COUNTRIES, OrderDirection, order_direction
 from domain.holds import effective_holds_for_order
 from domain.listing import (
     DEFAULT_LIMIT,
@@ -589,7 +589,9 @@ def list_orders(
         # A missing place has no country: the comparison is NULL and the order is left out.
         for place, at_home in zip((pickup, delivery), DIRECTION_ENDS[direction], strict=True):
             query = query.where(
-                place.country == HOME_COUNTRY if at_home else place.country != HOME_COUNTRY
+                place.country.in_(HOME_COUNTRIES)
+                if at_home
+                else place.country.not_in(HOME_COUNTRIES)
             )
     if pickup_from is not None:
         query = query.where(Order.pickup_earliest_date >= pickup_from)

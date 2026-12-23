@@ -147,6 +147,15 @@ describe("orders list", () => {
     expect(lastOrderCall(backend).has("department_id")).toBe(false);
   });
 
+  it("names an unknown department in the URL instead of showing its id", async () => {
+    const backend = mockBackend();
+    backend.routes["GET /orders"] = (call) => page([], call);
+    await renderApp("/orders?department=00000000-0000-4000-8000-00000000dead", { backend });
+
+    const option = await screen.findByRole("option", { name: en.orders.filters.departmentUnknown });
+    expect((option as HTMLOptionElement).selected).toBe(true);
+  });
+
   it("drops malformed filters from the URL and keeps the list when the departments fail", async () => {
     const backend = mockBackend();
     backend.routes["GET /orders"] = (call) => page([listItem()], call);

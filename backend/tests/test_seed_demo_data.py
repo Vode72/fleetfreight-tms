@@ -1964,6 +1964,11 @@ def test_the_demo_orders_show_each_payer_basis(test_engine: Engine) -> None:
 
 def test_the_adr_and_thermo_orders_have_their_rows(test_engine: Engine) -> None:
     _run(test_engine)
+    assert _rows(
+        test_engine,
+        "SELECT customer_reference, high_value_category FROM orders"
+        " WHERE high_value_category IS NOT NULL",
+    ) == [("DEMO-REF-1007", "pharmaceuticals")]
     adr = _rows(
         test_engine,
         "SELECT d.un_number, d.hazard_class, d.packing_group, d.transport_category, d.tunnel_code,"
@@ -2262,6 +2267,23 @@ def test_a_list_reordered_by_hand_keeps_its_order(test_engine: Engine) -> None:
         "Yleisrahti, kansainvälinen",
         "Lämpösäädelty, kotimaa",
         "Lämpösäädelty, kansainvälinen",
+    ]
+
+
+def test_a_new_name_in_other_letter_case_stops_the_renaming(test_engine: Engine) -> None:
+    """The same name in other letter case is the same department (D148): no near-duplicates."""
+    with test_engine.begin() as connection:
+        connection.execute(
+            text(
+                "INSERT INTO departments (id, name, sort_order) VALUES"
+                " (gen_random_uuid(), 'Pressu, kotimaa', 1),"
+                " (gen_random_uuid(), 'yleisrahti, kotimaa', 2)"
+            )
+        )
+    _run(test_engine)
+    assert _rows(test_engine, "SELECT name FROM departments ORDER BY sort_order") == [
+        ("Pressu, kotimaa",),
+        ("yleisrahti, kotimaa",),
     ]
 
 

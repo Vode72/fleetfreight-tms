@@ -229,7 +229,7 @@ from domain.locations import (
 )
 from domain.money import decimal_to_cents
 from domain.order_states import OrderStatus
-from domain.orders import Incoterm, LoadType, OrderType, PalletType, PayerSource
+from domain.orders import HighValueCategory, Incoterm, LoadType, OrderType, PalletType, PayerSource
 from domain.parties import (
     CarrierType,
     ContactRole,
@@ -3711,6 +3711,7 @@ class _OrderSpec:
     # A payer chosen by hand (`payer_source` manual); None = the suggestion.
     payer: str | None = None
     goods_category: str | None = None
+    high_value_category: HighValueCategory | None = None  # D121, D135
     customs_required: bool = False
     po_number: str | None = None
     # D138: loading and unloading references (the unloading one usually comes after loading).
@@ -3884,6 +3885,7 @@ ORDERS: tuple[_OrderSpec, ...] = (
         incoterm=Incoterm.DAP,
         incoterm_place="Oslo",
         goods_category="medicine",
+        high_value_category=HighValueCategory.PHARMACEUTICALS,
         customs_required=True,
         lines=(_OrderLineSpec("Demo medicine on EUR pallets", "pallet", 8, "2000"),),
         temperature=_TemperatureSpec("5.0", "2.0", "8.0", 15, precool=True, gdp=True),
@@ -3938,7 +3940,7 @@ def _seed_departments(
         for position, name in enumerate(DEPARTMENTS, start=1):
             session.add(Department(name=name, sort_order=position))
             created["departments"] += 1
-    elif not existing.keys() & set(DEPARTMENTS):
+    elif not {name.casefold() for name in existing} & {name.casefold() for name in DEPARTMENTS}:
         _rename_former_departments(session, customers, existing, created)
     session.flush()
     active = {
@@ -4074,6 +4076,7 @@ def _seed_orders(
             incoterm_code=spec.incoterm.value if spec.incoterm else None,
             incoterm_place=spec.incoterm_place,
             goods_category=spec.goods_category,
+            high_value_category=spec.high_value_category,
             customs_required=spec.customs_required,
             note_internal=spec.note_internal,
         )

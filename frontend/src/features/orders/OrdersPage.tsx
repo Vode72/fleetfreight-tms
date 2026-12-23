@@ -491,7 +491,7 @@ function DepartmentFilter({ value, onChange }: { value: string; onChange: (value
       >
         <option value="">{t("orders.filters.all")}</option>
         {/* a filter from the URL stays chosen while the names are not here */}
-        {!known && <option value={value}>{state.status === "loading" ? t("departments.loading") : value}</option>}
+        {!known && <option value={value}>{state.status === "loading" ? t("departments.loading") : t("orders.filters.departmentUnknown")}</option>}
         {departments.map((d) => (
           <option key={d.id} value={d.id}>
             {d.archived_at ? `${d.name} (${t("orders.archived")})` : d.name}

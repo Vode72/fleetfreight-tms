@@ -11,6 +11,10 @@ from domain.directions import DIRECTION_ENDS, OrderDirection, order_direction
         ("FI", "FI", OrderDirection.DOMESTIC),
         ("DE", "DE", OrderDirection.FOREIGN),  # neither end in the home country
         ("SE", "DE", OrderDirection.FOREIGN),
+        ("FI", "AX", OrderDirection.DOMESTIC),  # Åland is part of Finland
+        ("AX", "FI", OrderDirection.DOMESTIC),
+        ("AX", "AX", OrderDirection.DOMESTIC),
+        ("AX", "SE", OrderDirection.EXPORT),
         (None, "FI", None),
         ("FI", None, None),
         (None, None, None),

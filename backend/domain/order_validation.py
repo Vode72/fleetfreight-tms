@@ -61,7 +61,7 @@ from domain.load_metrics import (
     non_positive_fields,
     suggest_load_type,
 )
-from domain.order_states import OrderStatus, can_transition
+from domain.order_states import PRE_ORDER_STATES, OrderStatus
 from domain.orders import (
     CURRENCY_PATTERN,
     TRANSPORT_CATEGORIES,
@@ -747,7 +747,7 @@ def validate_for_confirmation(
                 "department_id",
             )
         )
-    elif order.department_archived and can_transition(order.status, OrderStatus.OPEN):
+    elif order.department_archived and order.status in PRE_ORDER_STATES:
         # A confirmed order keeps its archived department (D72); it is moved when needed.
         findings.append(
             Finding(

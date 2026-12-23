@@ -92,6 +92,9 @@ describe("departments (D148)", () => {
 
     await userEvent.click(screen.getByRole("button", { name: "Move Demo A down" }));
     expect(await screen.findByRole("alert")).toHaveTextContent(en.registers.errors.departmentsChanged);
+    await waitFor(() => {
+      expect(screen.getByRole("button", { name: "Move Demo A down" })).toHaveFocus();
+    });
 
     await userEvent.type(screen.getByLabelText(en.registers.search), "demo b");
     await waitFor(() => {

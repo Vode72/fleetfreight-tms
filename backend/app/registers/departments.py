@@ -97,8 +97,14 @@ def _locked(session: Session, department_id: UUID) -> Department:
     return row
 
 
+def _lock_list(session: Session) -> None:
+    """One writer at a time: the name check and the next position read the other rows."""
+    session.execute(select(func.pg_advisory_xact_lock(func.hashtext("departments"))))
+
+
 def _check_name(session: Session, name: str, own_id: UUID | None = None) -> None:
     """The same name in other letter case is the same department for the reader."""
+    _lock_list(session)
     query = select(Department).where(func.lower(Department.name) == func.lower(name))
     if own_id is not None:
         query = query.where(Department.id != own_id)
@@ -111,6 +117,7 @@ def _check_name(session: Session, name: str, own_id: UUID | None = None) -> None
 
 
 def _next_position(session: Session) -> int:
+    _lock_list(session)
     last = session.scalar(
         select(func.max(Department.sort_order)).where(Department.archived_at.is_(None))
     )

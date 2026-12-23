@@ -357,7 +357,7 @@
       "restoreTitle": "Palautetaanko {{label}}?",
       "archiveText": "Rivi piilotetaan listoista ja valinnoista. Historia, vanhat tripit ja raportit säilyttävät sen. Voit palauttaa sen myöhemmin.",
       "restoreText": "Rivi palaa listoihin ja valintoihin.",
-      "archiveDepartmentText": "Osasto poistuu valinnoista eikä sitä enää ehdoteta. Vahvistetut orderit säilyttävät sen. Luonnokselle, jolla osasto on, pitää valita toinen osasto ennen vahvistusta. Voit palauttaa osaston myöhemmin.",
+      "archiveDepartmentText": "Osasto poistuu valinnoista eikä sitä enää ehdoteta. Vahvistetut orderit säilyttävät sen. Vahvistamattomalle orderille, jolla osasto on, pitää valita toinen osasto ennen vahvistusta. Voit palauttaa osaston myöhemmin.",
       "restoreDepartmentText": "Osasto palaa valintoihin listan viimeiseksi."
     },
     "errors": {
@@ -538,6 +538,7 @@
       "pickupTo": "Asti",
       "includeClosed": "Näytä laskutetut, perutut ja hylätyt",
       "department": "Osasto",
+      "departmentUnknown": "Tuntematon osasto",
       "departmentNone": "Ei osastoa",
       "direction": "Suunta"
     },
@@ -911,7 +912,7 @@
       "min_internal_height_not_positive": "Sisäkorkeuden on oltava suurempi kuin nolla",
       "incoterm_place_without_code": "Toimitusehdon paikka vaatii toimitusehdon",
       "missing_department": "Osasto puuttuu",
-      "no_departments": "Käytössä olevia osastoja ei ole: orderia ei voi vahvistaa ilman osastoa",
+      "no_departments": "Käytössä olevia osastoja ei ole: orderia ei voi vahvistaa ilman osastoa. Pyydä ylläpitäjää lisäämään osasto",
       "missing_line_weight": "Rivin paino puuttuu",
       "missing_line_description": "Rivin kuvaus puuttuu",
       "missing_line_package": "Rivin pakkaustyyppi tai lavatyyppi puuttuu (lavatyyppi Muu vaatii pakkaustyypin)",
@@ -922,7 +923,7 @@
       "shipper_missing": "Lähettäjä puuttuu",
       "consignee_missing": "Vastaanottaja puuttuu",
       "archived_department": "Osasto on arkistoitu: valitse toinen osasto",
-      "line_ldm_missing": "Rivillä on vain tilavuus: lavametrit puuttuvat, eikä rivi ole mukana lavametrien summassa"
+      "line_ldm_missing": "LDM puuttuu: rivillä on vain tilavuus, eikä rivi ole mukana LDM-summassa. Anna LDM tai määrä ja mitat"
     },
     "findingDetail": {
       "payerPartyMissing": "{{term}}: orderilta puuttuu {{party}}",

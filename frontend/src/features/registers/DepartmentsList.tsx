@@ -50,14 +50,19 @@ export function DepartmentsList() {
     ids.splice(from + step, 0, id);
     setMoving(true);
     setError(null);
+    focusAfterMove.current = { id, step };
     try {
       const result = await api.PUT("/departments/order", { body: { department_ids: ids } });
-      if (result.data) focusAfterMove.current = { id, step };
-      else setError(saveFailure(result.response.status, result.error).message);
+      if (!result.data) setError(saveFailure(result.response.status, result.error).message);
     } catch {
       setError("registers.errors.saveFailed");
     }
     setMoving(false);
+    edit.saved();
+  };
+
+  const saved = () => {
+    setError(null);
     edit.saved();
   };
 
@@ -128,7 +133,7 @@ export function DepartmentsList() {
         <DepartmentForm
           departmentId={edit.editing === "new" ? null : edit.editing}
           currentName={loaded.rows.find((row) => row.id === edit.editing)?.name ?? ""}
-          onSaved={edit.saved}
+          onSaved={saved}
           onClose={() => {
             edit.setEditing(null);
           }}

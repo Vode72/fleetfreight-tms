@@ -10,8 +10,9 @@ here for a single order.
 
 from enum import StrEnum
 
-# The company's own country (one in v1).
-HOME_COUNTRY = "FI"
+# The company's own country (one in v1). Åland has its own country code in the places but is part
+# of Finland; its tax border is a customs matter (D48), not a direction.
+HOME_COUNTRIES: frozenset[str] = frozenset({"FI", "AX"})
 
 
 class OrderDirection(StrEnum):
@@ -36,5 +37,5 @@ def order_direction(
     """The direction, or None while a place is missing."""
     if pickup_country is None or delivery_country is None:
         return None
-    ends = (pickup_country == HOME_COUNTRY, delivery_country == HOME_COUNTRY)
+    ends = (pickup_country in HOME_COUNTRIES, delivery_country in HOME_COUNTRIES)
     return next(direction for direction, value in DIRECTION_ENDS.items() if value == ends)

@@ -357,7 +357,7 @@
       "restoreTitle": "Restore {{label}}?",
       "archiveText": "The row is hidden from lists and choices. History, old trips and reports keep it. You can restore it later.",
       "restoreText": "The row returns to lists and choices.",
-      "archiveDepartmentText": "The department leaves the choices and is no longer suggested. Confirmed orders keep it. A draft in it needs another department before it can be confirmed. You can restore the department later.",
+      "archiveDepartmentText": "The department leaves the choices and is no longer suggested. Confirmed orders keep it. An unconfirmed order in it needs another department before it can be confirmed. You can restore the department later.",
       "restoreDepartmentText": "The department returns to the choices, last in the list."
     },
     "errors": {
@@ -538,6 +538,7 @@
       "pickupTo": "To",
       "includeClosed": "Show invoiced, cancelled and rejected",
       "department": "Department",
+      "departmentUnknown": "Unknown department",
       "departmentNone": "No department",
       "direction": "Direction"
     },
@@ -911,7 +912,7 @@
       "min_internal_height_not_positive": "The minimum internal height must be greater than zero",
       "incoterm_place_without_code": "A delivery terms place needs a delivery term",
       "missing_department": "Department is missing",
-      "no_departments": "There are no departments in use: an order cannot be confirmed without one",
+      "no_departments": "There are no departments in use: an order cannot be confirmed without one. Ask an administrator to add one",
       "missing_line_weight": "Line weight is missing",
       "missing_line_description": "Line description is missing",
       "missing_line_package": "Line package type or pallet type is missing (pallet type Other needs a package type)",
@@ -922,7 +923,7 @@
       "shipper_missing": "Shipper is missing",
       "consignee_missing": "Consignee is missing",
       "archived_department": "The department is archived: choose another one",
-      "line_ldm_missing": "The line has only a volume: its LDM is missing and is not in the LDM total"
+      "line_ldm_missing": "LDM is missing: the line has only a volume and is not in the LDM total. Enter the LDM, or the quantity and dimensions"
     },
     "findingDetail": {
       "payerPartyMissing": "{{term}}: the order has no {{party}}",
@@ -1097,7 +1098,7 @@
       "export": "Export",
       "import": "Import",
       "domestic": "Domestic",
-      "foreign": "Cross-trade"
+      "foreign": "Outside Finland"
     }
   },
   "departments": {
