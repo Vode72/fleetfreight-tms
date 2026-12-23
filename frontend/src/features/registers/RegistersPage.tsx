@@ -1,12 +1,14 @@
 import { useTranslation } from "react-i18next";
 
 import { Tabs } from "../../layout/Tabs";
+import { DepartmentsList } from "./DepartmentsList";
 import { LoadUnitsList, TerminalsList, TrucksList } from "./RegisterLists";
 import "./registers.css";
 
 /**
- * Rekisterinäkymät: lists of trucks, load units and terminals. Admins and planners add and edit
- * trucks and terminals and archive or restore rows of all three (D72); the load unit form comes later.
+ * Rekisterinäkymät: lists of trucks, load units, terminals and departments. Admins and planners
+ * add and edit equipment and terminals; departments are maintained by admins (D148). Rows are
+ * archived and restored, not deleted (D72).
  */
 export function RegistersPage() {
   const { t } = useTranslation();
@@ -20,6 +22,7 @@ export function RegistersPage() {
           { id: "trucks", label: t("registers.tabs.trucks"), panel: <TrucksList /> },
           { id: "load-units", label: t("registers.tabs.loadUnits"), panel: <LoadUnitsList /> },
           { id: "terminals", label: t("registers.tabs.terminals"), panel: <TerminalsList /> },
+          { id: "departments", label: t("registers.tabs.departments"), panel: <DepartmentsList /> },
         ]}
       />
     </>

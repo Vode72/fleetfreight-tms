@@ -15,6 +15,7 @@ from uuid import UUID
 from pydantic import AfterValidator, BaseModel, BeforeValidator, ConfigDict, Field
 
 from domain.departments import DepartmentSource
+from domain.directions import OrderDirection
 from domain.holds import HoldCategory, HoldOrigin, HoldType
 from domain.load_metrics import LoadMetrics
 from domain.locations import LocationType
@@ -516,6 +517,9 @@ class OrderListItem(BaseModel):
     load_type: LoadType | None
     customer_id: UUID
     customer_name: str
+    # D141: the department (archived ones keep their name) and the derived direction.
+    department: NamedRef | None
+    direction: OrderDirection | None
     customer_reference: str | None
     po_number: str | None
     pickup_reference: str | None

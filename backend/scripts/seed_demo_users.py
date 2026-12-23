@@ -32,7 +32,7 @@ DEMO_USERS: tuple[tuple[str, Role], ...] = (
 
 # D141: the planner's own department (scripts.seed_demo_data creates the departments).
 DEMO_USER_DEPARTMENTS: dict[str, str] = {
-    "planner@demo.example.com": "Pressu, kansainvälinen",
+    "planner@demo.example.com": "Yleisrahti, kansainvälinen",
 }
 
 

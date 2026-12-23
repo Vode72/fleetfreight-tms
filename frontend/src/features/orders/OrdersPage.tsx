@@ -23,8 +23,12 @@ import { useLoad } from "./useLoad";
 type OrderListItem = components["schemas"]["OrderListItem"];
 type OrderPage = components["schemas"]["OrderPage"];
 type LoadType = components["schemas"]["LoadType"];
+type Direction = components["schemas"]["OrderDirection"];
 
 const LOAD_TYPES: readonly LoadType[] = ["FTL", "PTL", "LTL"];
+const DIRECTIONS: readonly Direction[] = ["export", "import", "domestic", "foreign"];
+/** The department filter's value for orders without a department. */
+const NO_DEPARTMENT = "none";
 export const PAGE_SIZE = 50;
 const SEARCH_DELAY_MS = 300;
 
@@ -33,6 +37,9 @@ interface Filters {
   statuses: OrderStatus[];
   customer: CustomerChoice | null;
   loadType: LoadType | "";
+  /** A department's id, `none` or empty for all. */
+  department: string;
+  direction: Direction | "";
   pickup: PickupPreset;
   from: string;
   to: string;
@@ -50,6 +57,8 @@ function readFilters(params: URLSearchParams): Filters {
   const customerId = rawCustomer && UUID.test(rawCustomer) ? rawCustomer : null;
   const pickup = params.get("pickup");
   const loadType = LOAD_TYPES.find((v) => v === params.get("load_type"));
+  const department = params.get("department") ?? "";
+  const direction = DIRECTIONS.find((v) => v === params.get("direction"));
   const offset = Number(params.get("offset"));
   const date = (name: string) => {
     const value = params.get(name) ?? "";
@@ -59,6 +68,8 @@ function readFilters(params: URLSearchParams): Filters {
     statuses: ORDER_STATUSES.filter((s) => params.getAll("status").includes(s)),
     customer: customerId ? { id: customerId, name: params.get("customer_name") ?? customerId } : null,
     loadType: loadType ?? "",
+    department: department === NO_DEPARTMENT || UUID.test(department) ? department : "",
+    direction: direction ?? "",
     pickup: isPickupPreset(pickup) ? pickup : "all",
     from: date("from"),
     to: date("to"),
@@ -76,6 +87,8 @@ function writeFilters(filters: Filters): URLSearchParams {
     params.set("customer_name", filters.customer.name);
   }
   if (filters.loadType) params.set("load_type", filters.loadType);
+  if (filters.department) params.set("department", filters.department);
+  if (filters.direction) params.set("direction", filters.direction);
   if (filters.pickup !== "all") params.set("pickup", filters.pickup);
   if (filters.pickup === "custom") {
     if (filters.from) params.set("from", filters.from);
@@ -118,6 +131,12 @@ export function OrdersPage() {
       ...(filters.statuses.length ? { status: filters.statuses } : {}),
       ...(filters.customer ? { customer_id: filters.customer.id } : {}),
       ...(filters.loadType ? { load_type: filters.loadType } : {}),
+      ...(filters.department === NO_DEPARTMENT
+        ? { without_department: true }
+        : filters.department
+          ? { department_id: filters.department }
+          : {}),
+      ...(filters.direction ? { direction: filters.direction } : {}),
       ...range,
       ...(filters.search ? { search: filters.search } : {}),
       include_closed: filters.includeClosed,
@@ -184,6 +203,18 @@ export function OrdersPage() {
           value={filters.loadType}
           onChange={(loadType) => {
             update({ loadType });
+          }}
+        />
+        <DepartmentFilter
+          value={filters.department}
+          onChange={(department) => {
+            update({ department });
+          }}
+        />
+        <DirectionFilter
+          value={filters.direction}
+          onChange={(direction) => {
+            update({ direction });
           }}
         />
         <PickupFilter
@@ -259,6 +290,15 @@ function useCells() {
       ),
       status: (item: OrderListItem) => <StatusBadge status={item.status} />,
       customer: (item: OrderListItem) => item.customer_name,
+      department: (item: OrderListItem) => (
+        <span className="order-stop">
+          <span>
+            {item.department?.name ?? none}
+            {item.department?.archived && <span className="register-badge">{t("orders.archived")}</span>}
+          </span>
+          <span className="muted">{item.direction ? t(`orders.direction.${item.direction}`) : none}</span>
+        </span>
+      ),
       pickup: (item: OrderListItem) => (
         <span className="order-stop">
           <span>{place(item.pickup)}</span>
@@ -295,6 +335,7 @@ function OrderRows({ items }: { items: OrderListItem[] }) {
   const columns = [
     { id: "status", header: t("orders.columns.status"), cell: cell.status },
     { id: "customer", header: t("orders.columns.customer"), cell: cell.customer },
+    { id: "department", header: t("orders.columns.department"), cell: cell.department },
     { id: "pickup", header: t("orders.columns.pickup"), cell: cell.pickup },
     { id: "delivery", header: t("orders.columns.delivery"), cell: cell.delivery },
     { id: "loadType", header: t("orders.columns.loadType"), cell: cell.loadType },
@@ -416,6 +457,78 @@ function LoadTypeFilter({ value, onChange }: { value: LoadType | ""; onChange: (
         {LOAD_TYPES.map((loadType) => (
           <option key={loadType} value={loadType}>
             {loadType}
+          </option>
+        ))}
+      </select>
+    </div>
+  );
+}
+
+type DepartmentItem = components["schemas"]["DepartmentItem"];
+
+async function loadAllDepartments(signal: AbortSignal): Promise<DepartmentItem[]> {
+  const { data } = await api.GET("/departments", { params: { query: { include_archived: true, limit: 200 } }, signal });
+  if (!data) throw new Error("departments failed");
+  return data.items;
+}
+
+/** Every department, archived ones too: old orders are still found by theirs (D72, D141). */
+function DepartmentFilter({ value, onChange }: { value: string; onChange: (value: string) => void }) {
+  const { t } = useTranslation();
+  const id = useId();
+  const { state, retry } = useLoad("all-departments", loadAllDepartments);
+  const departments = state.status === "ok" ? state.data : [];
+  const known = value === "" || value === NO_DEPARTMENT || departments.some((d) => d.id === value);
+  return (
+    <div className="register-field">
+      <label htmlFor={id}>{t("orders.filters.department")}</label>
+      <select
+        id={id}
+        value={value}
+        onChange={(event) => {
+          onChange(event.target.value);
+        }}
+      >
+        <option value="">{t("orders.filters.all")}</option>
+        {/* a filter from the URL stays chosen while the names are not here */}
+        {!known && <option value={value}>{state.status === "loading" ? t("departments.loading") : t("orders.filters.departmentUnknown")}</option>}
+        {departments.map((d) => (
+          <option key={d.id} value={d.id}>
+            {d.archived_at ? `${d.name} (${t("orders.archived")})` : d.name}
+          </option>
+        ))}
+        <option value={NO_DEPARTMENT}>{t("orders.filters.departmentNone")}</option>
+      </select>
+      {state.status === "error" && (
+        <span role="alert">
+          {t("departments.error")}{" "}
+          <button type="button" onClick={retry}>
+            {t("orders.retry")}
+          </button>
+        </span>
+      )}
+    </div>
+  );
+}
+
+/** Derived from the countries of the places by the server (D141). */
+function DirectionFilter({ value, onChange }: { value: Direction | ""; onChange: (value: Direction | "") => void }) {
+  const { t } = useTranslation();
+  const id = useId();
+  return (
+    <div className="register-field">
+      <label htmlFor={id}>{t("orders.filters.direction")}</label>
+      <select
+        id={id}
+        value={value}
+        onChange={(event) => {
+          onChange(DIRECTIONS.find((v) => v === event.target.value) ?? "");
+        }}
+      >
+        <option value="">{t("orders.filters.all")}</option>
+        {DIRECTIONS.map((direction) => (
+          <option key={direction} value={direction}>
+            {t(`orders.direction.${direction}`)}
           </option>
         ))}
       </select>

@@ -38,6 +38,8 @@ def test_entity_types_follow_d129_and_d130() -> None:
         "node_appointment",
         "customer",
         "carrier",
+        "department",
+        "location",
     }
 
 

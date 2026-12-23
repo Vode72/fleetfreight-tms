@@ -72,6 +72,7 @@ from domain.departments import (
     can_move_department,
     move_reason_required,
 )
+from domain.directions import DIRECTION_ENDS, HOME_COUNTRIES, OrderDirection, order_direction
 from domain.holds import effective_holds_for_order
 from domain.listing import (
     DEFAULT_LIMIT,
@@ -549,6 +550,9 @@ def list_orders(
     order_status: Annotated[list[OrderStatus] | None, Query(alias="status", max_length=12)] = None,
     customer_id: Annotated[UUID | None, Query()] = None,
     load_type: Annotated[LoadType | None, Query()] = None,
+    department_id: Annotated[UUID | None, Query()] = None,
+    without_department: Annotated[bool, Query()] = False,
+    direction: Annotated[OrderDirection | None, Query()] = None,
     pickup_from: Annotated[date | None, Query()] = None,
     pickup_to: Annotated[date | None, Query()] = None,
     search: SearchQuery = None,
@@ -558,14 +562,16 @@ def list_orders(
 ) -> s.OrderPage:
     """Orders with their derived totals (D130). Without a status filter, invoiced, cancelled and
     rejected orders are hidden unless `include_closed`; a delivered order shows (it waits for
-    invoicing, D138). The pickup filter reads the pickup's Earliest date."""
+    invoicing, D138). The pickup filter reads the pickup's Earliest date. The direction is derived
+    from the countries of the places (D141): an order without both places has none."""
     pickup = aliased(Location)
     delivery = aliased(Location)
     query = (
-        select(Order, Customer.name, pickup, delivery)
+        select(Order, Customer.name, pickup, delivery, Department)
         .join(Customer, Customer.id == Order.customer_id)
         .outerjoin(pickup, pickup.id == Order.pickup_location_id)
         .outerjoin(delivery, delivery.id == Order.delivery_location_id)
+        .outerjoin(Department, Department.id == Order.department_id)
     )
     if order_status:
         query = query.where(Order.status.in_([v.value for v in order_status]))
@@ -575,6 +581,18 @@ def list_orders(
         query = query.where(Order.customer_id == customer_id)
     if load_type is not None:
         query = query.where(Order.load_type == load_type.value)
+    if department_id is not None:
+        query = query.where(Order.department_id == department_id)
+    if without_department:
+        query = query.where(Order.department_id.is_(None))
+    if direction is not None:
+        # A missing place has no country: the comparison is NULL and the order is left out.
+        for place, at_home in zip((pickup, delivery), DIRECTION_ENDS[direction], strict=True):
+            query = query.where(
+                place.country.in_(HOME_COUNTRIES)
+                if at_home
+                else place.country.not_in(HOME_COUNTRIES)
+            )
     if pickup_from is not None:
         query = query.where(Order.pickup_earliest_date >= pickup_from)
     if pickup_to is not None:
@@ -620,7 +638,7 @@ def list_orders(
     )
     held = _held_orders(session, [row[0] for row in rows])
     items = []
-    for order, customer_name, pickup_place, delivery_place in rows:
+    for order, customer_name, pickup_place, delivery_place, department in rows:
         data = OrderData(fields={}, lines=[_line_values(line) for line in lines.get(order.id, [])])
         loads = line_loads(data)
         metrics = compute_metrics(loads)
@@ -633,6 +651,11 @@ def list_orders(
                 load_type=order.load_type,
                 customer_id=order.customer_id,
                 customer_name=customer_name,
+                department=_named(department),
+                direction=order_direction(
+                    pickup_place.country if pickup_place is not None else None,
+                    delivery_place.country if delivery_place is not None else None,
+                ),
                 customer_reference=order.customer_reference,
                 po_number=order.po_number,
                 pickup_reference=order.pickup_reference,

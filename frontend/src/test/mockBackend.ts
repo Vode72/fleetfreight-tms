@@ -11,8 +11,8 @@ export const USERS = {
 
 /** Demo departments (D141). */
 export const DEPARTMENTS = [
-  { id: "00000000-0000-4000-8000-0000000000f1", name: "Thermo" },
-  { id: "00000000-0000-4000-8000-0000000000f2", name: "Pressu, kansainvälinen" },
+  { id: "00000000-0000-4000-8000-0000000000f1", name: "Lämpösäädelty, kotimaa" },
+  { id: "00000000-0000-4000-8000-0000000000f2", name: "Yleisrahti, kansainvälinen" },
 ] as const;
 
 export interface RecordedCall {
@@ -75,6 +75,13 @@ export function mockBackend(
       return json(backend.user);
     },
     "GET /lookups/departments": () => json({ items: DEPARTMENTS }),
+    "GET /departments": () =>
+      json({
+        items: DEPARTMENTS.map((d, i) => ({ ...d, sort_order: i + 1, archived_at: null })),
+        total: DEPARTMENTS.length,
+        limit: 200,
+        offset: 0,
+      }),
     "GET /health": () => json({ status: "ok", database: "ok" }),
   };
 

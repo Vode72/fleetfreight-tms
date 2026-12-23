@@ -112,16 +112,16 @@ def test_the_planner_gets_a_department_whichever_seed_runs_first(
         step()
     assert departments() == [
         ("admin", None),
-        ("planner", "Pressu, kansainvälinen"),
+        ("planner", "Yleisrahti, kansainvälinen"),
         ("viewer", None),
     ]
     with test_engine.begin() as conn:
         conn.execute(
             text(
                 "UPDATE users SET department_id = (SELECT id FROM departments"
-                " WHERE name = 'Thermo') WHERE role = 'planner'"
+                " WHERE name = 'Lämpösäädelty, kotimaa') WHERE role = 'planner'"
             )
         )
     users()
     data()
-    assert ("planner", "Thermo") in departments()
+    assert ("planner", "Lämpösäädelty, kotimaa") in departments()

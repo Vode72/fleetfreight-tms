@@ -61,7 +61,7 @@ from domain.load_metrics import (
     non_positive_fields,
     suggest_load_type,
 )
-from domain.order_states import OrderStatus
+from domain.order_states import PRE_ORDER_STATES, OrderStatus
 from domain.orders import (
     CURRENCY_PATTERN,
     TRANSPORT_CATEGORIES,
@@ -142,6 +142,8 @@ class FindingCode(StrEnum):
     # D141: no department on the order; or no active department exists to choose.
     MISSING_DEPARTMENT = "missing_department"
     NO_DEPARTMENTS = "no_departments"
+    # D148: the department of an unconfirmed order has been archived: choose another one.
+    ARCHIVED_DEPARTMENT = "archived_department"
     # D143: what each goods line needs.
     MISSING_LINE_WEIGHT = "missing_line_weight"
     MISSING_LINE_DESCRIPTION = "missing_line_description"
@@ -186,6 +188,8 @@ class FindingCode(StrEnum):
     # `<declared>:<computed>`); a party missing from a goods order.
     FTL_LINE_QUANTITY_MISSING = "ftl_line_quantity_missing"
     LINE_LDM_DEVIATES = "line_ldm_deviates"
+    # D143: only the volume is known, so the line is missing from the LDM total.
+    LINE_LDM_MISSING = "line_ldm_missing"
     SHIPPER_MISSING = "shipper_missing"
     CONSIGNEE_MISSING = "consignee_missing"
 
@@ -216,6 +220,7 @@ _WARNINGS = frozenset(
         FindingCode.CUSTOMER_REFERENCE_MISSING,
         FindingCode.FTL_LINE_QUANTITY_MISSING,
         FindingCode.LINE_LDM_DEVIATES,
+        FindingCode.LINE_LDM_MISSING,
         FindingCode.SHIPPER_MISSING,
         FindingCode.CONSIGNEE_MISSING,
     }
@@ -328,6 +333,7 @@ class OrderInput:
     # D141: whether the order has a department, and whether any active one exists.
     department_set: bool = False
     departments_exist: bool = True
+    department_archived: bool = False
     # D143: the parties of a goods order.
     shipper_set: bool = False
     consignee_set: bool = False
@@ -632,8 +638,11 @@ def _line_required_findings(
         findings.append(Finding(FindingCode.MISSING_LINE_DESCRIPTION, f"{base}.description"))
     if _blank(line.package_type) and load.pallet_type in (None, PalletType.OTHER):
         findings.append(Finding(FindingCode.MISSING_LINE_PACKAGE, f"{base}.package_type"))
-    if line_ldm(load) is None and line_volume_m3(load) is None:
-        findings.append(Finding(FindingCode.MISSING_LINE_SIZE, base))
+    if line_ldm(load) is None:
+        if line_volume_m3(load) is None:
+            findings.append(Finding(FindingCode.MISSING_LINE_SIZE, base))
+        else:
+            findings.append(Finding(FindingCode.LINE_LDM_MISSING, f"{base}.declared_ldm"))
     if load.quantity is None and load_type is not None:
         code = (
             FindingCode.FTL_LINE_QUANTITY_MISSING
@@ -733,6 +742,16 @@ def validate_for_confirmation(
         findings.append(
             Finding(
                 FindingCode.MISSING_DEPARTMENT
+                if order.departments_exist
+                else FindingCode.NO_DEPARTMENTS,
+                "department_id",
+            )
+        )
+    elif order.department_archived and order.status in PRE_ORDER_STATES:
+        # A confirmed order keeps its archived department (D72); it is moved when needed.
+        findings.append(
+            Finding(
+                FindingCode.ARCHIVED_DEPARTMENT
                 if order.departments_exist
                 else FindingCode.NO_DEPARTMENTS,
                 "department_id",

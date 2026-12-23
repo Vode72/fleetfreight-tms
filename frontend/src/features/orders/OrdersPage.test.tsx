@@ -4,7 +4,7 @@ import { describe, expect, it, vi } from "vitest";
 
 import en from "../../i18n/en.json";
 import { PHONE_QUERY, TABLET_QUERY } from "../../layout/useMediaQuery";
-import { empty, json, mockBackend, USERS, type RecordedCall } from "../../test/mockBackend";
+import { DEPARTMENTS, empty, json, mockBackend, USERS, type RecordedCall } from "../../test/mockBackend";
 import { currentLocation, renderApp } from "../../test/renderApp";
 import { CUSTOMER_ID, listItem, ORDER_ID } from "./fixtures";
 import { localIsoDate } from "./pickupRange";
@@ -107,6 +107,65 @@ describe("orders list", () => {
     expect(within(table).getByText(en.orders.status.routed)).toHaveAttribute("data-tone", "status-open");
     expect(within(table).getByText(en.orders.status.in_transit)).toHaveAttribute("data-tone", "status-in-progress");
     expect(within(table).getByText(en.orders.status.rejected)).toHaveAttribute("data-tone", "status-cancelled");
+  });
+
+  it("filters by department and direction, and shows both on the rows (D141)", async () => {
+    const backend = mockBackend({ user: USERS.viewer });
+    const archived = "00000000-0000-4000-8000-0000000000f9";
+    backend.routes["GET /orders"] = (call) =>
+      page([listItem(), { ...DRAFT, department: { id: archived, name: "Demo Old", archived: true }, direction: null }], call);
+    backend.routes["GET /departments"] = () =>
+      json({
+        items: [
+          { id: DEPARTMENTS[0].id, name: DEPARTMENTS[0].name, sort_order: 1, archived_at: null },
+          { id: archived, name: "Demo Old", sort_order: 1, archived_at: "2026-12-01T10:00:00Z" },
+        ],
+        total: 2,
+        limit: 200,
+        offset: 0,
+      });
+    await renderApp("/orders", { backend });
+    const table = await screen.findByRole("table");
+    const [, open, draft] = within(table).getAllByRole("row");
+    expect(open).toHaveTextContent(`Yleisrahti, kansainvälinen${en.orders.direction.export}`);
+    expect(draft).toHaveTextContent(`Demo Old${en.orders.archived}`);
+
+    const department = screen.getByLabelText(en.orders.filters.department);
+    await within(department).findByRole("option", { name: `Demo Old (${en.orders.archived})` });
+    await userEvent.selectOptions(department, archived);
+    await userEvent.selectOptions(screen.getByLabelText(en.orders.filters.direction), "foreign");
+    await waitFor(() => {
+      expect(lastOrderCall(backend).get("department_id")).toBe(archived);
+      expect(lastOrderCall(backend).get("direction")).toBe("foreign");
+    });
+    expect(currentLocation()).toBe(`/orders?department=${archived}&direction=foreign`);
+
+    await userEvent.selectOptions(department, en.orders.filters.departmentNone);
+    await waitFor(() => {
+      expect(lastOrderCall(backend).get("without_department")).toBe("true");
+    });
+    expect(lastOrderCall(backend).has("department_id")).toBe(false);
+  });
+
+  it("names an unknown department in the URL instead of showing its id", async () => {
+    const backend = mockBackend();
+    backend.routes["GET /orders"] = (call) => page([], call);
+    await renderApp("/orders?department=00000000-0000-4000-8000-00000000dead", { backend });
+
+    const option = await screen.findByRole("option", { name: en.orders.filters.departmentUnknown });
+    expect((option as HTMLOptionElement).selected).toBe(true);
+  });
+
+  it("drops malformed filters from the URL and keeps the list when the departments fail", async () => {
+    const backend = mockBackend();
+    backend.routes["GET /orders"] = (call) => page([listItem()], call);
+    backend.routes["GET /departments"] = () => empty(500);
+    await renderApp("/orders?department=x&direction=sideways", { backend });
+
+    expect(await screen.findByRole("table")).toBeInTheDocument();
+    expect(await screen.findByRole("alert")).toHaveTextContent(en.departments.error);
+    expect(lastOrderCall(backend).has("department_id")).toBe(false);
+    expect(lastOrderCall(backend).has("direction")).toBe(false);
   });
 
   it("filters by status, load type, pickup date and search, and keeps the filters in the URL", async () => {

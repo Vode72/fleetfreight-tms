@@ -7,7 +7,7 @@ import { useAuth } from "../../auth/useAuth";
 import { saveFailure } from "./editing";
 import { ConfirmPanel } from "./EditPanel";
 
-export type RegisterKind = "trucks" | "loadUnits" | "terminals";
+export type RegisterKind = "trucks" | "loadUnits" | "terminals" | "departments";
 
 export interface ArchiveTarget {
   kind: RegisterKind;
@@ -27,10 +27,19 @@ export function useCanEditRegisters(): boolean {
   return hasRole(user, ["admin", "planner"]);
 }
 
-/** Terminals are archived by admins only: closing one changes the network (Toni 3.12.2026). */
+/** Departments are the company's structure: only admins add, rename, order and archive them (D148). */
+export function useCanEditDepartments(): boolean {
+  const { user } = useAuth();
+  return hasRole(user, ["admin"]);
+}
+
+/**
+ * Terminals and departments are archived by admins only: closing a terminal changes the network
+ * (Toni 3.12.2026), a department the structure (D148).
+ */
 export function useCanArchive(kind: RegisterKind): boolean {
   const { user } = useAuth();
-  return hasRole(user, kind === "terminals" ? ["admin"] : ["admin", "planner"]);
+  return hasRole(user, kind === "terminals" || kind === "departments" ? ["admin"] : ["admin", "planner"]);
 }
 
 async function send(target: ArchiveTarget) {
@@ -48,6 +57,10 @@ async function send(target: ArchiveTarget) {
       return action === "archive"
         ? api.POST("/terminals/{terminal_id}/archive", { params: { path: { terminal_id: target.id } } })
         : api.POST("/terminals/{terminal_id}/unarchive", { params: { path: { terminal_id: target.id } } });
+    case "departments":
+      return action === "archive"
+        ? api.POST("/departments/{department_id}/archive", { params: { path: { department_id: target.id } } })
+        : api.POST("/departments/{department_id}/unarchive", { params: { path: { department_id: target.id } } });
   }
 }
 
@@ -86,7 +99,7 @@ export function ArchiveDialog({
   return (
     <ConfirmPanel
       title={t(`registers.archive.${verb}Title`, { label: target.label })}
-      text={t(`registers.archive.${verb}Text`)}
+      text={t(target.kind === "departments" ? `registers.archive.${verb}DepartmentText` : `registers.archive.${verb}Text`)}
       confirmLabel={t(`registers.archive.${verb}`)}
       error={error}
       busy={busy}

@@ -39,7 +39,7 @@ export function DepartmentField({ form, set, locked }: { form: OrderForm; set: (
       label={label}
       value={department?.id ?? ""}
       emptyLabel={t("orders.form.departmentSuggest")}
-      options={options.map((d) => ({ value: d.id, label: d.name }))}
+      options={options.map((d) => ({ value: d.id, label: d.archived ? `${d.name} (${t("orders.archived")})` : d.name }))}
       hint={
         <>
           <DepartmentsNotice state={state} retry={retry} />

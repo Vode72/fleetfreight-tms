@@ -24,6 +24,8 @@ export function listItem(overrides: Partial<OrderListItem> = {}): OrderListItem 
     load_type: "PTL",
     customer_id: CUSTOMER_ID,
     customer_name: "Demo Paper Oy",
+    department: { id: "00000000-0000-4000-8000-0000000000f2", name: "Yleisrahti, kansainvälinen", archived: false },
+    direction: "export",
     customer_reference: "DEMO-REF-1001",
     po_number: null,
     pickup_reference: null,
