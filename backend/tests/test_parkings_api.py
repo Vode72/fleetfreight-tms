@@ -2,20 +2,35 @@
 
 import uuid
 from collections.abc import Callable
-from datetime import date, timedelta
+from datetime import UTC, date, datetime, timedelta, tzinfo
 from typing import Any
 
 import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import Engine, text
 
+from app.parkings import router as parkings_router
 from db.models import User
 from domain.roles import Role
 from tests.conftest import PASSWORD
 
 pytestmark = pytest.mark.usefixtures("clean_registers")
 
-TODAY = date.today()
+# A fixed moment when the parkings' day (Europe/Berlin) is already the next one after UTC's, so the
+# tests do not depend on the machine's date or time zone, and prove whose day is used.
+NOW = datetime(2026, 6, 15, 22, 30, tzinfo=UTC)
+TODAY = date(2026, 6, 16)
+
+
+class _FixedClock(datetime):
+    @classmethod
+    def now(cls, tz: tzinfo | None = None) -> datetime:  # type: ignore[override]
+        return NOW.astimezone(tz)
+
+
+@pytest.fixture(autouse=True)
+def fixed_clock(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(parkings_router, "datetime", _FixedClock)
 
 
 def _insert(engine: Engine, table: str, returning: str = "id", **values: Any) -> Any:
@@ -33,6 +48,7 @@ def _parking(
     lon: str | None = None,
     *,
     country: str = "DE",
+    timezone: str = "Europe/Berlin",
     booking_required: bool = False,
     **details: Any,
 ) -> uuid.UUID:
@@ -42,7 +58,7 @@ def _parking(
         type="parking",
         name=name,
         country=country,
-        timezone="Europe/Berlin",
+        timezone=timezone,
         latitude=lat,
         longitude=lon,
         booking_required=booking_required,
@@ -184,6 +200,16 @@ def test_lists_all_active_parkings_by_name(
     assert nowhere["has_coordinates"] is False and nowhere["latitude"] is None
     # Gdańsk's only certificate expired yesterday
     assert body["items"][0]["certificates"] == []
+
+
+def test_the_default_day_is_each_parkings_own(
+    client: TestClient, add_user: Callable[..., User], test_engine: Engine
+) -> None:
+    _parking(test_engine, "Demo Parking Berlin")
+    _parking(test_engine, "Demo Parking Lisboa", country="PT", timezone="Europe/Lisbon")
+    _sign_in(client, add_user)
+    items = client.get("/parkings").json()["items"]
+    assert [i["checked_from"] for i in items] == ["2026-06-16", "2026-06-15"]
 
 
 def test_certificate_filter_either_scheme(
