@@ -1,4 +1,5 @@
 import type { components } from "../../api/schema";
+import { DEPARTMENTS } from "../../test/mockBackend";
 
 /** Demo orders for tests (invented data, rule 5): the D130 example, a paper mill to a German warehouse. */
 
@@ -56,6 +57,9 @@ export function detail(overrides: Partial<OrderDetail> = {}): OrderDetail {
     contact_id: null,
     payer_customer_id: CUSTOMER_ID,
     payer_source: "incoterm",
+    payer_party_customer_id: null,
+    department_id: DEPARTMENTS[1].id,
+    department_source: "customer",
     shipper_customer_id: CUSTOMER_ID,
     consignee_customer_id: CONSIGNEE_ID,
     pickup_location_id: MILL_ID,
@@ -129,6 +133,8 @@ export function detail(overrides: Partial<OrderDetail> = {}): OrderDetail {
     dangerous_goods: [],
     temperature: null,
     names: {
+      department: { id: DEPARTMENTS[1].id, name: DEPARTMENTS[1].name, archived: false },
+      payer_party: null,
       customer: { id: CUSTOMER_ID, name: "Demo Paper Oy", archived: false, po_required: false, customer_reference_required: false, own_company: false },
       contact: null,
       payer: { id: CUSTOMER_ID, name: "Demo Paper Oy", archived: false, po_required: false, customer_reference_required: false, own_company: false },
@@ -170,8 +176,8 @@ export function detail(overrides: Partial<OrderDetail> = {}): OrderDetail {
     },
     findings: [],
     holds: [],
-    payer_suggestion: { customer_id: CUSTOMER_ID, basis: "incoterm", source: "incoterm", incoterm: "DAP", side: "seller", notes: [] },
-    actions: { can_edit: true, editable_fields: null, can_confirm: false, can_cancel: true, can_delete: false, can_copy: true },
+    payer_suggestion: { customer_id: CUSTOMER_ID, customer_name: "Demo Paper Oy", party_id: null, party_name: null, basis: "incoterm", source: "incoterm", incoterm: "DAP", side: "seller", notes: [] },
+    actions: { can_edit: true, editable_fields: null, can_confirm: false, can_cancel: true, can_delete: false, can_copy: true, can_move_department: true, move_reason_required: true },
     ...overrides,
   };
 }

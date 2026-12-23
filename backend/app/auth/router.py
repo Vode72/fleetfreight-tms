@@ -18,7 +18,7 @@ from app.auth.deps import (
     get_password_service,
 )
 from app.config import Settings
-from db.models import AuthSession, User
+from db.models import AuthSession, Department, User
 from db.session import get_session
 from domain.passwords import PasswordService, VerifyResult
 from domain.preferences import validate_language, validate_theme
@@ -44,6 +44,8 @@ class MeResponse(BaseModel):
     role: Role
     theme: str | None = None
     language: str | None = None
+    # D141: the user's own department, suggested on orders; no limit on what the user sees.
+    department_id: UUID | None = None
 
 
 class PreferencesUpdate(BaseModel):
@@ -53,6 +55,7 @@ class PreferencesUpdate(BaseModel):
 
     theme: str | None = None
     language: str | None = None
+    department_id: UUID | None = None
 
     @field_validator("theme")
     @classmethod
@@ -67,7 +70,7 @@ class PreferencesUpdate(BaseModel):
     @model_validator(mode="after")
     def _at_least_one(self) -> Self:
         if not self.model_fields_set:
-            raise ValueError("at least one of theme, language is required")
+            raise ValueError("at least one of theme, language, department_id is required")
         return self
 
 
@@ -78,6 +81,7 @@ def _me_response(user: User) -> MeResponse:
         role=Role(user.role),
         theme=user.theme,
         language=user.language,
+        department_id=user.department_id,
     )
 
 
@@ -207,18 +211,29 @@ def me(ctx: Annotated[AuthContext, Depends(current_context)]) -> MeResponse:
     return _me_response(ctx.user)
 
 
-@router.patch("/me/preferences", response_model=MeResponse)
+@router.patch(
+    "/me/preferences",
+    response_model=MeResponse,
+    responses={422: {"description": "an invalid value, or department_invalid"}},
+)
 def update_preferences(
     body: PreferencesUpdate,
     ctx: Annotated[AuthContext, Depends(current_context)],
     session: Annotated[Session, Depends(get_session)],
 ) -> MeResponse:
-    """Change the signed-in user's own theme and/or language (any role)."""
+    """Change the signed-in user's own theme, language and/or department (any role)."""
     user = ctx.user
     if "theme" in body.model_fields_set:
         user.theme = body.theme
     if "language" in body.model_fields_set:
         user.language = body.language
+    if "department_id" in body.model_fields_set:
+        department = session.get(Department, body.department_id) if body.department_id else None
+        if body.department_id is not None and (
+            department is None or department.archived_at is not None
+        ):
+            raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "department_invalid")
+        user.department_id = body.department_id
     session.add(user)
     session.commit()
     return _me_response(user)

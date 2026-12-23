@@ -16,6 +16,7 @@ from domain.payer import (
     carries_freight_terms,
     freight_terms_for,
     incoterm_payer,
+    party_paid_for,
     suggest_payer,
 )
 
@@ -288,3 +289,78 @@ def test_a_manual_source_without_a_payer_takes_the_suggestion() -> None:
         SHIPPER,
         PayerSource.INCOTERM,
     )
+
+
+# --- D142: the party's paying company, one step
+
+GROUP = uuid.uuid4()
+PARENT = uuid.uuid4()
+
+
+def test_the_partys_paying_company_is_suggested_and_the_terms_follow_the_party() -> None:
+    seller = suggest(incoterm=Incoterm.DAP, invoiced_to={SHIPPER: GROUP})
+    assert (seller.customer_id, seller.party_id) == (GROUP, SHIPPER)
+    assert (seller.basis, seller.side) == (PayerBasis.INCOTERM, PayerSide.SELLER)
+    buyer = suggest(incoterm=Incoterm.FCA, invoiced_to={CONSIGNEE: GROUP})
+    assert (buyer.customer_id, buyer.party_id) == (GROUP, CONSIGNEE)
+    orderer = suggest(orderer_id=SHIPPER, invoiced_to={SHIPPER: GROUP})
+    assert (orderer.customer_id, orderer.party_id) == (GROUP, SHIPPER)
+    assert freight_terms_for(GROUP, SHIPPER, CONSIGNEE, SHIPPER) is FreightTerms.PREPAID
+    assert freight_terms_for(GROUP, SHIPPER, CONSIGNEE, CONSIGNEE) is FreightTerms.COLLECT
+    # without the party (an order from before D142) the terms read as they did
+    assert freight_terms_for(GROUP, SHIPPER, CONSIGNEE) is FreightTerms.THIRD_PARTY
+
+
+def test_only_one_step_is_taken_and_only_for_the_paying_party() -> None:
+    chain = {SHIPPER: GROUP, GROUP: PARENT}
+    assert suggest(incoterm=Incoterm.DAP, invoiced_to=chain).customer_id == GROUP
+    other = suggest(incoterm=Incoterm.DAP, invoiced_to={CONSIGNEE: GROUP})
+    assert (other.customer_id, other.party_id) == (SHIPPER, None)
+    itself = suggest(incoterm=Incoterm.DAP, invoiced_to={SHIPPER: SHIPPER})
+    assert (itself.customer_id, itself.party_id) == (SHIPPER, None)
+
+
+def test_an_internal_order_has_no_paying_company() -> None:
+    own = suggest(orderer_is_own_company=True, invoiced_to={ORDERER: GROUP})
+    assert (own.customer_id, own.party_id, own.basis) == (ORDERER, None, PayerBasis.INTERNAL)
+
+
+def paid_for(payer: uuid.UUID | None, companies: dict[uuid.UUID, uuid.UUID], **changes: object):  # type: ignore[no-untyped-def]
+    return party_paid_for(
+        payer,
+        suggest(invoiced_to=companies, **changes),
+        shipper_id=SHIPPER,
+        consignee_id=CONSIGNEE,
+        orderer_id=ORDERER,
+        invoiced_to=companies,
+    )
+
+
+def test_a_manual_payer_that_is_a_partys_company_pays_for_that_party() -> None:
+    dap = {"incoterm": Incoterm.DAP}
+    assert paid_for(GROUP, {SHIPPER: GROUP}, **dap) == SHIPPER
+    assert paid_for(GROUP, {CONSIGNEE: GROUP}, **dap) == CONSIGNEE
+    # one company for both: the side the Incoterm names
+    both = {SHIPPER: GROUP, CONSIGNEE: GROUP}
+    assert paid_for(GROUP, both, **dap) == SHIPPER
+    assert paid_for(GROUP, both, incoterm=Incoterm.FCA) == CONSIGNEE
+    assert paid_for(PARENT, both, **dap) is None  # a true third party
+    assert paid_for(None, both, **dap) is None
+
+
+def test_a_manual_payer_that_is_a_party_pays_for_itself() -> None:
+    assert paid_for(CONSIGNEE, {SHIPPER: CONSIGNEE}, incoterm=Incoterm.DAP) is None
+    assert paid_for(SHIPPER, {SHIPPER: GROUP}, incoterm=Incoterm.DAP) is None
+
+
+def test_an_orderer_that_is_a_partys_paying_company_pays_for_that_party() -> None:
+    """The group company books the carriage itself: prepaid for its shipper, not a third party."""
+    for party, terms in ((SHIPPER, FreightTerms.PREPAID), (CONSIGNEE, FreightTerms.COLLECT)):
+        companies = {party: ORDERER}
+        suggested = suggest(invoiced_to=companies)
+        assert (suggested.customer_id, suggested.party_id) == (ORDERER, party)
+        assert suggested.basis is PayerBasis.ORDERER
+        assert freight_terms_for(ORDERER, SHIPPER, CONSIGNEE, suggested.party_id) is terms
+        assert paid_for(ORDERER, companies) == party  # the same payer chosen by hand
+    # an orderer that pays for nobody is a third party, as before
+    assert suggest(invoiced_to={}).party_id is None

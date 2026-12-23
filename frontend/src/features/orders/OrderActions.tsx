@@ -2,29 +2,42 @@ import { useId, useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import { ConfirmPanel, EditPanel } from "../registers/EditPanel";
+import { MoveDepartmentPanel } from "./MoveDepartmentPanel";
 import type { OrderDetail } from "./orderForm";
+import type { Problem } from "./problems";
 
-export type ActionName = "confirm" | "copy" | "cancel" | "delete";
+export type ActionName = "confirm" | "copy" | "cancel" | "delete" | "move";
+
+export interface ActionInput {
+  /** The cancellation's or the move's. */
+  reason?: string;
+  /** The department an order is moved to (D141). */
+  departmentId?: string;
+}
 
 /**
- * Orderin toiminnot (D130, D138), shown by `actions`: Muokkaa, Vahvista, Monista, Peruuta and Poista
- * luonnos. The bar sits under the findings panel, so the warnings are read before Vahvista: no
+ * Orderin toiminnot (D130, D138), shown by `actions`: Muokkaa, Vahvista, Monista, Siirrä
+ * osastolle, Peruuta and Poista luonnos. The bar sits under the findings panel, so the warnings are read before Vahvista: no
  * separate acknowledgement, the click is the decision (rule 8). Blocking findings disable it.
  */
 export function OrderActions({
   order,
   busy,
+  problem,
   onEdit,
   onAction,
 }: {
   order: OrderDetail;
   busy: boolean;
+  /** Why the last action was refused. */
+  problem: Problem | null;
   onEdit: () => void;
-  /** Runs the action; `reason` is the cancellation's. Resolves true when it succeeded. */
-  onAction: (action: ActionName, reason?: string) => Promise<boolean>;
+  /** Runs the action. Resolves true when it succeeded. */
+  onAction: (action: ActionName, input?: ActionInput) => Promise<boolean>;
 }) {
   const { t } = useTranslation();
-  const [asking, setAsking] = useState<"cancel" | "delete" | null>(null);
+  const [asking, setAsking] = useState<"cancel" | "delete" | "move" | null>(null);
+  const [moveFailed, setMoveFailed] = useState(false);
   const { actions } = order;
   const blocking = order.findings.filter((f) => f.severity === "blocking").length;
   const warnings = order.findings.filter((f) => f.severity === "warning").length;
@@ -65,6 +78,18 @@ export function OrderActions({
             {t("orders.actions.copy")}
           </button>
         )}
+        {actions.can_move_department && (
+          <button
+            type="button"
+            disabled={busy}
+            onClick={() => {
+              setMoveFailed(false);
+              setAsking("move");
+            }}
+          >
+            {t("orders.actions.move")}
+          </button>
+        )}
         {actions.can_cancel && (
           <button
             type="button"
@@ -95,7 +120,23 @@ export function OrderActions({
             setAsking(null);
           }}
           onConfirm={async (reason) => {
-            if (await onAction("cancel", reason)) setAsking(null);
+            if (await onAction("cancel", { reason })) setAsking(null);
+          }}
+        />
+      )}
+      {asking === "move" && (
+        <MoveDepartmentPanel
+          current={order.names.department}
+          reasonRequired={actions.move_reason_required}
+          problem={moveFailed ? problem : null}
+          busy={busy}
+          onClose={() => {
+            setAsking(null);
+          }}
+          onConfirm={async (input) => {
+            // A refusal keeps the panel, so the reason written is not lost.
+            if (await onAction("move", input)) setAsking(null);
+            else setMoveFailed(true);
           }}
         />
       )}

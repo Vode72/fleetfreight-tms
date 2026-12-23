@@ -45,6 +45,7 @@ def _run(engine: Engine, today: date = TODAY) -> dict[str, int]:
 def test_seed_is_idempotent(test_engine: Engine) -> None:
     first = _run(test_engine)
     tables = (
+        "departments",
         "customers",
         "customer_references",
         "contacts",
@@ -104,7 +105,7 @@ def test_seed_content(test_engine: Engine) -> None:
         q("SELECT count(*) FROM customers WHERE type = 'own_company' AND name = 'Demo Freight Oy'")
         == 1
     )
-    assert q("SELECT count(*) FROM customers WHERE type = 'customer'") == 10
+    assert q("SELECT count(*) FROM customers WHERE type = 'customer'") == 11
     assert q("SELECT count(*) FROM customers WHERE pallet_exchange_agreed") == 1
     assert 3 <= q("SELECT count(*) FROM carriers") <= 4
     assert q("SELECT count(*) FROM carriers WHERE type = 'own'") == 1
@@ -1933,18 +1934,18 @@ def test_the_demo_orders_show_each_payer_basis(test_engine: Engine) -> None:
     ) == [
         ("DEMO-REF-1001", "Demo Paper Oy", "DAP", "Hamburg", "2020"),
         ("DEMO-REF-1003", "Demo Konepaja Oy", "FCA", "Tampere", "2020"),
-        ("DEMO-REF-1004", "Demo Meijeri Oy", None, None, "2020"),
+        ("DEMO-REF-1004", "Demo Meijeri Konserni Oy", None, None, "2020"),
         ("DEMO-REF-1006", "Demo Huolinta Oy", "DAP", "Oslo", "2020"),
     ]
     # D140 (21.12.2026): the freight terms follow the final payer; the forwarder is a third party
     from domain.payer import freight_terms_for
 
     terms = {
-        str(r[0]): freight_terms_for(r[1], r[2], r[3])  # type: ignore[arg-type]
+        str(r[0]): freight_terms_for(r[1], r[2], r[3], r[4])  # type: ignore[arg-type]
         for r in _rows(
             test_engine,
             "SELECT customer_reference, payer_customer_id, shipper_customer_id,"
-            " consignee_customer_id FROM orders",
+            " consignee_customer_id, payer_party_customer_id FROM orders",
         )
     }
     assert {ref: t.value if t else None for ref, t in terms.items()} == {
@@ -2093,4 +2094,56 @@ def test_the_demo_snapshots_hold_the_extended_values(test_engine: Engine) -> Non
         20,
         "8.00",
         "14800.00",
+    )
+
+
+def test_departments_and_the_paying_company(test_engine: Engine) -> None:
+    """D141, D142: every confirmed demo order has its department, and the group company pays for
+    the dairy with the dairy's own freight terms."""
+    _run(test_engine)
+    assert _rows(test_engine, "SELECT name FROM departments ORDER BY sort_order") == [
+        ("Thermo",),
+        ("Pressu, kansainvälinen",),
+        ("Pressu, kotimaa",),
+    ]
+    assert _rows(
+        test_engine,
+        "SELECT o.customer_reference, d.name, o.department_source FROM orders o"
+        " LEFT JOIN departments d ON d.id = o.department_id ORDER BY o.customer_reference",
+    ) == [
+        ("DEMO-REF-1001", "Pressu, kansainvälinen", "customer"),
+        ("DEMO-REF-1002", None, None),
+        ("DEMO-REF-1003", "Pressu, kotimaa", "customer"),
+        ("DEMO-REF-1004", "Thermo", "customer"),
+        ("DEMO-REF-1005", "Pressu, kotimaa", "customer"),
+        ("DEMO-REF-1006", "Pressu, kansainvälinen", "customer"),
+    ]
+    assert _rows(
+        test_engine,
+        "SELECT o.customer_reference, p.name FROM orders o"
+        " JOIN customers p ON p.id = o.payer_party_customer_id",
+    ) == [("DEMO-REF-1004", "Demo Meijeri Oy")]
+    # a database from before D141: the empty customer values are filled in, a changed one is kept
+    with test_engine.begin() as conn:
+        conn.execute(text("UPDATE orders SET department_id = NULL, department_source = NULL"))
+        conn.execute(
+            text(
+                "UPDATE customers SET invoice_customer_id = NULL, default_department_id ="
+                " CASE WHEN name = 'Demo Paper Oy' THEN"
+                " (SELECT id FROM departments WHERE name = 'Thermo') END"
+            )
+        )
+    _run(test_engine)
+    assert _rows(
+        test_engine,
+        "SELECT c.name, d.name FROM customers c JOIN departments d"
+        " ON d.id = c.default_department_id WHERE c.name IN ('Demo Paper Oy', 'Demo Pharma Oy')"
+        " ORDER BY c.name",
+    ) == [("Demo Paper Oy", "Thermo"), ("Demo Pharma Oy", "Thermo")]
+    assert (
+        _count(
+            test_engine,
+            "SELECT count(*) FROM customers WHERE invoice_customer_id IS NOT NULL",
+        )
+        == 1
     )

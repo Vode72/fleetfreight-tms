@@ -3,6 +3,7 @@ import { useTranslation } from "react-i18next";
 
 import { api } from "../../api/client";
 import type { components } from "../../api/schema";
+import en from "../../i18n/en.json";
 import { entityLabel, fieldLabel } from "./labels";
 import { useLoad } from "./useLoad";
 
@@ -11,6 +12,8 @@ type HistoryPage = components["schemas"]["HistoryPage"];
 type HistoryEntry = components["schemas"]["HistoryEntry"];
 
 const PAGE = 20;
+/** Whether a stored value has a text in the table. */
+const isSource = <K extends string>(table: Record<K, string>, raw: unknown): raw is K => typeof raw === "string" && Object.hasOwn(table, raw);
 /** The API's largest page (domain/listing.MAX_LIMIT). */
 const MAX_LIMIT = 200;
 
@@ -38,15 +41,20 @@ export function OrderHistory({ order }: { order: OrderDetail }) {
   // updated_at in the key reloads the history after the order changes.
   const { state, retry } = useLoad(`${order.id}|${order.updated_at}|${String(limit)}`, loader);
 
+  const historyNames = state.status === "ok" ? state.data.names : undefined;
   const knownNames = useMemo(() => {
     const map = new Map<string, string>();
     for (const ref of Object.values(order.names)) if (ref) map.set(ref.id, ref.name);
+    // Former departments and customers are named by the history itself (D141, D142).
+    for (const [id, name] of Object.entries(historyNames ?? {})) map.set(id, name);
     return map;
-  }, [order.names]);
+  }, [order.names, historyNames]);
 
-  const value = (raw: unknown): string => {
+  const value = (raw: unknown, field: string | null): string => {
     if (raw === null || raw === undefined || raw === "") return t("orders.detail.history.empty_value");
     if (typeof raw === "boolean") return raw ? t("orders.detail.yes") : t("orders.detail.no");
+    if (field === "department_source" && isSource(en.orders.departmentSource, raw)) return t(`orders.departmentSource.${raw}`);
+    if (field === "payer_source" && isSource(en.orders.payerSource, raw)) return t(`orders.payerSource.${raw}`);
     if (typeof raw === "string") return knownNames.get(raw) ?? raw;
     if (typeof raw === "number") return String(raw);
     return JSON.stringify(raw);
@@ -58,7 +66,8 @@ export function OrderHistory({ order }: { order: OrderDetail }) {
     if (entry.action === "delete") return t("orders.detail.history.deleted", { entity });
     const field = entry.field ? fieldLabel(t, entry.field) : entity;
     const prefix = entry.entity_type === "order" ? field : `${entity}: ${field}`;
-    return t("orders.detail.history.changed", { field: prefix, old: value(entry.old_value), new: value(entry.new_value) });
+    const change = t("orders.detail.history.changed", { field: prefix, old: value(entry.old_value, entry.field), new: value(entry.new_value, entry.field) });
+    return entry.reason ? `${change} · ${t("orders.detail.history.reason", { reason: entry.reason })}` : change;
   };
 
   if (state.status === "loading")

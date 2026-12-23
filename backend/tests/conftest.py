@@ -168,7 +168,7 @@ REGISTER_TABLES = (
     " line_route_stops, line_routes, vessel_adr_classes, vessels, line_operators,"
     " equipment_qualifications, compartments, reefer_evaporators, reefer_units, load_units,"
     " dollies, trucks, driver_qualifications, drivers, carrier_rates, carriers, locations,"
-    " customers"
+    " customers, departments"  # departments reaches users too: use before creating any
 )
 
 

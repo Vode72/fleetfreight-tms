@@ -1,4 +1,6 @@
+import uuid
 from collections.abc import Callable
+from datetime import UTC, datetime
 
 import pytest
 from fastapi import FastAPI
@@ -9,6 +11,7 @@ from sqlalchemy.exc import IntegrityError
 from db.models import User
 from domain.roles import Role
 from tests.conftest import CSRF_HEADERS, PASSWORD
+from tests.test_registers_db import _insert
 
 URL = "/auth/me/preferences"
 
@@ -42,6 +45,7 @@ def test_any_role_can_patch_own_preferences(
         "role": role.value,
         "theme": "control-dark",
         "language": "fi",
+        "department_id": None,
     }
     assert client.get("/auth/me").json() == response.json()
 
@@ -113,3 +117,24 @@ def test_database_rejects_invalid_values(
     for column, value in (("theme", "neon"), ("language", "sv")):
         with pytest.raises(IntegrityError), test_engine.begin() as conn:
             conn.execute(text(f"UPDATE users SET {column} = :v"), {"v": value})
+
+
+def test_the_own_department_is_set_and_cleared(
+    client: TestClient, add_user: Callable[..., User], test_engine: Engine
+) -> None:
+    """D141: any role sets its own department; an archived or unknown one is refused."""
+    name = f"Demo {uuid.uuid4().hex[:8]}"
+    active = _insert(test_engine, "departments", name=name)
+    archived = _insert(
+        test_engine, "departments", name=f"{name} old", archived_at=datetime(2026, 1, 1, tzinfo=UTC)
+    )
+    add_user(role=Role.VIEWER)
+    _login(client, "planner@demo.example.com")
+    client.patch(URL, json={"theme": "control-dark"})
+    body = client.patch(URL, json={"department_id": str(active)}).json()
+    assert (body["department_id"], body["theme"]) == (str(active), "control-dark")
+    for bad in (archived, uuid.uuid4()):
+        refused = client.patch(URL, json={"department_id": str(bad)})
+        assert (refused.status_code, refused.json()["detail"]) == (422, "department_invalid")
+    assert client.get("/auth/me").json()["department_id"] == str(active)
+    assert client.patch(URL, json={"department_id": None}).json()["department_id"] is None

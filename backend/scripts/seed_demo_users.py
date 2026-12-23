@@ -16,7 +16,7 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from app.auth.service import revoke_all_sessions
 from app.config import ENV_FILES, get_settings
-from db.models import User
+from db.models import Department, User
 from db.session import get_engine
 from domain.passwords import PasswordService
 from domain.roles import Role
@@ -30,11 +30,31 @@ DEMO_USERS: tuple[tuple[str, Role], ...] = (
     ("viewer@demo.example.com", Role.VIEWER),
 )
 
+# D141: the planner's own department (scripts.seed_demo_data creates the departments).
+DEMO_USER_DEPARTMENTS: dict[str, str] = {
+    "planner@demo.example.com": "Pressu, kansainvälinen",
+}
+
 
 class _SeedSettings(BaseSettings):
     model_config = SettingsConfigDict(env_file=ENV_FILES, extra="ignore")
 
     demo_password: str | None = None
+
+
+def assign_demo_departments(session: Session) -> int:
+    """Give the demo users without a department theirs, once both rows exist. Both seeds call
+    this, so their order does not matter; a user's own choice is kept. Returns the changes."""
+    changed = 0
+    for raw_email, name in DEMO_USER_DEPARTMENTS.items():
+        user = session.scalar(select(User).where(User.email == normalize_email(raw_email)))
+        department = session.scalar(
+            select(Department).where(Department.name == name, Department.archived_at.is_(None))
+        )
+        if user is not None and department is not None and user.department_id is None:
+            user.department_id = department.id
+            changed += 1
+    return changed
 
 
 def seed_demo_users(session: Session, password: str, passwords: PasswordService) -> list[str]:
@@ -73,6 +93,8 @@ def seed_demo_users(session: Session, password: str, passwords: PasswordService)
         if revoke:
             revoke_all_sessions(session, user.id)
         report.append(f"{email}: {'updated' if changed else 'unchanged'}")
+    session.flush()
+    assign_demo_departments(session)
     session.commit()
     return report
 

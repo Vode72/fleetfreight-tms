@@ -32,6 +32,7 @@ from db.models import (
     Contact,
     Customer,
     DangerousGood,
+    Department,
     Hold,
     Location,
     Order,
@@ -58,11 +59,19 @@ from db.orders import (
     line_loads,
     load_order_data,
     lock_order,
+    move_order_department,
     payer_suggestion,
     replace_order,
 )
 from db.session import get_session
 from domain.audit import AuditEntityType
+from domain.departments import (
+    DepartmentReasonRequired,
+    DepartmentSource,
+    DepartmentUnchanged,
+    can_move_department,
+    move_reason_required,
+)
 from domain.holds import effective_holds_for_order
 from domain.listing import (
     DEFAULT_LIMIT,
@@ -83,6 +92,7 @@ from domain.load_metrics import (
 from domain.money import cents_to_decimal, decimal_to_cents
 from domain.order_states import (
     ALL_FIELDS,
+    DEPARTMENT_FIELD,
     TERMINAL_STATES,
     DeletionBlocked,
     ForbiddenTransition,
@@ -178,7 +188,12 @@ def _writing(session: Session) -> Iterator[None]:
                 "target": error.target.value,
             },
         ) from error
-    except ReasonRequired as error:
+    except DepartmentUnchanged as error:
+        session.rollback()
+        raise HTTPException(
+            status.HTTP_422_UNPROCESSABLE_CONTENT, DepartmentUnchanged.code
+        ) from error
+    except (ReasonRequired, DepartmentReasonRequired) as error:
         session.rollback()
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "reason_required") from error
     except ReferenceInvalid as error:
@@ -209,6 +224,13 @@ def _writing(session: Session) -> Iterator[None]:
 
 # --- mapping (shapes only, no rules) -----------------------------------------------------------
 
+# A PUT that leaves these out keeps the stored value instead of the new order's default (D99),
+# and a pair only together: the payer and its source (D142: a changed customer card must not
+# reach a confirmed order through a save that names no payer), the department and its (D141).
+_KEPT_WHEN_LEFT_OUT = frozenset(
+    {"pickup_instruction_visibility", "delivery_instruction_visibility"}
+)
+_DEPARTMENT_FIELDS = frozenset({"department_id", "department_source"})
 _WINDOW_PARTS = ("earliest_date", "earliest_time", "latest_date", "latest_time")
 
 
@@ -216,6 +238,9 @@ def _to_data(body: s.OrderIn) -> OrderData:
     values = body.model_dump(
         exclude={"pickup", "delivery", "declared_value", "lines", "dangerous_goods", "temperature"}
     )
+    # A department without its source is the user's choice: never dropped silently (D141).
+    if body.department_id is not None and body.department_source is None:
+        values["department_source"] = DepartmentSource.MANUAL
     for prefix, window in (("pickup", body.pickup), ("delivery", body.delivery)):
         for part in _WINDOW_PARTS:
             values[f"{prefix}_{part}"] = getattr(window, part)
@@ -241,7 +266,7 @@ def _window(order: Order, prefix: str) -> s.WindowOut:
     return s.WindowOut(**{part: getattr(order, f"{prefix}_{part}") for part in _WINDOW_PARTS})
 
 
-def _actions(current: OrderStatus) -> s.Actions:
+def _actions(current: OrderStatus, department_id: UUID | None) -> s.Actions:
     fields = editable_fields(current)
     return s.Actions(
         can_edit=bool(fields),
@@ -250,6 +275,8 @@ def _actions(current: OrderStatus) -> s.Actions:
         can_cancel=can_transition(current, OrderStatus.CANCELLED),
         can_delete=is_deletable(current),
         can_copy=True,
+        can_move_department=can_move_department(current),
+        move_reason_required=(can_move_department(current) and move_reason_required(department_id)),
     )
 
 
@@ -281,7 +308,10 @@ def _detail(session: Session, order: Order) -> s.OrderDetail:
         **{name: getattr(order, name) for name in _DETAIL_COLUMNS},
         freight_terms=(
             freight_terms_for(
-                order.payer_customer_id, order.shipper_customer_id, order.consignee_customer_id
+                order.payer_customer_id,
+                order.shipper_customer_id,
+                order.consignee_customer_id,
+                order.payer_party_customer_id,
             )
             if carries_freight_terms(suggestion)
             else None
@@ -350,6 +380,9 @@ def _detail(session: Session, order: Order) -> s.OrderDetail:
         ],
         payer_suggestion=s.PayerSuggestionOut(
             customer_id=suggestion.customer_id,
+            customer_name=_customer_name(session, suggestion.customer_id),
+            party_id=suggestion.party_id,
+            party_name=_customer_name(session, suggestion.party_id),
             basis=suggestion.basis,
             source=suggestion.source,
             incoterm=suggestion.incoterm,
@@ -359,11 +392,16 @@ def _detail(session: Session, order: Order) -> s.OrderDetail:
             ],
         ),
         names=_names(session, order),
-        actions=_actions(current),
+        actions=_actions(current, order.department_id),
     )
 
 
-def _named(row: Contact | None) -> s.NamedRef | None:
+def _customer_name(session: Session, customer_id: UUID | None) -> str | None:
+    row = session.get(Customer, customer_id) if customer_id else None
+    return row.name if row is not None else None
+
+
+def _named(row: Contact | Department | None) -> s.NamedRef | None:
     if row is None:
         return None
     return s.NamedRef(id=row.id, name=row.name, archived=row.archived_at is not None)
@@ -415,6 +453,10 @@ def _names(session: Session, order: Order) -> s.OrderNames:
         customer=orderer,
         contact=_named(session.get(Contact, order.contact_id)) if order.contact_id else None,
         payer=customer(order.payer_customer_id),
+        payer_party=customer(order.payer_party_customer_id),
+        department=(
+            _named(session.get(Department, order.department_id)) if order.department_id else None
+        ),
         shipper=customer(order.shipper_customer_id),
         consignee=customer(order.consignee_customer_id),
         pickup_location=place(order.pickup_location_id),
@@ -433,6 +475,9 @@ _DETAIL_COLUMNS = (
     "contact_id",
     "payer_customer_id",
     "payer_source",
+    "payer_party_customer_id",
+    "department_id",
+    "department_source",
     "shipper_customer_id",
     "consignee_customer_id",
     "pickup_location_id",
@@ -680,7 +725,16 @@ def replace(
     left out are removed. Saved only if `expected_updated_at` is the current version."""
     with _writing(session):
         order = _locked(session, order_id, body.expected_updated_at)
-        replace_order(session, order, _to_data(body), changed_by=ctx.user.id, today=_today())
+        data = _to_data(body)
+        given = body.model_fields_set
+        left_out = set(_KEPT_WHEN_LEFT_OUT - given)
+        if "payer_source" not in given:
+            left_out |= {"payer_source"} | ({"payer_customer_id"} - given)
+        if not _DEPARTMENT_FIELDS & given:
+            left_out |= _DEPARTMENT_FIELDS
+        for name in left_out:
+            del data.fields[name]
+        replace_order(session, order, data, changed_by=ctx.user.id, today=_today())
     return _detail(session, _read(session, order_id))
 
 
@@ -733,6 +787,22 @@ def cancel(
     with _writing(session):
         order = _locked(session, order_id, body.expected_updated_at)
         cancel_order(session, order, body.reason, changed_by=ctx.user.id)
+    return _detail(session, _read(session, order_id))
+
+
+@router.post(
+    "/orders/{order_id}/move-department", response_model=s.OrderDetail, responses=_RESPONSES
+)
+def move(
+    order_id: UUID, body: s.MoveDepartmentRequest, ctx: EditorDep, session: SessionDep
+) -> s.OrderDetail:
+    """Move a confirmed order to another department with a reason, or give it its first one
+    (D141). The change and the reason go to the change log."""
+    with _writing(session):
+        order = _locked(session, order_id, body.expected_updated_at)
+        move_order_department(
+            session, order, body.department_id, body.reason, changed_by=ctx.user.id
+        )
     return _detail(session, _read(session, order_id))
 
 
@@ -806,11 +876,45 @@ def history(
                 field=entry.field,
                 old_value=entry.old_value,
                 new_value=entry.new_value,
+                reason=entry.reason,
             )
         )
     return s.HistoryPage(
+        names=_history_names(session, [entry for entry, _ in rows]),
         items=[g for g in grouped.values() if g is not None],
         total=total,
         limit=limit,
         offset=offset,
     )
+
+
+def _history_names(session: Session, entries: Sequence[AuditLog]) -> dict[str, str]:
+    """The names of the departments and customers the entries point to: a former one is not among
+    the order's own names (D141, D142)."""
+    names: dict[str, str] = {}
+    for model, fields in (
+        (Department, frozenset({DEPARTMENT_FIELD})),
+        (Customer, _HISTORY_CUSTOMER_FIELDS),
+    ):
+        ids = {
+            UUID(value)
+            for entry in entries
+            if entry.field in fields
+            for value in (entry.old_value, entry.new_value)
+            if value is not None
+        }
+        if ids:
+            rows = session.execute(select(model.id, model.name).where(model.id.in_(ids)))
+            names |= {str(row.id): row.name for row in rows}
+    return names
+
+
+_HISTORY_CUSTOMER_FIELDS = frozenset(
+    {
+        "customer_id",
+        "shipper_customer_id",
+        "consignee_customer_id",
+        "payer_customer_id",
+        "payer_party_customer_id",
+    }
+)

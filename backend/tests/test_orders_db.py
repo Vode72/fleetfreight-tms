@@ -114,7 +114,7 @@ def test_a_draft_needs_only_the_customer(test_engine: Engine, customer: uuid.UUI
     )
     assert row.order_code is None and row.load_type is None
     assert not any([row.tail_lift, row.xl_certified, row.coil_well, row.tir_cable, row.top_loading])
-    assert row.customs_required is False and row.pickup_instruction_visibility == "internal"
+    assert row.customs_required is False and row.pickup_instruction_visibility == "print"
     assert row.created_at.tzinfo is not None and row.updated_at.tzinfo is not None
 
 
@@ -1502,6 +1502,9 @@ NOT_REACHABLE_FROM_INPUT: frozenset[str] = frozenset(
         "ck_orders_goods_category",
         "ck_orders_high_value_category",
         "ck_orders_payer_source",
+        "ck_orders_payer_party",
+        "ck_orders_department_source",
+        "ck_orders_department_source_given",
         "ck_orders_pickup_instruction_visibility",
         "ck_orders_delivery_instruction_visibility",
         "ck_orders_delivery_time_type",

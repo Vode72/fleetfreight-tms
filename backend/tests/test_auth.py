@@ -47,6 +47,7 @@ def test_login_success_sets_cookie_and_me_works(
         "role": "planner",
         "theme": None,
         "language": None,
+        "department_id": None,
     }
 
 

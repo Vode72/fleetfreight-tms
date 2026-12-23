@@ -12,6 +12,7 @@ export type Problem =
   | { kind: "deletion_blocked"; blocks: string[] }
   | { kind: "forbidden_transition"; current: string; target: string }
   | { kind: "reason_required" }
+  | { kind: "department_unchanged" }
   | { kind: "validation_failed"; findings: Finding[] }
   | { kind: "reference"; code: string; field: string }
   | { kind: "invalid_input"; fields: string[] }
@@ -26,6 +27,7 @@ export const REFERENCE_CODES = [
   "contact_invalid",
   "location_invalid",
   "line_reference_invalid",
+  "department_invalid",
 ] as const;
 
 const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null && !Array.isArray(value);
@@ -63,6 +65,7 @@ export function problemOf(status: number, body: unknown): Problem {
   }
   if (status === 422) {
     if (code === "reason_required") return { kind: "reason_required" };
+    if (code === "department_unchanged") return { kind: "department_unchanged" };
     if (code === "validation_failed" && isRecord(detail) && Array.isArray(detail.findings))
       return { kind: "validation_failed", findings: detail.findings.filter(isFinding) };
     if (code && isRecord(detail) && typeof detail.field === "string") return { kind: "reference", code, field: detail.field };

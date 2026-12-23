@@ -9,6 +9,12 @@ export const USERS = {
   viewer: { id: "00000000-0000-4000-8000-000000000003", email: "viewer@demo.example.com", role: "viewer" },
 } as const satisfies Record<string, AuthUser>;
 
+/** Demo departments (D141). */
+export const DEPARTMENTS = [
+  { id: "00000000-0000-4000-8000-0000000000f1", name: "Thermo" },
+  { id: "00000000-0000-4000-8000-0000000000f2", name: "Pressu, kansainvälinen" },
+] as const;
+
 export interface RecordedCall {
   method: string;
   /** Path below the `/api` prefix, with the query string. */
@@ -64,10 +70,11 @@ export function mockBackend(
     },
     "PATCH /auth/me/preferences": (call) => {
       if (!backend.user) return empty(401);
-      const body = JSON.parse(call.body) as { theme?: string | null; language?: string | null };
+      const body = JSON.parse(call.body) as { theme?: string | null; language?: string | null; department_id?: string | null };
       backend.user = { ...backend.user, ...body };
       return json(backend.user);
     },
+    "GET /lookups/departments": () => json({ items: DEPARTMENTS }),
     "GET /health": () => json({ status: "ok", database: "ok" }),
   };
 

@@ -1,4 +1,4 @@
-"""Pickers for the order form (2C-1b): customers, their contacts and places.
+"""Pickers for the order form (2C-1b): customers, their contacts, places and departments.
 
 Every signed-in role may read. Archived rows (D72) are never offered: they cannot be chosen anew
 on an order (an order keeps one that was chosen before it was archived).
@@ -13,7 +13,7 @@ from sqlalchemy.orm import Session
 
 from app.auth.deps import AuthContext, current_context
 from app.orders import schemas as s
-from db.models import Contact, Customer, Location
+from db.models import Contact, Customer, Department, Location
 from db.session import get_session
 from domain.listing import LIKE_ESCAPE, MAX_SEARCH_LENGTH, like_pattern
 from domain.locations import LocationType
@@ -41,6 +41,17 @@ def lookup_customers(
     return s.LookupPage(
         items=[s.CustomerLookup.model_validate(row, from_attributes=True) for row in rows]
     )
+
+
+@router.get("/departments", response_model=s.LookupPage[s.DepartmentLookup])
+def lookup_departments(_: ReaderDep, session: SessionDep) -> s.LookupPage[s.DepartmentLookup]:
+    """The active departments (D141), in the list's own order: a short list, so no search."""
+    rows = session.scalars(
+        select(Department)
+        .where(Department.archived_at.is_(None))
+        .order_by(Department.sort_order, Department.name)
+    )
+    return s.LookupPage(items=[s.DepartmentLookup(id=row.id, name=row.name) for row in rows])
 
 
 @router.get("/contacts", response_model=s.LookupPage[s.ContactLookup])

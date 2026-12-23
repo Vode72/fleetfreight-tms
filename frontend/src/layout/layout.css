@@ -246,6 +246,44 @@
 }
 
 
+/* The user's own settings (D141): a panel under the button; in the phone's drawer in the flow. */
+.user-settings {
+  position: relative;
+}
+
+.user-settings-panel {
+  position: absolute;
+  top: calc(100% + var(--space-3));
+  right: 0;
+  z-index: 20;
+  width: 18rem;
+  max-width: calc(100vw - 2 * var(--space-5));
+  padding: var(--space-4);
+  background: var(--panel-bg);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+}
+
+.user-settings-field {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.user-settings-hint {
+  color: var(--text-muted);
+}
+
+.sidebar-account .user-settings {
+  flex-basis: 100%;
+}
+
+.sidebar-account .user-settings-panel {
+  position: static;
+  width: auto;
+  margin-top: var(--space-3);
+}
+
 /* Non-blocking notice: preference could not be saved to the account */
 .save-notice {
   position: fixed;

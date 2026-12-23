@@ -88,7 +88,8 @@ class HighValueCategory(StrEnum):
 
 
 class InstructionVisibility(StrEnum):
-    """Pickup and delivery instructions (T24): internal only, or also on the printout."""
+    """Pickup and delivery instructions (T24): internal only, or also on the printout. A new
+    order starts with `print` (D99, 22.12.2026)."""
 
     INTERNAL = "internal"
     PRINT = "print"
@@ -161,6 +162,8 @@ CONFIRMED_SNAPSHOT_FIELDS: tuple[str, ...] = (
     "consignee_customer_id",
     "load_type",
     "payer_customer_id",
+    "payer_party_customer_id",
+    "department_id",
     "pickup_location_id",
     "pickup_earliest_date",
     "pickup_earliest_time",

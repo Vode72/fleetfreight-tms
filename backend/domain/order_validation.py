@@ -29,6 +29,14 @@ checking (D136: fallback to the orderer, Incoterms leg), a dangerous goods line 
 group (not for the classes that have none, ADR 2.1.1.3) or tunnel code, and dangerous goods on
 a food order (D110, D136), and a loading reference the pickup place asks for or a reference
 the customer asks for is missing (D138).
+
+D143 (goods orders): every line needs a weight, a description, a package type or a pallet type
+(the pallet type OTHER says nothing of the package, so it needs the package type) and a size: LDM
+or volume, declared or computed. A PTL or LTL line needs its quantity; on an FTL a missing one is a
+warning. Further warnings: a declared LDM that differs clearly from the computed one
+(`load_metrics.ldm_deviation`), and a missing shipper or consignee. D141: every order needs a
+department, and `no_departments` says that there is none to choose. An order confirmed before
+these rules shows the findings, but they do not stop other changes (`db/orders.py`).
 """
 
 import re
@@ -47,6 +55,9 @@ from domain.load_metrics import (
     LoadFactors,
     LoadTypeLimits,
     compute_metrics,
+    ldm_deviation,
+    line_ldm,
+    line_volume_m3,
     non_positive_fields,
     suggest_load_type,
 )
@@ -59,6 +70,7 @@ from domain.orders import (
     LoadType,
     OrderType,
     PackingGroup,
+    PalletType,
     is_valid_adr_class,
     is_valid_un_number,
 )
@@ -127,6 +139,15 @@ class FindingCode(StrEnum):
     MISSING_PAYER = "missing_payer"
     MISSING_PO_NUMBER = "missing_po_number"
     DELIVERY_BEFORE_PICKUP = "delivery_before_pickup"
+    # D141: no department on the order; or no active department exists to choose.
+    MISSING_DEPARTMENT = "missing_department"
+    NO_DEPARTMENTS = "no_departments"
+    # D143: what each goods line needs.
+    MISSING_LINE_WEIGHT = "missing_line_weight"
+    MISSING_LINE_DESCRIPTION = "missing_line_description"
+    MISSING_LINE_PACKAGE = "missing_line_package"
+    MISSING_LINE_SIZE = "missing_line_size"
+    MISSING_LINE_QUANTITY = "missing_line_quantity"
     DG_UN_MISSING = "dg_un_missing"
     DG_NAME_MISSING = "dg_name_missing"
     DG_CLASS_MISSING = "dg_class_missing"
@@ -161,6 +182,12 @@ class FindingCode(StrEnum):
     PAYER_CUSTOMER_INACTIVE = "payer_customer_inactive"
     PICKUP_REFERENCE_MISSING = "pickup_reference_missing"
     CUSTOMER_REFERENCE_MISSING = "customer_reference_missing"
+    # D143: an FTL line without a quantity; a declared LDM far from the computed one (detail
+    # `<declared>:<computed>`); a party missing from a goods order.
+    FTL_LINE_QUANTITY_MISSING = "ftl_line_quantity_missing"
+    LINE_LDM_DEVIATES = "line_ldm_deviates"
+    SHIPPER_MISSING = "shipper_missing"
+    CONSIGNEE_MISSING = "consignee_missing"
 
 
 _WARNINGS = frozenset(
@@ -187,6 +214,10 @@ _WARNINGS = frozenset(
         FindingCode.PAYER_CUSTOMER_INACTIVE,
         FindingCode.PICKUP_REFERENCE_MISSING,
         FindingCode.CUSTOMER_REFERENCE_MISSING,
+        FindingCode.FTL_LINE_QUANTITY_MISSING,
+        FindingCode.LINE_LDM_DEVIATES,
+        FindingCode.SHIPPER_MISSING,
+        FindingCode.CONSIGNEE_MISSING,
     }
 )
 
@@ -294,6 +325,12 @@ class OrderInput:
     delivery: Window = field(default_factory=Window)
     delivery_time_type: TimeType | None = None
     payer_set: bool = False
+    # D141: whether the order has a department, and whether any active one exists.
+    department_set: bool = False
+    departments_exist: bool = True
+    # D143: the parties of a goods order.
+    shipper_set: bool = False
+    consignee_set: bool = False
     po_number: str | None = None
     # `customers.po_required` and `customer_reference_required` of the payer, or of the ordering
     # customer while there is no payer (D138: the requirement is the invoice approver's).
@@ -582,6 +619,37 @@ def _dg_required_findings(index: int, dg: DangerousGoodInput) -> list[Finding]:
     return findings
 
 
+def _line_required_findings(
+    index: int, line: LineInput, load_type: LoadType | None
+) -> list[Finding]:
+    """What a goods line needs to be confirmed (D143), and its warnings."""
+    base = f"lines[{index}]"
+    load = line.load
+    findings = []
+    if load.weight_kg is None:
+        findings.append(Finding(FindingCode.MISSING_LINE_WEIGHT, f"{base}.weight_kg"))
+    if _blank(line.description):
+        findings.append(Finding(FindingCode.MISSING_LINE_DESCRIPTION, f"{base}.description"))
+    if _blank(line.package_type) and load.pallet_type in (None, PalletType.OTHER):
+        findings.append(Finding(FindingCode.MISSING_LINE_PACKAGE, f"{base}.package_type"))
+    if line_ldm(load) is None and line_volume_m3(load) is None:
+        findings.append(Finding(FindingCode.MISSING_LINE_SIZE, base))
+    if load.quantity is None and load_type is not None:
+        code = (
+            FindingCode.FTL_LINE_QUANTITY_MISSING
+            if load_type is LoadType.FTL
+            else FindingCode.MISSING_LINE_QUANTITY
+        )
+        findings.append(Finding(code, f"{base}.quantity"))
+    deviation = ldm_deviation(load, load_type)
+    if deviation is not None:
+        declared, computed = deviation
+        findings.append(
+            Finding(FindingCode.LINE_LDM_DEVIATES, f"{base}.declared_ldm", f"{declared}:{computed}")
+        )
+    return findings
+
+
 _LOAD_TYPE_RANK = {LoadType.LTL: 0, LoadType.PTL: 1, LoadType.FTL: 2}
 
 
@@ -654,6 +722,22 @@ def validate_for_confirmation(
         findings.append(Finding(FindingCode.MISSING_DELIVERY_TIME_TYPE, "delivery_time_type"))
     if is_goods and not order.lines:
         findings.append(Finding(FindingCode.NO_GOODS_LINES, "lines"))
+    if is_goods:
+        for index, line in enumerate(order.lines):
+            findings += _line_required_findings(index, line, order.load_type)
+        if not order.shipper_set:
+            findings.append(Finding(FindingCode.SHIPPER_MISSING, "shipper_customer_id"))
+        if not order.consignee_set:
+            findings.append(Finding(FindingCode.CONSIGNEE_MISSING, "consignee_customer_id"))
+    if not order.department_set:
+        findings.append(
+            Finding(
+                FindingCode.MISSING_DEPARTMENT
+                if order.departments_exist
+                else FindingCode.NO_DEPARTMENTS,
+                "department_id",
+            )
+        )
     if not order.payer_set:
         findings.append(Finding(FindingCode.MISSING_PAYER, "payer_customer_id"))
     if order.customer_po_required and _blank(order.po_number):

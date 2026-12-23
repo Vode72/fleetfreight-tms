@@ -39,9 +39,10 @@ Kuvaus kokoaa jo tehdyt päätökset (D37, D40, D44, D52, D54, D56, D80, D82, D1
 | Kuormatyyppi | FTL / PTL / LTL (pakollinen tavara-orderilla); ehdotus vaihtaa, jos rivit ylittävät rajan. Kylmä ei ole oma tyyppi vaan lämpötilavaatimus (merkki) | D37, D40, D121, D130 |
 | Tilaaja (asiakas) | Haku nimellä tai tunnuksella; satunnainen asiakas lippuna | D122, T11 |
 | Yhteyshenkilö | Oletus asiakkaan ensisijainen, vaihdettavissa tälle orderille | D123, I66 |
+| Osasto | Ehdotus tilaajalta, muuten käyttäjän oma; pakollinen vahvistuksessa, sen jälkeen "Siirrä osastolle" | D141 |
 | Asiakasviite, PO | PO pakollinen, jos asiakkaalla lippu | T60 |
 | Rahtiehto + toimitusehto | Prepaid / collect + Incoterms → ehdottaa maksajan | T44, T54 |
-| Rahdinmaksaja | `payer_customer_id`; oletus johdetaan ehdoista, käsin ohitus kirjataan | D123, D130, T12 |
+| Rahdinmaksaja | `payer_customer_id`; oletus johdetaan ehdoista, käsin ohitus kirjataan; osapuolen maksava yhtiö (D142) | D123, D130, D142, T12 |
 | Tavaralaji | Elintarvike, rehu, lääke, kemikaali, yleinen | D56 |
 | Ilmoitettu arvo, riskilaji | Valinnainen | D121 |
 | Muistiinpanot | Sisäinen / kuljetusliikkeelle / pörssiin | D121 |
@@ -51,7 +52,7 @@ Kuvaus kokoaa jo tehdyt päätökset (D37, D40, D44, D52, D54, D56, D80, D82, D1
 - Osapuoli (lähettäjä / vastaanottaja) ja paikka erikseen; valinta "paikka = osapuolen osoite" (T8).
 - Aikaikkuna Earliest–Latest noudolle ja toimitukselle; aikatyyppi FIX / Termin / ETA / Sovittava vain toimitukselle, oletus asiakkaalta (D80, D82).
 - Jos paikalla `booking_required` → muistutus "aikavaraus tarvitaan"; varaus tehdään Nodelle 2C-2:ssa (D120).
-- Ohje per paikka (nouto / toimitus), näkyvyys sisäinen / tuloste (T24).
+- Ohje per paikka (nouto / toimitus), näkyvyys sisäinen / tuloste (T24); uuden orderin oletus tuloste (D99, 22.12.2026).
 
 ### 3.3 Tavara (rivit)
 
@@ -158,3 +159,10 @@ Nouto aikaikkunalla, toimitus aikatyypillä Termin. Vahvistus → `FF-000001`, t
 2. **Puuttuva osapuoli (T4):** jos lähettäjä tai vastaanottaja puuttuu niin, ettei maksajan suhdetta osapuoliin voi päätellä, rahtiehto on tyhjä eikä Tarkista-löydöstä anneta. Maksaja = lähettäjä antaa silti prepaid ja maksaja = vastaanottaja collect; third party vain, kun molemmat osapuolet on annettu. Pakollisuussääntöihin ei muutoksia. Esim. DEMO-REF-1005 (ei lähettäjää eikä vastaanottajaa): ei rahtiehtoa eikä löydöstä.
 3. **Lomakkeen ennuste (P6):** lomake lukee orderin tyypin ja sisäisyyden samasta lähteestä kuin backend (asiakkaan tyyppi oma yritys, `own_company`); sisäisellä ja muulla kuin tavara-orderilla ennuste on tyhjä kuten tallennettu arvo.
 4. **Arkistoitu maksaja (P7):** varoitus "Maksajalla ei aktiivista asiakkuutta" annetaan myös käsin valitulle maksajalle, jos asiakaskortti on arkistoitu. Maksajavalitsin ei tarjoa arkistoituja asiakkaita (D72).
+
+### 22.12.2026: keikan avauksen täydennys, 2C-1d PR 1 (Toni)
+
+1. **Osasto (D141):** orderille osasto listalta; ehdotus tilaajan oletusosastosta, muuten käyttäjän omasta. Osasto on valinta ja suodatin, ei näkyvyysrajaus. Vahvistetulla orderilla "Siirrä osastolle" syyn kanssa.
+2. **Laskutetaan yhtiöltä (D142):** osapuolen maksava yhtiö maksaa; rahtiehto on osapuolen, ei kolmannen osapuolen.
+3. **Vahvistuksen säännöt (D143):** jokaisella tavararivillä paino, kuvaus, kollilaji tai lavatyyppi sekä lavametrit tai tilavuus; kollimäärä PTL:llä ja LTL:llä. Varoitukset lavametrien poikkeamasta (yli 20 % ja yli 0,5 LDM) sekä puuttuvasta lähettäjästä tai vastaanottajasta.
+4. **Ohjeen näkyvyys (D99):** uuden orderin oletus "tulosteeseen"; olemassa olevat orderit ennallaan.

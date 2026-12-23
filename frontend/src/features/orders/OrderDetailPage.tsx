@@ -13,7 +13,7 @@ import "../registers/registers.css";
 import { formatDate, formatWindow } from "./format";
 import { FormContext } from "./FormFields";
 import { fieldLabel, findingDetail, findingLabel } from "./labels";
-import { OrderActions, type ActionName } from "./OrderActions";
+import { OrderActions, type ActionInput, type ActionName } from "./OrderActions";
 import { OrderFormSections } from "./OrderForm";
 import { emptyForm, fieldElementId, formFromDetail, isMegaHeight, LOAD_UNIT_REQUIREMENTS, readForm, type OrderForm } from "./orderForm";
 import { OrderHistory } from "./OrderHistory";
@@ -145,7 +145,7 @@ function OrderScreen({ initial, onReload }: { initial: OrderDetail | null; onRel
   // The findings of a refused save or confirmation; else the saved order's.
   const [refused, setRefused] = useState<Finding[] | null>(null);
   const [discarding, setDiscarding] = useState<"view" | "list" | null>(null);
-  const [notice, setNotice] = useState<OrderNotice["notice"] | "saved" | "confirmed" | "cancelled" | null>(
+  const [notice, setNotice] = useState<OrderNotice["notice"] | "saved" | "confirmed" | "cancelled" | "moved" | null>(
     () => (location.state as OrderNotice | null)?.notice ?? null,
   );
   const dirty = form !== null && JSON.stringify(form) !== pristine;
@@ -237,7 +237,7 @@ function OrderScreen({ initial, onReload }: { initial: OrderDetail | null; onRel
     });
   };
 
-  const act = async (action: ActionName, reason?: string): Promise<boolean> => {
+  const act = async (action: ActionName, input: ActionInput = {}): Promise<boolean> => {
     if (!order) return false;
     const path = { order_id: order.id };
     return run(async () => {
@@ -266,10 +266,22 @@ function OrderScreen({ initial, onReload }: { initial: OrderDetail | null; onRel
         case "cancel": {
           const result = await api.POST("/orders/{order_id}/cancel", {
             params: { path },
-            body: { expected_updated_at: order.updated_at, reason: reason ?? "" },
+            body: { expected_updated_at: order.updated_at, reason: input.reason ?? "" },
           });
           if (result.data) {
             showSaved(result.data, "cancelled");
+            return true;
+          }
+          fail(result.response.status, result.error);
+          return false;
+        }
+        case "move": {
+          const result = await api.POST("/orders/{order_id}/move-department", {
+            params: { path },
+            body: { expected_updated_at: order.updated_at, department_id: input.departmentId ?? "", reason: input.reason ?? null },
+          });
+          if (result.data) {
+            showSaved(result.data, "moved");
             return true;
           }
           fail(result.response.status, result.error);
@@ -338,6 +350,7 @@ function OrderScreen({ initial, onReload }: { initial: OrderDetail | null; onRel
           >
             <OrderFormSections
               form={form}
+              departmentLocked={order?.actions.can_move_department ?? false}
               setForm={(update) => {
                 setForm((f) => (f ? update(f) : f));
               }}
@@ -354,7 +367,7 @@ function OrderScreen({ initial, onReload }: { initial: OrderDetail | null; onRel
       ) : (
         order && (
           <>
-            {canWrite && <OrderActions order={order} busy={busy} onEdit={edit} onAction={act} />}
+            {canWrite && <OrderActions order={order} busy={busy} problem={problem} onEdit={edit} onAction={act} />}
             <ReadSections order={order} />
           </>
         )
@@ -415,6 +428,12 @@ function Name({ value }: { value: NamedRef | null | undefined }) {
       {value.archived && <span className="register-badge">{t("orders.archived")}</span>}
     </>
   );
+}
+
+/** The party a paying company pays for (D142), after the company's name. */
+function PaysFor({ name }: { name: string }) {
+  const { t } = useTranslation();
+  return <span className="muted">{` (${t("orders.detail.paysFor", { name })})`}</span>;
 }
 
 function Place({ value }: { value: PlaceRef | null }) {
@@ -511,9 +530,11 @@ function ReadSections({ order }: { order: OrderDetail }) {
               label("payer_customer_id"),
               <span key="p">
                 <Name value={names.payer} />
+                {names.payer_party && <PaysFor name={names.payer_party.name} />}
                 {names.payer && <span className="muted">{` (${t(`orders.payerSource.${order.payer_source}`)})`}</span>}
               </span>,
             ],
+            [label("department_id"), <Name key="d" value={names.department} />],
             [label("shipper_customer_id"), <Name key="s" value={names.shipper} />],
             [label("consignee_customer_id"), <Name key="cn" value={names.consignee} />],
             [label("customer_reference"), f.text(order.customer_reference)],
@@ -648,7 +669,12 @@ function FindingsPanel({ order, findings, editing }: { order: OrderDetail | null
     suggestion && names
       ? [names.customer, names.payer, names.shipper, names.consignee].find((n) => n?.id === suggestion.customer_id)
       : undefined;
-  const manualPayer = order?.payer_source === "manual" ? (names?.payer ?? null) : null;
+  // A party's paying company (D142) need not be on the order: the suggestion names it.
+  const suggestedName = suggestion?.customer_name ?? "";
+  // The stored payer is shown when it was chosen by hand, and when the suggestion differs from it:
+  // a customer card changed later does not change the order (D142).
+  const manual = order?.payer_source === "manual";
+  const storedPayer = manual || (suggestion?.customer_id && suggestion.customer_id !== names?.payer?.id) ? (names?.payer ?? null) : null;
   // D140: an Incoterm suggestion says which side pays, e.g. "DAP → seller pays".
   const payerBasisLabel = (s: components["schemas"]["PayerSuggestionOut"]) =>
     s.basis === "incoterm" && s.incoterm && s.side
@@ -686,15 +712,16 @@ function FindingsPanel({ order, findings, editing }: { order: OrderDetail | null
           </div>
         )}
       </div>
-      {manualPayer ? (
+      {storedPayer ? (
         // D140: a payer chosen by hand is said so; the suggestion it overrides is shown beside it.
         <p className="order-payer-suggestion">
-          <strong>{t("orders.detail.payerManual")}: </strong>
-          <Name value={manualPayer} />
-          {suggestion?.customer_id && suggestion.customer_id !== manualPayer.id && (
+          <strong>{manual ? t("orders.detail.payerManual") : fieldLabel(t, "payer_customer_id")}: </strong>
+          <Name value={storedPayer} />
+          {names?.payer_party && <PaysFor name={names.payer_party.name} />}
+          {suggestion?.customer_id && suggestion.customer_id !== storedPayer.id && (
             <span className="muted">
               {` (${t("orders.detail.payerOverridden", {
-                name: suggested?.name ?? suggestion.customer_id,
+                name: suggestedName,
                 basis: suggestion.basis ? payerBasisLabel(suggestion) : "",
               })})`}
             </span>
@@ -707,7 +734,8 @@ function FindingsPanel({ order, findings, editing }: { order: OrderDetail | null
             t("orders.detail.noPayerSuggestion")
           ) : (
             <>
-              {suggested ? <Name value={suggested} /> : suggestion.customer_id}
+              {suggested ? <Name value={suggested} /> : suggestedName}
+              {suggestion.party_name && <PaysFor name={suggestion.party_name} />}
               {suggestion.basis && <span className="muted">{` (${payerBasisLabel(suggestion)})`}</span>}
             </>
           )}

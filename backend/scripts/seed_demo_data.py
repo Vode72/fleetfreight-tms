@@ -73,6 +73,10 @@ between the cold terminals (D33).
 Orders (2C-1a, D130-D135): a draft, the demo example confirmed (20 EUR pallets, 5 000 kg, not
 stackable: 8.0 LDM, chargeable weight 14 800 kg, suggestion PTL; it takes the code FF-000001 on a
 database where no order was confirmed before), an ADR order, a thermo order and a cancelled order.
+Departments (D141): Thermo, Pressu international and Pressu domestic; customers have a default
+one and the demo planner an own one. Demo Meijeri Oy is invoiced to its group company (D142). These
+two customer values and the planner's department are filled in also on existing rows where empty,
+because no order can be confirmed without a department.
 Orders are identified by customer and customer reference (`DEMO-...`); an existing order is left
 as it is. Dates are relative to the day of the first run. The change log gets the creation and the
 transitions of the demo orders (written by the system, no user).
@@ -106,6 +110,7 @@ from db.models import (
     Customer,
     CustomerReference,
     DangerousGood,
+    Department,
     Dolly,
     Driver,
     DriverQualification,
@@ -152,6 +157,7 @@ from domain.carrier_rates import (
     validate_agreement,
 )
 from domain.carrier_rates import CarrierRate as CarrierRateSpec
+from domain.departments import DepartmentSource
 from domain.equipment import (
     BodyType,
     CouplingType,
@@ -256,6 +262,7 @@ from domain.routing import (
     validate_via_point_on_route,
 )
 from domain.time_types import TimeBound, TimeType
+from scripts.seed_demo_users import assign_demo_departments
 
 OWN_COMPANY = "Demo Freight Oy"
 _Hours = dict[str, list[list[str]]]
@@ -1572,7 +1579,30 @@ CUSTOMERS: tuple[tuple[str, CustomerType, str, str | None, bool], ...] = (
     ("Demo Norge AS", CustomerType.CUSTOMER, "NO", "DEMO-NO-0401", False),
     # a forwarder that books and pays the carriage for its client (D140: a payer no rule gives)
     ("Demo Huolinta Oy", CustomerType.CUSTOMER, "FI", "DEMO-FI-0108", False),
+    # the group company that pays the freight of Demo Meijeri Oy (D142)
+    ("Demo Meijeri Konserni Oy", CustomerType.CUSTOMER, "FI", "DEMO-FI-0109", False),
 )
+
+# D141: the departments in the order of the lists, and the default department per customer.
+THERMO, PRESSU_INTERNATIONAL, PRESSU_DOMESTIC = DEPARTMENTS = (
+    "Thermo",
+    "Pressu, kansainvälinen",
+    "Pressu, kotimaa",
+)
+CUSTOMER_DEPARTMENTS: dict[str, str] = {
+    "Demo Paper Oy": PRESSU_INTERNATIONAL,
+    "Demo Papier GmbH": PRESSU_INTERNATIONAL,
+    "Demo Norge AS": PRESSU_INTERNATIONAL,
+    "Demo Huolinta Oy": PRESSU_INTERNATIONAL,
+    "Demo Meijeri Oy": THERMO,
+    "Demo Pharma Oy": THERMO,
+    "Demo Kemia Oy": PRESSU_DOMESTIC,
+    "Demo Konepaja Oy": PRESSU_DOMESTIC,
+    "Demo Puutavara Oy": PRESSU_DOMESTIC,
+    # Demo Kauppa Oy has none: the user's own department is suggested.
+}
+# D142: customer -> the company its freight is invoiced to.
+PAYING_COMPANIES: dict[str, str] = {"Demo Meijeri Oy": "Demo Meijeri Konserni Oy"}
 
 # name, type, country, business_id, VAT ID, licence years valid, agreement (D98).
 # The own carrier row is created without name, country, business ID and VAT ID (D73, D122, D125:
@@ -3441,6 +3471,7 @@ def seed_demo_data(
         customers[name] = customer
     session.flush()
     _seed_customer_references(session, customers, created)
+    departments = _seed_departments(session, customers, created)
 
     # --- locations
     locations: dict[str, Location] = {}
@@ -3599,7 +3630,7 @@ def seed_demo_data(
     _seed_risks(session, locations, created)
     _seed_routing(session, locations, created)
     _seed_fleet(session, carriers, locations, today, created)
-    _seed_orders(session, customers, locations, today, created)
+    _seed_orders(session, customers, departments, locations, today, created)
     session.commit()
     return created
 
@@ -3616,6 +3647,7 @@ class _OrderLineSpec:
     pallet_type: PalletType | None = PalletType.EUR
     stackable: bool = False
     odour_emitting: bool = False
+    declared_ldm: str | None = None
 
 
 @dataclass(frozen=True)
@@ -3719,6 +3751,7 @@ ORDERS: tuple[_OrderSpec, ...] = (
         delivery="Demo Konepaja Oy \u2013 Kuopio Workshop Site",
         # FCA Tampere: the buyer (consignee) pays the main carriage, collect (D140), so the
         # consignee must be on the order.
+        shipper="Demo Kemia Oy",
         consignee="Demo Konepaja Oy",
         pickup_day=2,
         pickup_times=(time(7, 0), time(11, 0)),
@@ -3803,7 +3836,16 @@ ORDERS: tuple[_OrderSpec, ...] = (
         payer="Demo Huolinta Oy",
         goods_category="general",
         customs_required=True,
-        lines=(_OrderLineSpec("Demo sawn timber packages", "package", 24, "22000"),),
+        lines=(
+            _OrderLineSpec(
+                "Demo sawn timber packages",
+                "package",
+                24,
+                "22000",
+                pallet_type=None,
+                declared_ldm="13.6",
+            ),
+        ),
         note_internal="Demo manual payer: the forwarder that booked the carriage pays it.",
     ),
 )
@@ -3821,9 +3863,35 @@ def _window(
     return _bound(today, day, times[0]), _bound(today, day, times[1])
 
 
+def _seed_departments(
+    session: Session, customers: dict[str, Customer], created: Counter[str]
+) -> dict[str, Department]:
+    """D141, D142: the departments by name, and the customers' default department and paying
+    company where empty."""
+    departments: dict[str, Department] = {}
+    for position, name in enumerate(DEPARTMENTS, start=1):
+        department = session.scalar(select(Department).where(Department.name == name))
+        if department is None:
+            department = Department(name=name, sort_order=position)
+            session.add(department)
+            created["departments"] += 1
+        departments[name] = department
+    session.flush()
+    for customer_name, department_name in CUSTOMER_DEPARTMENTS.items():
+        if customers[customer_name].default_department_id is None:
+            customers[customer_name].default_department_id = departments[department_name].id
+    for customer_name, company in PAYING_COMPANIES.items():
+        if customers[customer_name].invoice_customer_id is None:
+            customers[customer_name].invoice_customer_id = customers[company].id
+    assign_demo_departments(session)
+    session.flush()
+    return departments
+
+
 def _seed_orders(
     session: Session,
     customers: dict[str, Customer],
+    departments: dict[str, Department],
     locations: dict[str, Location],
     today: date,
     created: Counter[str],
@@ -3850,7 +3918,15 @@ def _seed_orders(
             shipper_id=shipper.id if shipper else None,
             consignee_id=consignee.id if consignee else None,
             incoterm=spec.incoterm,
+            # D142: the parties' paying companies.
+            invoiced_to={
+                c.id: c.invoice_customer_id
+                for c in (customer, shipper, consignee)
+                if c is not None and c.invoice_customer_id is not None
+            },
         )
+        # D141: the orderer's default department (Demo Kauppa Oy's draft has none yet).
+        department = departments.get(CUSTOMER_DEPARTMENTS.get(spec.customer, ""))
         manual = customers[spec.payer] if spec.payer else None
         confirming = spec.state is not OrderStatus.DRAFT
         order = Order(
@@ -3862,6 +3938,9 @@ def _seed_orders(
                 manual.id if manual else suggestion.customer_id if confirming else None
             ),
             payer_source=PayerSource.MANUAL.value if manual else suggestion.source.value,
+            payer_party_customer_id=(suggestion.party_id if confirming and not manual else None),
+            department_id=department.id if department else None,
+            department_source=DepartmentSource.CUSTOMER.value if department else None,
             shipper_customer_id=shipper.id if shipper else None,
             consignee_customer_id=consignee.id if consignee else None,
             pickup_location_id=locations[spec.pickup].id if spec.pickup else None,
@@ -3902,6 +3981,7 @@ def _seed_orders(
                 weight_kg=Decimal(line.weight_kg),
                 stackable=line.stackable,
                 odour_emitting=line.odour_emitting,
+                declared_ldm=Decimal(line.declared_ldm) if line.declared_ldm else None,
             )
             session.add(row)
             line_rows.append(row)

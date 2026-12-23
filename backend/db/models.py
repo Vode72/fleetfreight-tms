@@ -32,6 +32,7 @@ from sqlalchemy.orm import Mapped, mapped_column
 from db.session import Base
 from domain.audit import AuditAction, AuditEntityType
 from domain.carrier_rates import CarrierAgreement
+from domain.departments import DepartmentSource
 from domain.equipment import (
     LOAD_UNIT_ONLY_QUALIFICATIONS,
     BodyType,
@@ -174,6 +175,25 @@ def _sql_list(values: list[str] | tuple[str, ...]) -> str:
     return ", ".join(f"'{v}'" for v in sorted(values))
 
 
+class Department(Base):
+    """A department of the company (D141): a maintained list. An order belongs to one; a choice
+    and a filter, not a limit on who sees what. The name is data, not a translated text."""
+
+    __tablename__ = "departments"
+    __table_args__ = (
+        UniqueConstraint("name", name="uq_departments_name"),
+        CheckConstraint("btrim(name) <> ''", name="ck_departments_name_not_blank"),
+    )
+
+    id: Mapped[uuid.UUID] = _uuid_pk()
+    name: Mapped[str] = mapped_column(String(100))
+    # The order in the lists; equal values by name.
+    sort_order: Mapped[int] = mapped_column(SmallInteger, server_default=text("0"))
+    archived_at: Mapped[datetime | None] = _archived_at()
+    created_at: Mapped[datetime] = _created_at()
+    updated_at: Mapped[datetime] = _updated_at()
+
+
 class User(Base):
     __tablename__ = "users"
     __table_args__ = (
@@ -182,6 +202,7 @@ class User(Base):
         CheckConstraint("role IN ('admin', 'planner', 'viewer')", name="ck_users_role"),
         CheckConstraint("theme IN ('business-light', 'control-dark')", name="ck_users_theme"),
         CheckConstraint("language IN ('en', 'fi')", name="ck_users_language"),
+        Index("ix_users_department_id", "department_id"),
     )
 
     id: Mapped[uuid.UUID] = mapped_column(
@@ -202,6 +223,10 @@ class User(Base):
     # UI preferences (D49); NULL = default. Allowed values: domain/preferences.py.
     theme: Mapped[str | None] = mapped_column(String(20))
     language: Mapped[str | None] = mapped_column(String(5))
+    # D141: the user's own department, suggested on orders whose orderer has no default.
+    department_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), _fk("departments.id", "fk_users_department_id")
+    )
 
 
 class AuthSession(Base):
@@ -274,6 +299,12 @@ class Customer(Base):
             in_list("default_delivery_time_type", TimeType),
             name="ck_customers_default_delivery_time_type",
         ),
+        CheckConstraint(
+            "invoice_customer_id IS NULL OR (invoice_customer_id <> id AND type <> 'own_company')",
+            name="ck_customers_invoice_customer",
+        ),
+        Index("ix_customers_default_department_id", "default_department_id"),
+        Index("ix_customers_invoice_customer_id", "invoice_customer_id"),
         # At most one own company: a unique index over the rows of that type only.
         Index(
             "uq_customers_one_own_company",
@@ -318,6 +349,15 @@ class Customer(Base):
     customer_reference_required: Mapped[bool] = mapped_column(Boolean, server_default=text("false"))
     # D130 (T11): an occasional customer, not a regular one.
     is_occasional: Mapped[bool] = mapped_column(Boolean, server_default=text("false"))
+    # D141: the department new orders of this customer are suggested.
+    default_department_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), _fk("departments.id", "fk_customers_default_department_id")
+    )
+    # D142: the company this customer's freight is invoiced to (e.g. the group's parent); NULL =
+    # the customer itself. One step only: the company's own reference is not followed.
+    invoice_customer_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), _fk("customers.id", "fk_customers_invoice_customer_id")
+    )
     archived_at: Mapped[datetime | None] = _archived_at()
     created_at: Mapped[datetime] = _created_at()
     updated_at: Mapped[datetime] = _updated_at()
@@ -2655,6 +2695,18 @@ class Order(Base):
         ),
         CheckConstraint(in_list("payer_source", PayerSource), name="ck_orders_payer_source"),
         CheckConstraint(
+            "payer_party_customer_id IS NULL OR (payer_customer_id IS NOT NULL"
+            " AND payer_party_customer_id <> payer_customer_id)",
+            name="ck_orders_payer_party",
+        ),
+        CheckConstraint(
+            in_list("department_source", DepartmentSource), name="ck_orders_department_source"
+        ),
+        CheckConstraint(
+            "(department_id IS NULL) = (department_source IS NULL)",
+            name="ck_orders_department_source_given",
+        ),
+        CheckConstraint(
             in_list("pickup_instruction_visibility", InstructionVisibility),
             name="ck_orders_pickup_instruction_visibility",
         ),
@@ -2769,6 +2821,8 @@ class Order(Base):
         Index("ix_orders_customer_reference", "customer_id", "customer_reference"),
         Index("ix_orders_contact_id", "contact_id"),
         Index("ix_orders_payer_customer_id", "payer_customer_id"),
+        Index("ix_orders_payer_party_customer_id", "payer_party_customer_id"),
+        Index("ix_orders_department_id", "department_id"),
         Index("ix_orders_shipper_customer_id", "shipper_customer_id"),
         Index("ix_orders_consignee_customer_id", "consignee_customer_id"),
         Index("ix_orders_pickup_location_id", "pickup_location_id"),
@@ -2803,6 +2857,17 @@ class Order(Base):
     payer_source: Mapped[str] = mapped_column(
         String(10), server_default=PayerSource.ORDER_RULE.value
     )
+    # D142: the party the payer pays for (its paying company was used); NULL = for itself. The
+    # freight terms follow the party.
+    payer_party_customer_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), _fk("customers.id", "fk_orders_payer_party_customer_id")
+    )
+    # D141: required at confirmation by the domain, not by a CHECK: orders confirmed before it
+    # have none. `department_source`: what it follows (customer / user) or manual.
+    department_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), _fk("departments.id", "fk_orders_department_id")
+    )
+    department_source: Mapped[str | None] = mapped_column(String(10))
     # T8: the shipper and the consignee as parties, apart from the pickup and delivery places.
     shipper_customer_id: Mapped[uuid.UUID | None] = mapped_column(
         UUID(as_uuid=True), _fk("customers.id", "fk_orders_shipper_customer_id")
@@ -2864,11 +2929,11 @@ class Order(Base):
     note_freight_exchange: Mapped[str | None] = mapped_column(Text)
     pickup_instruction: Mapped[str | None] = mapped_column(Text)
     pickup_instruction_visibility: Mapped[str] = mapped_column(
-        String(10), server_default=InstructionVisibility.INTERNAL.value
+        String(10), server_default=InstructionVisibility.PRINT.value
     )
     delivery_instruction: Mapped[str | None] = mapped_column(Text)
     delivery_instruction_visibility: Mapped[str] = mapped_column(
-        String(10), server_default=InstructionVisibility.INTERNAL.value
+        String(10), server_default=InstructionVisibility.PRINT.value
     )
     # D54: the order that caused this one (a wash caused by the previous load). A deleted draft
     # clears the references to it (D131).
@@ -3154,6 +3219,7 @@ class AuditLog(Base):
             " AND new_value IS NULL)",
             name="ck_audit_log_shape",
         ),
+        CheckConstraint(_not_blank("reason"), name="ck_audit_log_reason_not_blank"),
         Index("ix_audit_log_entity", "entity_type", "entity_id", "changed_at"),
         # D138: an order's history finds the rows of its lines, dangerous goods and temperature
         # requirement, removed ones included, by the order id in their create and delete values.
@@ -3169,6 +3235,8 @@ class AuditLog(Base):
     field: Mapped[str | None] = mapped_column(String(100))
     old_value: Mapped[Any | None] = mapped_column(JSONB)
     new_value: Mapped[Any | None] = mapped_column(JSONB)
+    # Why, for a change that needs a reason (D141).
+    reason: Mapped[str | None] = mapped_column(Text)
     changed_by: Mapped[uuid.UUID | None] = mapped_column(
         UUID(as_uuid=True), _fk("users.id", "fk_audit_log_changed_by")
     )

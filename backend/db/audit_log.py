@@ -36,6 +36,7 @@ def write_audit(
                 field=entry.field,
                 old_value=entry.old_value if entry.has_old else null(),
                 new_value=entry.new_value if entry.has_new else null(),
+                reason=entry.reason,
                 changed_by=changed_by,
                 request_id=request_id,
             )

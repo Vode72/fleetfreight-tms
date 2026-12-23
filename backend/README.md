@@ -63,10 +63,11 @@ unreachable database fails fast (`/health` answers 503) instead of stalling the 
 
 Server-side sessions: `POST /auth/login` (JSON `email`, `password`) answers 204 and sets an httpOnly,
 `SameSite=Lax` cookie holding a random token (only its SHA-256 digest is stored). `POST /auth/logout`
-revokes the session, `GET /auth/me` returns `id`, `email`, `role`, `theme`, `language` (the last two are `null` until set).
+revokes the session, `GET /auth/me` returns `id`, `email`, `role`, `theme`, `language`,
+`department_id` (the last three are `null` until set).
 Roles: `admin`, `planner`, `viewer`.
-`PATCH /auth/me/preferences` (JSON `theme`: `business-light` | `control-dark`, `language`: `en` | `fi`;
-at least one field, unknown fields and other values give 422, `null` resets a field) changes the
+`PATCH /auth/me/preferences` (JSON `theme`: `business-light` | `control-dark`, `language`: `en` | `fi`,
+`department_id`: an active department, D141; at least one field, unknown fields and other values give 422, `null` resets a field) changes the
 signed-in user's own preferences (any role) and returns the updated `/auth/me` body (D49).
 
 - Every route requires a session unless listed in `app/auth/public.py`. Use

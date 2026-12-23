@@ -7,6 +7,7 @@ from domain.load_metrics import (
     LoadFactors,
     LoadTypeLimits,
     compute_metrics,
+    ldm_deviation,
     line_ldm,
     line_pallet_places,
     line_volume_m3,
@@ -218,3 +219,49 @@ def test_total_quantity_counts_the_packages_of_the_lines() -> None:
     assert total_quantity([]) is None
     assert total_quantity([LineLoad()]) is None
     assert total_quantity([LineLoad(quantity=20), LineLoad(), LineLoad(quantity=3)]) == 23
+
+
+# --- D143: a declared LDM against the computed one
+
+
+@pytest.mark.parametrize(
+    ("quantity", "declared", "deviates"),
+    [
+        (20, "8.0", False),
+        (20, "9.6", False),  # exactly 20 %
+        (20, "9.7", True),
+        (20, "6.4", False),
+        (20, "6.3", True),
+        (2, "1.3", False),  # 0.8 computed: over 20 %, but exactly 0.5 LDM
+        (2, "1.4", True),
+        (2, "0.4", False),  # half of it, but only 0.4 LDM
+    ],
+)
+def test_a_deviation_needs_both_the_share_and_the_metres(
+    quantity: int, declared: str, deviates: bool
+) -> None:
+    line = eur(quantity, declared_ldm=D(declared))
+    assert (ldm_deviation(line, LoadType.PTL) is not None) is deviates
+
+
+def test_an_ftl_deviates_only_when_too_little_is_declared() -> None:
+    whole = eur(20, declared_ldm=D("13.6"))
+    assert ldm_deviation(whole, LoadType.FTL) is None
+    assert ldm_deviation(whole, LoadType.PTL) == (D("13.60"), D("8.00"))
+    assert ldm_deviation(whole, None) is not None
+    assert ldm_deviation(eur(20, declared_ldm=D(5)), LoadType.FTL) == (D("5.00"), D("8.00"))
+
+
+def test_the_comparison_stacks_and_uses_the_dimensions_first() -> None:
+    # stackable: 20 EUR pallets take 4.0 LDM, so 8.0 declared differs and 4.0 does not (D136)
+    assert ldm_deviation(eur(20, stackable=True, declared_ldm=D(8)), LoadType.PTL) is not None
+    assert ldm_deviation(eur(20, stackable=True, declared_ldm=D(4)), LoadType.PTL) is None
+    # 120 x 120 cm: 0.6 LDM each, not the pallet type's 0.4
+    wide = eur(10, length_cm=120, width_cm=120, declared_ldm=D(4))
+    assert ldm_deviation(wide, LoadType.PTL) == (D("4.00"), D("6.00"))
+
+
+def test_nothing_to_compare_is_no_deviation() -> None:
+    assert ldm_deviation(eur(20), LoadType.PTL) is None
+    assert ldm_deviation(LineLoad(quantity=3, declared_ldm=D(9)), LoadType.PTL) is None
+    assert ldm_deviation(eur(20, declared_ldm=D(0)), LoadType.PTL) is None
