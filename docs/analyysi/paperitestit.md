@@ -310,7 +310,7 @@ Kolme käytännön vaihtoehtoa:
 | Tyhjän palautuksen kulujen jako | | ❌ | | | | Päätettävä R2 |
 | Osittainen käsittely | | ⚠️ | | | | V1: orderin jako |
 | Tapahtuman lähde (kuljettajan kuittaus / terminaali / asiakas) | | | | ❌ | | Kenttä, halpa |
-| Lautan varauksen tilat (cut-off, release) | ⚠️ | ⚠️ | | ⚠️ | | V1: perustilat |
+| Lautan varauksen tilat (cut-off, release) | ⚠️ | ⚠️ | | ⚠️ | | V1: cut-off ja voimassaolo; tilaketju ja release myöh. (D147) |
 | Aikavyöhykkeet | ⚠️ | ⚠️ | | | | V1: UTC + `locations.timezone` |
 | Tripin liput johdetaan ordereista | | ⚠️ | | | ⚠️ | V1 |
 | ADR 1.1.3.6, varoituslipukkeet, ADR + elintarvike | | | | | ❌ | V1: tietokentät. Laskenta vaiheessa 4 |
@@ -433,8 +433,8 @@ Arvio: **V1** = kuuluu ensimmäiseen yhdistettyyn versioon (vaiheet 2–6) · **
 | Käsite | Mitä se on | Miksi merkitsee | Arvio |
 |---|---|---|---|
 | **Pysähdykset (Stops / Nodes)** | Trailerin ja Tripin fyysiset tapahtumapaikat | S1–S4: ilman niitä satama, vaihto ja drop eivät mallinnu | **V1** (taulu, ks. R5) |
-| **Saattamattoman trailerin satamakäsittely** | Cut-off (eri kuin check-in), gate-in ja gate-out, release (vapautus) ja noutotunnus, satamassa seisonta ja ilmainen säilytysaika, trailerin kuntotarkastus satamassa | S1, S2, S4. Toimituksen ajoitus riippuu vapautuksesta | **V1**: varauksen tilat (varattu → gate-in → laivassa → purettu → vapautettu → noudettu) + cut-off. **Myöh.**: säilytysmaksut ja vauriodokumentit |
-| **Lauttavarauksen poikkeamat** | Varaus myöhästyy, odotuslista, uudelleenvaraus, no-show-maksu | Yleinen, vaikuttaa kuluihin ja toimitusaikaan | **Myöh.** (V1: tila "myöhästynyt" + manuaalinen uudelleenvaraus) |
+| **Saattamattoman trailerin satamakäsittely** | Cut-off (eri kuin check-in), gate-in ja gate-out, release (vapautus) ja noutotunnus, satamassa seisonta ja ilmainen säilytysaika, trailerin kuntotarkastus satamassa | S1, S2, S4. Toimituksen ajoitus riippuu vapautuksesta | **V1 (päivitetty 22.12.2026, D147)**: cut-off. **Myöh.**: varauksen tilat (gate-in → laivassa → purettu → vapautettu → noudettu), noutotunnus, säilytysmaksut ja vauriodokumentit |
+| **Lauttavarauksen poikkeamat** | Varaus myöhästyy, odotuslista, uudelleenvaraus, no-show-maksu | Yleinen, vaikuttaa kuluihin ja toimitusaikaan | **V1 (päivitetty 22.12.2026, D147)**: varaus siirretään varustamon järjestelmässä ja lähtö vaihdetaan tripille; varoitukset closingista ja voimaan jääneestä varauksesta; no show -kulu ehdotuksena (2C-3). **Myöh.**: odotuslista ja varauksen tilaketju |
 | **Tullaus** | Vienti- ja tuonti-ilmoitukset EU:n ulkopuolelle (FP:n demossa CH- ja NO-vastaanottajia), MRN-numero, poistumisvahvistus | Kuorma ei voi lähteä tai sitä ei voi luovuttaa ilman tulliselvitystä. Koskee jo nykyistä demodataa | **V1-kenttä**: `customs_required`, tulliasiakirjan viite, varoitus. Tulli-integraatio **Ei** |
 | **T1-passitus** | Tullivalvonnassa oleva kuljetus, takaus, määräaika, lähtö- ja määrätoimipaikka | Ilman passituksen päättämistä syntyy tullivelka. Liittyy EU:n ulkopuolisiin reitteihin | **Myöh.**: V1:ssä vain asiakirjatyyppi tullauskentässä |
 | **Lavanvaihto / lavasaldo** | EUR-lavojen vaihto lastaus- ja purkupaikoilla, lavakuitti, saldo asiakkaittain ja kuljetusliikkeittäin | Arkipäivää kotimaassa ja EU:ssa. Riitoja ilman kirjanpitoa | **V1-kenttä**: orderilla `pallet_exchange` + vaihdetut määrät käsittelytapahtumassa. **Myöh.**: saldokirjanpito |
