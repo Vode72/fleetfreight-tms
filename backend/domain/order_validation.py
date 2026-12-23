@@ -71,6 +71,7 @@ from domain.orders import (
     OrderType,
     PackingGroup,
     PalletType,
+    is_package_type,
     is_valid_adr_class,
     is_valid_un_number,
 )
@@ -126,6 +127,8 @@ class FindingCode(StrEnum):
     INCOTERM_PLACE_WITHOUT_CODE = "incoterm_place_without_code"
     # D139: a minimum internal height that is given but not positive.
     MIN_INTERNAL_HEIGHT_NOT_POSITIVE = "min_internal_height_not_positive"
+    # D149: a new package type that is not on the list; an old free text may stay.
+    PACKAGE_TYPE_UNKNOWN = "package_type_unknown"
     # --- required at confirmation
     MISSING_LOAD_TYPE = "missing_load_type"
     MISSING_PICKUP_LOCATION = "missing_pickup_location"
@@ -579,6 +582,23 @@ def validate_for_save(order: OrderInput) -> list[Finding]:
         findings += _line_findings(index, line)
     for index, dg in enumerate(order.dangerous_goods):
         findings += _dg_shape_findings(index, dg)
+    return findings
+
+
+def new_package_type_findings(
+    index: int, new: Mapping[str, object], stored: Mapping[str, object] | None
+) -> list[Finding]:
+    """D149: a package type is chosen from the list, unless the line had the same text already.
+
+    Not a part of `validate_for_save`: an old text is no contradiction and never stops a save or
+    a confirmation."""
+    findings = []
+    for name in ("package_type", "inner_package_type"):
+        value = new.get(name)
+        if not isinstance(value, str) or not value.strip() or is_package_type(value):
+            continue
+        if stored is None or stored.get(name) != value:
+            findings.append(Finding(FindingCode.PACKAGE_TYPE_UNKNOWN, f"lines[{index}].{name}"))
     return findings
 
 

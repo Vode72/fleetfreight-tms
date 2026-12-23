@@ -4,7 +4,7 @@ from pathlib import Path
 
 import pytest
 
-from domain.orders import FreightTerms, Incoterm, OrderType, PayerSource
+from domain.orders import FreightTerms, Incoterm, OrderType, PackageType, PayerSource
 from domain.payer import (
     IncotermPayer,
     PayerBasis,
@@ -49,10 +49,17 @@ ORDER_FORM = Path(__file__).parents[2] / "frontend/src/features/orders/orderForm
 
 def _ts_table(name: str) -> str:
     match = re.search(
-        rf"const {name}\b[^=]*=\s*([{{\[].*?[}}\]]);", ORDER_FORM.read_text("utf-8"), re.S
+        rf"const {name}\b[^=]*=\s*([{{\[].*?[}}\]])(?: as const)?;",
+        ORDER_FORM.read_text("utf-8"),
+        re.S,
     )
     assert match, f"{name} not found in {ORDER_FORM}"
     return match.group(1)
+
+
+def test_the_form_offers_the_package_types_of_the_list() -> None:
+    codes = re.findall(r"\"(\w+)\"", _ts_table("PACKAGE_TYPES"))
+    assert codes == [package.value for package in PackageType]
 
 
 def test_the_form_predicts_the_same_paying_side_as_the_rule_for_every_incoterm() -> None:

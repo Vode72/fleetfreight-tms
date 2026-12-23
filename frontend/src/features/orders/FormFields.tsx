@@ -1,8 +1,9 @@
-import { createContext, useContext, type ReactNode } from "react";
+import { createContext, useContext, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 
 import { findingDetail, findingLabel } from "./labels";
 import { fieldElementId, findingsAt, isEditable, type Finding } from "./orderForm";
+import { isClearTime } from "./times";
 
 /**
  * Inputs of the order form. Each field knows its path (as the server's findings name it), so it
@@ -19,6 +20,8 @@ export interface FormContextValue {
   invalid: readonly string[];
   /** A request is running: nothing changes meanwhile. */
   busy: boolean;
+  /** Paths the confirmation requires with the present choices (D149); empty when not known. */
+  required?: ReadonlySet<string>;
 }
 
 export const FormContext = createContext<FormContextValue>({ editable: null, findings: [], invalid: [], busy: false });
@@ -34,6 +37,7 @@ export function useField(path: string, rule = path) {
     disabled: ctx.busy || !isEditable(ctx.editable, rule),
     findings: findingsAt(ctx.findings, path),
     invalid: ctx.invalid.includes(path),
+    required: ctx.required?.has(path) ?? false,
   };
 }
 
@@ -54,36 +58,58 @@ export function FindingMessages({ findings, id }: { findings: readonly Finding[]
   );
 }
 
+/** The mark of a field the confirmation requires (D149): a sign and its meaning, not only colour. */
+export function RequiredMark({ id }: { id?: string }) {
+  const { t } = useTranslation();
+  return (
+    <span className="order-required" title={t("orders.form.requiredMark")}>
+      <span aria-hidden="true">*</span>
+      <span id={id} className="visually-hidden">
+        {t("orders.form.requiredMark")}
+      </span>
+    </span>
+  );
+}
+
 interface ShellProps {
   path: string;
   rule?: string;
   label: string;
   hint?: ReactNode;
   wide?: boolean;
+  /** Text for an input that is not readable, instead of the general one. */
+  invalidText?: string;
+  /** The field itself says its input is not readable, before the form is sent. */
+  unclear?: boolean;
   children: (field: { id: string; disabled: boolean; invalid: boolean; describedBy: string | undefined }) => ReactNode;
 }
 
 /** Label, input, hint, the input's own error and the findings for its path. */
-export function Field({ path, rule, label, hint, wide, children }: ShellProps) {
+export function Field({ path, rule, label, hint, wide, invalidText, unclear = false, children }: ShellProps) {
   const { t } = useTranslation();
   const field = useField(path, rule);
   const hintId = `${field.id}-hint`;
   const messagesId = `${field.id}-messages`;
+  const requiredId = `${field.id}-required`;
+  const invalid = field.invalid || unclear;
   const describedBy =
-    [hint ? hintId : null, field.invalid || field.findings.length > 0 ? messagesId : null].filter(Boolean).join(" ") || undefined;
+    [field.required ? requiredId : null, hint ? hintId : null, invalid || field.findings.length > 0 ? messagesId : null].filter(Boolean).join(" ") || undefined;
   return (
     <div className={wide ? "edit-field edit-wide" : "edit-field"}>
-      <label id={`${field.id}-label`} htmlFor={field.id}>
-        {label}
-      </label>
-      {children({ id: field.id, disabled: field.disabled, invalid: field.invalid || field.findings.some((f) => f.severity === "blocking"), describedBy })}
+      <span className="order-field-label">
+        <label id={`${field.id}-label`} htmlFor={field.id}>
+          {label}
+        </label>
+        {field.required && <RequiredMark id={requiredId} />}
+      </span>
+      {children({ id: field.id, disabled: field.disabled, invalid: invalid || field.findings.some((f) => f.severity === "blocking"), describedBy })}
       {hint && (
         <span id={hintId} className="edit-hint">
           {hint}
         </span>
       )}
       <div id={messagesId}>
-        {field.invalid && <span className="edit-field-error">{t("orders.form.invalidValue")}</span>}
+        {invalid && <span className="edit-field-error">{invalidText ?? t("orders.form.invalidValue")}</span>}
         <FindingMessages findings={field.findings} />
       </div>
     </div>
@@ -113,7 +139,7 @@ export function TextInput({
   maxLength?: number;
   inputMode?: InputMode;
   wide?: boolean;
-  type?: "text" | "date" | "time";
+  type?: "text" | "date";
 }) {
   return (
     <Field path={path} rule={rule} label={label} hint={hint} wide={wide}>
@@ -129,6 +155,54 @@ export function TextInput({
           aria-describedby={f.describedBy}
           onChange={(event) => {
             onChange(event.target.value);
+          }}
+        />
+      )}
+    </Field>
+  );
+}
+
+/**
+ * A clock time as typed (D149): `7`, `730`, or `7-15` for both times of the window. Read when
+ * the field is left; an unclear text stays with an error and is never guessed.
+ */
+export function TimeInput({
+  path,
+  rule,
+  label,
+  value,
+  onChange,
+  onRead,
+}: {
+  path: string;
+  rule: string;
+  label: string;
+  value: string;
+  onChange: (value: string) => void;
+  onRead: () => void;
+}) {
+  const { t } = useTranslation();
+  const [left, setLeft] = useState(false);
+  return (
+    <Field path={path} rule={rule} label={label} invalidText={t("orders.form.invalidTime")} unclear={left && !isClearTime(value)}>
+      {(f) => (
+        <input
+          id={f.id}
+          type="text"
+          value={value}
+          // Room for a range, e.g. "07:30 - 15:15".
+          maxLength={15}
+          placeholder={t("orders.form.timePlaceholder")}
+          disabled={f.disabled}
+          aria-invalid={f.invalid || undefined}
+          aria-describedby={f.describedBy}
+          onChange={(event) => {
+            setLeft(false);
+            onChange(event.target.value);
+          }}
+          onBlur={() => {
+            setLeft(true);
+            onRead();
           }}
         />
       )}

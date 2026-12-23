@@ -218,6 +218,40 @@ class OrderUpdate(OrderIn):
     expected_updated_at: datetime
 
 
+class LineChoice(Strict):
+    pallet_type: PalletType | None = None
+
+
+class DangerousGoodsChoice(Strict):
+    limited_quantity: bool = False
+    excepted_quantity: bool = False
+
+
+class RequiredFieldsRequest(Strict):
+    """The values of the form that decide which other fields the confirmation requires."""
+
+    order_type: OrderType = OrderType.GOODS
+    load_type: LoadType | None = None
+    customer_id: UUID | None = None
+    payer_customer_id: UUID | None = None
+    payer_source: PayerSource = PayerSource.ORDER_RULE
+    shipper_customer_id: UUID | None = None
+    consignee_customer_id: UUID | None = None
+    incoterm_code: Incoterm | None = None
+    delivery_time_type: TimeType | None = None
+    lines: Annotated[list[LineChoice], Field(max_length=MAX_LINES)] = []
+    dangerous_goods: Annotated[
+        list[DangerousGoodsChoice], Field(max_length=MAX_DANGEROUS_GOODS)
+    ] = []
+
+
+class RequiredFields(BaseModel):
+    """Paths as in the findings, e.g. `lines[0].weight_kg`; `lines[0].size` is met by the
+    dimensions, the LDM or the volume."""
+
+    fields: list[str]
+
+
 class ConfirmRequest(Strict):
     expected_updated_at: datetime
 
@@ -620,6 +654,13 @@ class LocationLookup(BaseModel):
     booking_required: bool
     requires_pickup_reference: bool
     requires_delivery_reference: bool
+
+
+class EarlierConsignee(BaseModel):
+    """A consignee and a delivery place the shipper has sent goods to (D149)."""
+
+    consignee: CustomerLookup
+    delivery_location: LocationLookup
 
 
 class LookupPage[T](BaseModel):

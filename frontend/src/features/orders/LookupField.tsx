@@ -24,6 +24,8 @@ export function LookupField<T extends { id: string; name: string; archived?: boo
   hint,
   clearable = true,
   searchKey = "",
+  createLabel,
+  onCreate,
 }: {
   path: string;
   rule?: string;
@@ -40,6 +42,9 @@ export function LookupField<T extends { id: string; name: string; archived?: boo
   clearable?: boolean;
   /** Changes when `search` searches something else (e.g. another customer's contacts). */
   searchKey?: string;
+  /** Offers a new row (D149): the typed text is its name, `choose` takes the saved row. */
+  createLabel?: string;
+  onCreate?: (text: string, choose: (row: T) => void) => void;
 }) {
   const { t } = useTranslation();
   const [open, setOpen] = useState(false);
@@ -57,6 +62,14 @@ export function LookupField<T extends { id: string; name: string; archived?: boo
     [active, query],
   );
   const { state, retry } = useLoad(`${String(active)}|${query}|${searchKey}`, loader);
+
+  // Closing the search removes the focused element: focus returns to the button that opened it.
+  const openButton = useRef<HTMLButtonElement>(null);
+  const wasOpen = useRef(false);
+  useEffect(() => {
+    if (wasOpen.current && !open) openButton.current?.focus();
+    wasOpen.current = open;
+  }, [open]);
 
   const choose = (row: T | null) => {
     onChange(row);
@@ -83,6 +96,7 @@ export function LookupField<T extends { id: string; name: string; archived?: boo
             {!f.disabled && (
               <span className="order-lookup-buttons">
                 <button
+                  ref={openButton}
                   type="button"
                   aria-label={t(value ? "orders.form.changeLabel" : "orders.form.chooseLabel", { field: label })}
                   onClick={() => {
@@ -135,6 +149,16 @@ export function LookupField<T extends { id: string; name: string; archived?: boo
               >
                 {t("orders.form.cancelSearch")}
               </button>
+              {onCreate && createLabel && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    onCreate(text.trim(), choose);
+                  }}
+                >
+                  {createLabel}
+                </button>
+              )}
             </div>
             {active && state.status === "error" && (
               <p role="alert" className="register-error">

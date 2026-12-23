@@ -51,6 +51,7 @@ from domain.departments import (
 from domain.holds import EffectiveHold, HoldCategory, HoldType, effective_holds_for_order
 from domain.holds import Hold as DomainHold
 from domain.load_metrics import LineLoad, compute_metrics, total_quantity
+from domain.order_required import OrderChoices, required_fields
 from domain.order_states import (
     CONFIRMED_STATES,
     DEPARTMENT_FIELD,
@@ -71,6 +72,7 @@ from domain.order_validation import (
     TemperatureInput,
     Window,
     blocking_findings,
+    new_package_type_findings,
     validate_for_confirmation,
     validate_for_save,
 )
@@ -788,6 +790,31 @@ def _check_save(
         raise SaveBlocked(blocking)
 
 
+def _check_package_types(data: OrderData, stored: OrderData | None = None) -> None:
+    """New package types come from the list (D149). A copy keeps its source's old texts."""
+    known = {line["id"]: line for line in stored.lines} if stored else {}
+    findings = [
+        finding
+        for index, line in enumerate(data.lines)
+        for finding in new_package_type_findings(index, line, known.get(line.get("id")))
+    ]
+    if findings:
+        raise SaveBlocked(findings)
+
+
+def required_fields_for(
+    session: Session, fields: Mapping[str, Any], choices: OrderChoices
+) -> list[str]:
+    """The fields the confirmation requires with these choices (D149). The payer who may want a
+    PO number is the one a save would store. Raises ReferenceInvalid."""
+    values = dict(fields)
+    if values.get("customer_id") is not None:
+        resolve_payer(session, values)
+        approver = session.get(Customer, values["payer_customer_id"] or values["customer_id"])
+        choices = replace(choices, po_required=bool(approver and approver.po_required))
+    return required_fields(choices)
+
+
 # --- writes ------------------------------------------------------------------------------------
 
 
@@ -917,6 +944,7 @@ def create_order(
         customer = session.get(Customer, fields["customer_id"])
         if customer is not None:
             fields["delivery_time_type"] = customer.default_delivery_time_type
+    _check_package_types(data)
     _check_save(session, data, status=OrderStatus.DRAFT, order=None, today=today)
 
     order = Order(
@@ -1090,6 +1118,7 @@ def replace_order(
     ensure_editable(status, changed)
     if not changed:
         return None
+    _check_package_types(data, stored)
     _check_save(session, data, status=status, order=order, today=today, stored=stored)
 
     request_id = new_request_id()

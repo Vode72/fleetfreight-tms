@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { CUSTOMER_ID, detail, MILL_ID, WAREHOUSE_ID } from "./fixtures";
-import { emptyDangerousGood, emptyForm, emptyLine, fieldElementId, isMegaHeight, findingsAt, findingsUnder, formFromDetail, formFreightTerms, freightTermsFor, isEditable, readForm } from "./orderForm";
+import { INCOTERMS, emptyDangerousGood, emptyForm, emptyLine, fieldElementId, isMegaHeight, findingsAt, findingsUnder, formFromDetail, formFreightTerms, formSnapshot, freightTermsFor, isEditable, readForm, withDeliveryPlace, withIncoterm, withWindowValue } from "./orderForm";
 import { problemOf } from "./problems";
 
 describe("order form conversions", () => {
@@ -231,5 +231,65 @@ describe("refusals", () => {
       expect(formFreightTerms({ ...base, incoterm_code: "DAP", payer: party("agent"), payer_source: "manual" })).toBeNull();
       // ^ it may be a party's paying company (D142): the server says after the save
     });
+  });
+});
+
+describe("values that follow another until changed by hand (D149)", () => {
+  const place = (city: string | null) => ({
+    id: "p1",
+    name: "Demo Site",
+    archived: false,
+    city,
+    country: "FI",
+    timezone: "Europe/Helsinki",
+    booking_required: false,
+    requires_pickup_reference: false,
+    requires_delivery_reference: false,
+  });
+
+  it("the latest date follows the earliest one", () => {
+    const first = withWindowValue(emptyForm().pickup, "earliest_date", "2026-12-28");
+    expect(first.latest_date).toBe("2026-12-28");
+    const moved = withWindowValue(first, "earliest_date", "2026-12-29");
+    expect(moved.latest_date).toBe("2026-12-29");
+    const byHand = withWindowValue(moved, "latest_date", "2026-12-30");
+    expect(withWindowValue(byHand, "earliest_date", "2026-12-28").latest_date).toBe("2026-12-30");
+  });
+
+  it("a draft's window of one day moves as one; a longer one and a confirmed order keep the end", () => {
+    const window = (latest_date: string, status: "draft" | "open" = "draft") =>
+      formFromDetail(detail({ status, pickup: { ...detail().pickup, earliest_date: "2026-12-28", latest_date } })).pickup;
+    expect(withWindowValue(window("2026-12-28"), "earliest_date", "2026-12-29").latest_date).toBe("2026-12-29");
+    expect(withWindowValue(window("2026-12-30"), "earliest_date", "2026-12-29").latest_date).toBe("2026-12-30");
+    expect(withWindowValue(window("2026-12-28", "open"), "earliest_date", "2026-12-29").latest_date).toBe("2026-12-28");
+  });
+
+  it("a mark alone is no unsaved change", () => {
+    const form = emptyForm();
+    expect(formSnapshot({ ...form, incoterm_place_by_hand: true })).toBe(formSnapshot(form));
+    expect(formSnapshot({ ...form, po_number: "1" })).not.toBe(formSnapshot(form));
+  });
+
+  it("the place of a delivered term follows the delivery city", () => {
+    let form = withDeliveryPlace(withIncoterm(emptyForm(), "DAP"), place("Turku"));
+    expect(form.incoterm_place).toBe("Turku");
+    form = withDeliveryPlace(form, place("Oulu"));
+    expect(form.incoterm_place).toBe("Oulu");
+    expect(withIncoterm(form, "DDP").incoterm_place).toBe("Oulu");
+    // another term's place is not the delivery city
+    expect(withIncoterm(form, "FCA").incoterm_place).toBe("");
+    expect(withDeliveryPlace(withIncoterm(form, "FCA"), place("Turku")).incoterm_place).toBe("");
+    const byHand = { ...form, incoterm_place: "Demo Terminal", incoterm_place_by_hand: true };
+    expect(withDeliveryPlace(byHand, place("Turku")).incoterm_place).toBe("Demo Terminal");
+    expect(withIncoterm(byHand, "DPU").incoterm_place).toBe("Demo Terminal");
+    // the other end of the transport: a place given by hand would be wrong
+    const origin = { ...withIncoterm(form, "EXW"), incoterm_place: "Tampere", incoterm_place_by_hand: true };
+    expect(withIncoterm(origin, "FCA").incoterm_place).toBe("Tampere");
+    expect(withIncoterm(origin, "DAP")).toMatchObject({ incoterm_place: "Oulu", incoterm_place_by_hand: false });
+    expect(withIncoterm(byHand, "")).toMatchObject({ incoterm_place: "", incoterm_place_by_hand: false });
+  });
+
+  it("the sea terms are last in the menu", () => {
+    expect(INCOTERMS.slice(-4)).toEqual(["FAS", "FOB", "CFR", "CIF"]);
   });
 });

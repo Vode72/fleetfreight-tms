@@ -9,15 +9,16 @@ from uuid import UUID
 
 from fastapi import APIRouter, Depends, Query
 from pydantic import AfterValidator
-from sqlalchemy import or_, select
+from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 
 from app.auth.deps import AuthContext, current_context
 from app.orders import schemas as s
-from db.models import Contact, Customer, Department, Location
+from db.models import Contact, Customer, Department, Location, Order
 from db.session import get_session
 from domain.listing import LIKE_ESCAPE, MAX_SEARCH_LENGTH, like_pattern, validate_search
 from domain.locations import LocationType
+from domain.order_states import CONFIRMED_STATES, OrderStatus
 from domain.parties import ContactRole
 
 router = APIRouter(prefix="/lookups", tags=["orders"])
@@ -29,6 +30,7 @@ SearchQuery = Annotated[
 ]
 # A picker shows a short list; the user narrows it by typing.
 LookupLimit = Annotated[int, Query(ge=1, le=50)]
+EARLIER_CONSIGNEES = 5
 
 
 @router.get("/customers", response_model=s.LookupPage[s.CustomerLookup])
@@ -78,6 +80,42 @@ def lookup_contacts(
     )
     return s.LookupPage(
         items=[s.ContactLookup.model_validate(row, from_attributes=True) for row in rows]
+    )
+
+
+@router.get("/earlier-consignees", response_model=s.LookupPage[s.EarlierConsignee])
+def lookup_earlier_consignees(
+    _: ReaderDep, session: SessionDep, shipper_customer_id: Annotated[UUID, Query()]
+) -> s.LookupPage[s.EarlierConsignee]:
+    """The latest consignee and delivery place pairs of the shipper's orders (D149). Only orders
+    that were confirmed and not cancelled count, and archived rows are not offered."""
+    states = [state.value for state in CONFIRMED_STATES - {OrderStatus.CANCELLED}]
+    pairs = (
+        select(
+            Order.consignee_customer_id.label("consignee"),
+            Order.delivery_location_id.label("place"),
+            func.max(Order.confirmed_at).label("latest"),
+        )
+        .where(Order.shipper_customer_id == shipper_customer_id, Order.status.in_(states))
+        .group_by(Order.consignee_customer_id, Order.delivery_location_id)
+        .subquery()
+    )
+    rows = session.execute(
+        select(Customer, Location)
+        .join(pairs, pairs.c.consignee == Customer.id)
+        .join(Location, Location.id == pairs.c.place)
+        .where(Customer.archived_at.is_(None), Location.archived_at.is_(None))
+        .order_by(pairs.c.latest.desc(), Customer.name, Location.name)
+        .limit(EARLIER_CONSIGNEES)
+    )
+    return s.LookupPage(
+        items=[
+            s.EarlierConsignee(
+                consignee=s.CustomerLookup.model_validate(customer, from_attributes=True),
+                delivery_location=s.LocationLookup.model_validate(place, from_attributes=True),
+            )
+            for customer, place in rows
+        ]
     )
 
 

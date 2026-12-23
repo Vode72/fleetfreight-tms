@@ -3759,7 +3759,7 @@ ORDERS: tuple[_OrderSpec, ...] = (
         customer="Demo Kauppa Oy",
         state=OrderStatus.DRAFT,
         pickup="Demo Kauppa Oy \u2013 Kuopio Shop Site",
-        lines=(_OrderLineSpec("Demo shop fixtures", "carton", 12, "300", pallet_type=None),),
+        lines=(_OrderLineSpec("Demo shop fixtures", "box", 12, "300", pallet_type=None),),
         note_internal="Demo draft: only the customer is required; the rest is still missing.",
     ),
     _OrderSpec(
@@ -3858,7 +3858,7 @@ ORDERS: tuple[_OrderSpec, ...] = (
         lines=(
             _OrderLineSpec(
                 "Demo sawn timber packages",
-                "package",
+                "bundle",
                 24,
                 "22000",
                 pallet_type=None,

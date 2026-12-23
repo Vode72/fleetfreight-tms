@@ -394,6 +394,44 @@
   color: var(--severity-orange);
 }
 
+/* The required mark (D149) stands beside the label, so the label's own text stays as it is. */
+.order-field-label {
+  display: flex;
+  gap: var(--space-2);
+}
+
+.order-required {
+  font-weight: 700;
+  color: var(--severity-red);
+}
+
+.order-earlier ul {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  margin: var(--space-2) 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.order-earlier button {
+  text-align: left;
+}
+
+.order-orderer-note {
+  padding: var(--space-3);
+  font-size: var(--font-size-md);
+  border: 1px solid var(--border-strong);
+  border-left-width: 4px;
+  border-radius: var(--radius-md);
+}
+
+.order-orderer-note p {
+  margin: var(--space-2) 0 0;
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+}
+
 .order-link-button {
   padding: 0;
   margin-left: var(--space-3);
@@ -516,6 +554,7 @@ span.order-finding-field {
   .order-actions-buttons button,
   .order-lookup-buttons button,
   .order-lookup-search button,
+  .order-earlier button,
   .order-editor-remove,
   .order-editor button,
   .edit-field textarea {

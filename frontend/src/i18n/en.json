@@ -627,6 +627,20 @@
       "FIN": "FIN",
       "OTHER": "Other"
     },
+    "packageType": {
+      "pallet": "pallet",
+      "box": "box",
+      "wooden_box": "wooden box",
+      "bundle": "package/bundle",
+      "roll": "roll",
+      "drum": "drum",
+      "ibc": "IBC",
+      "big_bag": "big bag",
+      "sack": "sack",
+      "roll_container": "roll container",
+      "piece": "piece (unpacked)",
+      "other": "other"
+    },
     "source": {
       "manual": "Manual",
       "template": "Template",
@@ -897,8 +911,8 @@
       "dg_un_missing": "ADR: UN number is missing",
       "dg_name_missing": "ADR: proper shipping name is missing",
       "dg_class_missing": "ADR: class is missing",
-      "dg_packages_missing": "ADR: package count is missing",
-      "dg_quantity_missing": "ADR: quantity is missing",
+      "dg_packages_missing": "ADR: package count or packaging is missing",
+      "dg_quantity_missing": "ADR: quantity or unit is missing",
       "dg_category_missing": "ADR: transport category is missing",
       "dg_class_1_not_carried": "ADR class 1 is not carried",
       "load_exceeds_load_type": "The lines exceed the load type limit",
@@ -937,7 +951,8 @@
       "shipper_missing": "Shipper is missing",
       "consignee_missing": "Consignee is missing",
       "archived_department": "The department is archived: choose another one",
-      "line_ldm_missing": "LDM is missing: the line has only a volume and is not in the LDM total. Enter the LDM, or the quantity and dimensions"
+      "line_ldm_missing": "LDM is missing: the line has only a volume and is not in the LDM total. Enter the LDM, or the quantity and dimensions",
+      "package_type_unknown": "The package type is not on the list"
     },
     "findingDetail": {
       "payerPartyMissing": "{{term}}: the order has no {{party}}",
@@ -1042,7 +1057,21 @@
       "departmentSuggest": "Suggested on save",
       "departmentDerived": "Suggested on save: the orderer's default department, otherwise your own.",
       "departmentManual": "Set by hand.",
-      "departmentLocked": "A confirmed order's department is changed with Move to department."
+      "departmentLocked": "A confirmed order's department is changed with Move to department.",
+      "requiredMark": "Required for confirmation",
+      "requiredLegend": "Required for confirmation with these choices.",
+      "sizeRequired": "Size: quantity and dimensions (or a EUR/FIN pallet), LDM or volume.",
+      "invalidTime": "Unclear time. Type e.g. 7, 730, 7:30 or 7-15.",
+      "timePlaceholder": "hh:mm",
+      "timeHint": "Short times: 7 or 730. 7-15 fills both times.",
+      "newCustomer": "New customer",
+      "newPlace": "New site",
+      "earlier": "Earlier from this shipper",
+      "ordererNote": "The orderer's internal note (read only)",
+      "ordererNoteFailed": "Could not load the orderer's note.",
+      "oldPackageType": "{{value}} (old value)",
+      "requiredDraft": "A draft can be saved without them.",
+      "dgPackageType": "Packaging"
     },
     "actions": {
       "label": "Order actions",
@@ -1216,13 +1245,17 @@
       "noMatch": "No matches.",
       "searchFailed": "The search failed. Try again.",
       "payerFlagsHint": "The PO number and reference are read from the payer. If the customer is invoiced to another company, set the requirement there.",
-      "coordinatesOld": "The address changed: check the coordinates."
+      "coordinatesOld": "The address changed: check the coordinates.",
+      "creditLimitHidden": "Not visible",
+      "creditLimitNone": "No limit",
+      "streetMissing": "No street address. You can save without it, but the driver needs it.",
+      "showAll": "Show all fields"
     },
     "duplicates": {
       "nameTaken": "The name is already in use",
       "nameTakenHint": "If this is another company or place, tell the names apart, e.g. by adding the city.",
       "possible": "A similar one is already in the register",
-      "possibleHint": "Check whether it is the same one. You can still save the new one.",
+      "possibleHint": "Check whether it is the same one. You can still save.",
       "customers": "Customers",
       "sites": "Sites",
       "useThis": "Use this",
@@ -1234,9 +1267,11 @@
       "otherPlace": "A place other than a customer site",
       "reasons": {
         "business_id": "same business ID",
+        "vat_id": "same VAT ID",
         "name": "nearly the same name",
         "address": "same address"
-      }
+      },
+      "customerArchived": "The site's customer is archived. An administrator can restore it on the Customers page."
     }
   }
 }

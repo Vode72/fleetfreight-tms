@@ -1,4 +1,4 @@
-import { useCallback, useState } from "react";
+import { useCallback, useId, useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import { api } from "../../api/client";
@@ -12,12 +12,14 @@ import { decimalText, integerText, normalizeDecimal, parseInteger } from "../reg
 import { CheckField, SelectField, TextAreaField, TextField } from "../registers/EditPanel";
 import { CustomerPicker, type LinkedRow } from "./CustomerPicker";
 import type { DuplicateActions } from "./DuplicateNotice";
-import { PartyPanel, Section } from "./PartyPanel";
+import { PartyPanel, Section, ShowAllButton } from "./PartyPanel";
 import { changedFields, orNull, usePartyForm } from "./usePartyForm";
 import { countryCode, useSuggestedTimeZone } from "./useSuggestedTimeZone";
 
 type CustomerDetail = components["schemas"]["CustomerDetail"];
-type CustomerFields = Required<components["schemas"]["CustomerPatch"]>;
+type CustomerFields = Omit<Required<components["schemas"]["CustomerPatch"]>, "accepted_duplicates">;
+/** The saved customer, with its site when it was made in the same save. */
+export type SavedCustomer = CustomerDetail & { site?: components["schemas"]["SiteDetail"] | null };
 
 const EMPTY = {
   name: "",
@@ -119,17 +121,28 @@ export function CustomerForm({
   customerId,
   onSaved,
   onClose,
+  initialName = "",
+  short = false,
   ...duplicates
-}: DuplicateActions & { customerId: string | null; onSaved: () => void; onClose: () => void }) {
+}: DuplicateActions & {
+  customerId: string | null;
+  onSaved: (row: SavedCustomer) => void;
+  onClose: () => void;
+  initialName?: string;
+  /** Shows first only what a new customer needs (the order's side panel, D149). */
+  short?: boolean;
+}) {
   const { t } = useTranslation();
   const { user } = useAuth();
   const admin = hasRole(user, ["admin"]);
   const canEdit = useCanEditRegisters();
   const [zoneByHand, setZoneByHand] = useState(false);
+  const creditId = useId();
+  const [all, setAll] = useState(!short);
 
-  const form = usePartyForm<Values, CustomerDetail>({
+  const form = usePartyForm<Values, SavedCustomer>({
     id: customerId,
-    empty: EMPTY,
+    empty: { ...EMPTY, name: initialName },
     load: async (id, signal) =>
       (await api.GET("/customers/{customer_id}", { params: { path: { customer_id: id } }, signal })).data,
     fromDetail,
@@ -140,7 +153,7 @@ export function CustomerForm({
       if (customerId && saved) {
         return api.PATCH("/customers/{customer_id}", {
           params: { path: { customer_id: customerId } },
-          body: changedFields(body, toBody(saved)),
+          body: { ...changedFields(body, toBody(saved)), accepted_duplicates: accepted },
         });
       }
       return api.POST("/customers", {
@@ -223,12 +236,19 @@ export function CustomerForm({
       <Section title={t("customers.form.sections.basic")}>
         {text("name", t("registers.columns.name"), { required: true, maxLength: 200 })}
         {text("business_id", t("customers.form.businessId"), { maxLength: 40, hint: t("customers.form.businessIdHint") })}
-        {text("vat_id", t("customers.form.vatId"), { maxLength: 20 })}
-        {text("eori", t("customers.form.eori"), { maxLength: 20 })}
-        {flag("is_occasional", t("customers.form.occasional"))}
+        {all && (
+          <>
+            {text("vat_id", t("customers.form.vatId"), { maxLength: 20 })}
+            {text("eori", t("customers.form.eori"), { maxLength: 20 })}
+            {flag("is_occasional", t("customers.form.occasional"))}
+          </>
+        )}
       </Section>
       <Section title={t("customers.form.sections.address")}>
-        {text("street", t("registers.form.address"), { maxLength: 200, required: values.create_site })}
+        {text("street", t("registers.form.address"), {
+          maxLength: 200,
+          hint: values.create_site && !values.street.trim() ? t("customers.form.streetMissing") : undefined,
+        })}
         {text("postal_code", t("registers.form.postalCode"), { maxLength: 20 })}
         {text("city", t("registers.columns.city"), { maxLength: 100, required: values.create_site })}
         {text("country", t("registers.columns.country"), {
@@ -261,74 +281,95 @@ export function CustomerForm({
           )}
         </Section>
       )}
-      <Section title={t("customers.form.sections.orders")}>
-        <SelectField
-          label={t("customers.form.department")}
-          value={values.default_department_id}
-          error={errors.default_department_id}
-          options={options}
-          emptyLabel={t("customers.form.noDepartment")}
-          onChange={(value) => {
-            set({ default_department_id: value });
+      {all ? (
+        <>
+          <Section title={t("customers.form.sections.orders")}>
+            <SelectField
+              label={t("customers.form.department")}
+              value={values.default_department_id}
+              error={errors.default_department_id}
+              options={options}
+              emptyLabel={t("customers.form.noDepartment")}
+              onChange={(value) => {
+                set({ default_department_id: value });
+              }}
+            />
+            <SelectField
+              label={t("customers.form.timeType")}
+              value={values.default_delivery_time_type}
+              options={TIME_TYPES.map((type) => ({ value: type, label: t(`orders.timeType.${type}`) }))}
+              emptyLabel={t("customers.form.noTimeType")}
+              onChange={(value) => {
+                set({ default_delivery_time_type: value });
+              }}
+            />
+            <p className="muted edit-wide">{t("customers.form.payerFlagsHint")}</p>
+            {flag("po_required", t("customers.form.poRequired"))}
+            {flag("customer_reference_required", t("customers.form.referenceRequired"))}
+            {flag("pallet_exchange_agreed", t("customers.form.palletExchange"))}
+          </Section>
+          <Section title={t("customers.form.sections.billing")}>
+            {!ownCompany && (
+              <CustomerPicker
+                label={t("customers.form.invoiceCustomer")}
+                hint={t("customers.form.invoiceCustomerHint")}
+                withoutOwnCompany
+                value={values.invoice_customer}
+                error={errors.invoice_customer_id}
+                onChange={(invoice_customer) => {
+                  set({ invoice_customer });
+                }}
+              />
+            )}
+            {text("billing_street", t("customers.form.billingStreet"), { maxLength: 200, hint: t("customers.form.billingHint") })}
+            {text("billing_postal_code", t("customers.form.billingPostalCode"), { maxLength: 20 })}
+            {text("billing_city", t("customers.form.billingCity"), { maxLength: 100 })}
+            {text("billing_country", t("customers.form.billingCountry"), { maxLength: 2 })}
+            {text("payment_terms_days", t("customers.form.paymentTerms"), {
+              inputMode: "numeric",
+              maxLength: 3,
+              hint: t("customers.form.paymentTermsHint"),
+            })}
+            {admin ? (
+              text("credit_limit", t("customers.form.creditLimit"), {
+                inputMode: "decimal",
+                maxLength: 16,
+                hint: t("customers.form.creditLimitHint"),
+              })
+            ) : (
+              <div className="edit-field">
+                <span id={creditId}>{t("customers.form.creditLimit")}</span>
+                <span role="group" aria-labelledby={creditId}>
+                  {detail?.credit_limit_visible === false
+                    ? t("customers.form.creditLimitHidden")
+                    : values.credit_limit || t("customers.form.creditLimitNone")}
+                </span>
+                <span className="edit-hint">{t("customers.form.creditLimitAdmin")}</span>
+              </div>
+            )}
+          </Section>
+          <Section title={t("customers.form.sections.notes")}>
+            {(["note_internal", "note_documents"] as const).map((field) => (
+              <TextAreaField
+                key={field}
+                label={t(field === "note_internal" ? "customers.form.noteInternal" : "customers.form.noteDocuments")}
+                value={values[field]}
+                error={errors[field]}
+                maxLength={2000}
+                onChange={(value) => {
+                  set({ [field]: value });
+                }}
+              />
+            ))}
+          </Section>
+        </>
+      ) : (
+        <ShowAllButton
+          onClick={() => {
+            setAll(true);
           }}
         />
-        <SelectField
-          label={t("customers.form.timeType")}
-          value={values.default_delivery_time_type}
-          options={TIME_TYPES.map((type) => ({ value: type, label: t(`orders.timeType.${type}`) }))}
-          emptyLabel={t("customers.form.noTimeType")}
-          onChange={(value) => {
-            set({ default_delivery_time_type: value });
-          }}
-        />
-        <p className="muted edit-wide">{t("customers.form.payerFlagsHint")}</p>
-        {flag("po_required", t("customers.form.poRequired"))}
-        {flag("customer_reference_required", t("customers.form.referenceRequired"))}
-        {flag("pallet_exchange_agreed", t("customers.form.palletExchange"))}
-      </Section>
-      <Section title={t("customers.form.sections.billing")}>
-        {!ownCompany && (
-          <CustomerPicker
-            label={t("customers.form.invoiceCustomer")}
-            hint={t("customers.form.invoiceCustomerHint")}
-            withoutOwnCompany
-            value={values.invoice_customer}
-            error={errors.invoice_customer_id}
-            onChange={(invoice_customer) => {
-              set({ invoice_customer });
-            }}
-          />
-        )}
-        {text("billing_street", t("customers.form.billingStreet"), { maxLength: 200, hint: t("customers.form.billingHint") })}
-        {text("billing_postal_code", t("customers.form.billingPostalCode"), { maxLength: 20 })}
-        {text("billing_city", t("customers.form.billingCity"), { maxLength: 100 })}
-        {text("billing_country", t("customers.form.billingCountry"), { maxLength: 2 })}
-        {text("payment_terms_days", t("customers.form.paymentTerms"), {
-          inputMode: "numeric",
-          maxLength: 3,
-          hint: t("customers.form.paymentTermsHint"),
-        })}
-        {text("credit_limit", t("customers.form.creditLimit"), {
-          inputMode: "decimal",
-          maxLength: 16,
-          disabled: !admin,
-          hint: t(admin ? "customers.form.creditLimitHint" : "customers.form.creditLimitAdmin"),
-        })}
-      </Section>
-      <Section title={t("customers.form.sections.notes")}>
-        {(["note_internal", "note_documents"] as const).map((field) => (
-          <TextAreaField
-            key={field}
-            label={t(field === "note_internal" ? "customers.form.noteInternal" : "customers.form.noteDocuments")}
-            value={values[field]}
-            error={errors[field]}
-            maxLength={2000}
-            onChange={(value) => {
-              set({ [field]: value });
-            }}
-          />
-        ))}
-      </Section>
+      )}
     </PartyPanel>
   );
 }

@@ -1,9 +1,14 @@
 """Likely duplicates of a new customer or place (D148). Pure domain module.
 
 A warning, never a refusal: two companies may share a building, and a group's companies look
-alike. Reasons, the surest first: the same national business ID, nearly the same name (letter
-case, spaces, punctuation and the company form are ignored) and the same street address in the
-same city. The same postal code only raises a match; alone it says nothing.
+alike. Reasons, the surest first: the same national business ID, the same VAT ID, nearly the same
+name (letter case, spaces, punctuation, the company form and the city at the end are ignored) and
+the same street address in the same city. The same postal code only raises a match; alone it says
+nothing.
+
+A Finnish VAT ID holds the business ID (FI12345678 is 1234567-8), so the two are compared with
+each other. The sites of a chain in different cities are different places: their names alone are
+no match.
 
 Exactly the same name is another matter: the database refuses it.
 """
@@ -43,13 +48,14 @@ _COMPANY_FORMS: tuple[tuple[str, ...], ...] = (
 
 class DuplicateReason(StrEnum):
     BUSINESS_ID = "business_id"
+    VAT_ID = "vat_id"
     NAME = "name"
     ADDRESS = "address"
 
 
 @dataclass(frozen=True)
 class Party:
-    """What is compared of a customer or a place; a place has no business ID."""
+    """What is compared of a customer or a place; a place has no business or VAT ID."""
 
     name: str
     street: str | None = None
@@ -57,6 +63,7 @@ class Party:
     city: str | None = None
     country: str | None = None
     business_id: str | None = None
+    vat_id: str | None = None
 
 
 @dataclass(frozen=True)
@@ -75,23 +82,31 @@ def _words(value: str) -> tuple[str, ...]:
     return tuple(re.findall(r"\w+", "".join(c for c in plain if not unicodedata.combining(c))))
 
 
-def name_key(name: str) -> str:
-    """The name without letter case, spaces, punctuation and the company form at either end."""
-    words = _words(name)
+def _name_key(words: tuple[str, ...], cities: tuple[tuple[str, ...], ...] = ()) -> str:
+    """The name without the company form at either end and without one of the cities at the end."""
     changed = True
     while changed:
         changed = False
-        for form in _COMPANY_FORMS:
-            size = len(form)
+        for part, at_start in (
+            *((city, False) for city in cities if city),
+            *((form, True) for form in _COMPANY_FORMS),
+        ):
+            size = len(part)
             if len(words) <= size:
-                continue  # a name that is only a company form stays as it is
-            if words[-size:] == form:
+                continue  # a name that is only a company form or a city stays as it is
+            if words[-size:] == part:
                 words, changed = words[:-size], True
                 break
-            if words[:size] == form:
+            if at_start and words[:size] == part:
                 words, changed = words[size:], True
                 break
     return "".join(words)
+
+
+def name_key(name: str, *cities: str | None) -> str:
+    """The name without letter case, spaces, punctuation, the company form at either end and
+    any of the cities at the end."""
+    return _name_key(_words(name), tuple(_words(city or "") for city in cities))
 
 
 def _key(value: str | None) -> str:
@@ -103,17 +118,28 @@ class _Keys:
     """The comparable form of a party."""
 
     name: str
+    name_words: tuple[str, ...]
+    city_words: tuple[str, ...]
     business_id: str
+    vat_id: str
     street: str
     city: str
     country: str | None
     postal_code: str
 
+    @property
+    def finnish_business_id(self) -> str:
+        return self.business_id if self.country == "FI" else ""
+
 
 def _keys(party: Party) -> _Keys:
+    words = _words(party.name)
     return _Keys(
-        name=name_key(party.name),
+        name=_name_key(words),
+        name_words=words,
+        city_words=_words(party.city or ""),
         business_id=_key(party.business_id),
+        vat_id=_key(party.vat_id),
         street=_key(party.street),
         city=_key(party.city),
         country=party.country,
@@ -121,11 +147,34 @@ def _keys(party: Party) -> _Keys:
     )
 
 
-def _reasons(new: _Keys, old: _Keys) -> tuple[DuplicateReason, ...]:
+def _vat_holds_business_id(vat: _Keys, business: _Keys) -> bool:
+    """A Finnish VAT ID is FI and the business ID without its hyphen."""
+    digits = business.finnish_business_id
+    return bool(digits) and vat.vat_id == f"fi{digits}"
+
+
+def _same_name(new: _Keys, old: _Keys, *, sites: bool) -> bool:
+    if sites and new.city and old.city and new.city != old.city:
+        return False
+    if not new.name or not old.name:
+        return False
+    if new.name == old.name:
+        return True
+    cities = (new.city_words, old.city_words)
+    return _name_key(new.name_words, cities) == _name_key(old.name_words, cities)
+
+
+def _reasons(new: _Keys, old: _Keys, *, sites: bool) -> tuple[DuplicateReason, ...]:
     reasons = []
-    if new.business_id and new.business_id == old.business_id:
+    if (
+        (new.business_id and new.business_id == old.business_id)
+        or _vat_holds_business_id(new, old)
+        or _vat_holds_business_id(old, new)
+    ):
         reasons.append(DuplicateReason.BUSINESS_ID)
-    if new.name and new.name == old.name:
+    if new.vat_id and new.vat_id == old.vat_id:
+        reasons.append(DuplicateReason.VAT_ID)
+    if _same_name(new, old, sites=sites):
         reasons.append(DuplicateReason.NAME)
     if (
         new.street
@@ -136,18 +185,23 @@ def _reasons(new: _Keys, old: _Keys) -> tuple[DuplicateReason, ...]:
     return tuple(reasons)
 
 
-def match_reasons(new: Party, existing: Party) -> tuple[DuplicateReason, ...]:
-    return _reasons(_keys(new), _keys(existing))
+def match_reasons(
+    new: Party, existing: Party, *, sites: bool = False
+) -> tuple[DuplicateReason, ...]:
+    return _reasons(_keys(new), _keys(existing), sites=sites)
 
 
-def find_duplicates(new: Party, existing: Iterable[tuple[uuid.UUID, Party]]) -> list[Match]:
-    """The likely duplicates, the surest first, at most MAX_MATCHES."""
+def find_duplicates(
+    new: Party, existing: Iterable[tuple[uuid.UUID, Party]], *, sites: bool = False
+) -> list[Match]:
+    """The likely duplicates, the surest first, at most MAX_MATCHES. `sites`: the parties are
+    places, which only match by name in the same city."""
     order = list(DuplicateReason)
     wanted = _keys(new)
     found = []
     for row_id, party in existing:
         old = _keys(party)
-        reasons = _reasons(wanted, old)
+        reasons = _reasons(wanted, old, sites=sites)
         if not reasons:
             continue
         same_postal = bool(wanted.postal_code) and wanted.postal_code == old.postal_code

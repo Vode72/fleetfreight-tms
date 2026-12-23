@@ -1,6 +1,6 @@
 # Vaihe 2: tietomalli
 
-Tila: **käynnissä** (2A, tietomalli v1, 2B-1, 2B-2, 2B-3a, 2B-3b ja 2B-3e valmiit; 2B-3c osat 1 ja 2 tehty, osa 3 kun 2C tarvitsee; D98 tehty, D97–D100 hyväksytty 22.12.2026 (D144–D147 lisätty); rekisterinäkymät ja muokkaus (osat 1 ja 2a) yhdistetty, PR #46 ja #49–#54; turvaparkkien karttahaku (D114 osa 1) työn alla; D102, D112 ja D114 Ehdotus; tietomallin tarkennukset ennen 2C:tä D116–D120 sekä D80-, D82- ja D97-tarkennus hyväksytty 4.12.2026; tarkennukset ennen 2C-1:tä D121–D129 hyväksytty 5.12.2026, 2B-täydennys tulossa; D82:n FIX-tarkennus (myöhästyminen RISK, eri päivä BLOCKED) 5.12.2026; orderin avausnäkymä D130 ja Order-tila Luonnos D131 hyväksytty 7.12.2026; BI:n vaatimat tietomallin tarkennukset D132–D134 hyväksytty 8.12.2026; 2C-1a tehty; 2C-1b orderien API ja lastaus- ja purkuviite D138 hyväksytty ja tehty 12.12.2026, tarkennus 17.12.2026; 2C-1d:n PR 1, PR 2a-1 ja PR 2a-2 tehty, D148 hyväksytty 23.12.2026) · Päivitetty 23.12.2026
+Tila: **käynnissä** (2A, tietomalli v1, 2B-1, 2B-2, 2B-3a, 2B-3b ja 2B-3e valmiit; 2B-3c osat 1 ja 2 tehty, osa 3 kun 2C tarvitsee; D98 tehty, D97–D100 hyväksytty 22.12.2026 (D144–D147 lisätty); rekisterinäkymät ja muokkaus (osat 1 ja 2a) yhdistetty, PR #46 ja #49–#54; turvaparkkien karttahaku (D114 osa 1) työn alla; D102, D112 ja D114 Ehdotus; tietomallin tarkennukset ennen 2C:tä D116–D120 sekä D80-, D82- ja D97-tarkennus hyväksytty 4.12.2026; tarkennukset ennen 2C-1:tä D121–D129 hyväksytty 5.12.2026, 2B-täydennys tulossa; D82:n FIX-tarkennus (myöhästyminen RISK, eri päivä BLOCKED) 5.12.2026; orderin avausnäkymä D130 ja Order-tila Luonnos D131 hyväksytty 7.12.2026; BI:n vaatimat tietomallin tarkennukset D132–D134 hyväksytty 8.12.2026; 2C-1a tehty; 2C-1b orderien API ja lastaus- ja purkuviite D138 hyväksytty ja tehty 12.12.2026, tarkennus 17.12.2026; 2C-1d:n PR 1, PR 2a-1, PR 2a-2 ja PR 2b-1 tehty, D148 ja D149 hyväksytty 23.12.2026) · Päivitetty 23.12.2026
 
 Tavoite: koko tietomalli v1 (`suunnitelma.md` luku 3) Alembic-revisioina, tilakoneet testeineen ja
 yhdistetty demodata, jonka päälle vaiheen 4 läpimenevä polku rakennetaan. Taulut luodaan luvun 3
@@ -342,7 +342,7 @@ Toteutussuunnitelma hyväksytty 7.12.2026 (Toni). Edellyttää 2B-täydennystä 
     - **Orderilista:** osasto ja suunta näkyviin ja suodattimiksi, suodattimet URL:ssa
     - **Demodata:** neljä osastoa uusin nimin, `DEMO-REF-1007` (lämpösäädelty vienti) ja `DEMO-REF-1008` (tuonti). Vanhaan kehityskantaan: migraatio ja `seed_demo_data` uudelleen. Demo Pharma Oy:n oletusosasto siirtyy Thermosta osastolle Lämpösäädelty, kansainvälinen, ellei sitä ole vaihdettu käsin
     - **Kuvat:** `docs/images/2c-1d-2a-1/` (Business Light ja Control Dark; tietokone, tabletti ja puhelin)
-  - **PR 2a-2 asiakas ja paikka (tämä osa tehty):** ei migraatiota
+  - **PR 2a-2 asiakas ja paikka (tehty):** ei migraatiota
     - **Asiakkaat-sivu** (`/customers`): välilehdet Asiakkaat ja Toimipaikat, haku ja lomakkeet. Admin ja planner lisäävät ja muokkaavat, muut lukevat; luottoraja, oman yrityksen rivi ja asiakkaan arkistointi vain adminille
     - **Asiakkaan lomake:** tunnukset, käynti- ja laskutusosoite, maksuehto, luottoraja, "Laskutetaan yhtiöltä" (D142), oletusosasto (D141), toimituksen aikatyyppi, PO- ja viitetieto, muistiinpanot. Muutos ei muuta olemassa olevia ordereita
     - **"Luo myös toimipaikka samasta osoitteesta":** asiakas ja paikka samassa tallennuksessa. Nimeksi asiakkaan nimi ja kaupunki, ellei nimeä anneta
@@ -352,9 +352,17 @@ Toteutussuunnitelma hyväksytty 7.12.2026 (Toni). Edellyttää 2B-täydennystä 
     - **Tuplavaroitus** (`domain/duplicates.py`): "Käytä tätä" avaa vanhan rivin, "Tallenna silti" hyväksyy vain näytetyt rivit. Täsmälleen sama nimi estyy; arkistoidun rivin admin voi palauttaa, planner ohjataan pyytämään adminia
     - **Asiakkaan arkistointi** ei arkistoi sen toimipaikkoja. Uutta toimipaikkaa arkistoidulle asiakkaalle ei voi lisätä eikä vanhaa palauttaa
     - **Rajattu pois:** yhteyshenkilöiden ylläpito (D123) tehdään omana pienenä PR:nä 2C-1d:n jälkeen, viimeistään ennen 2C-2c:tä, jossa kuljetustilaus lähetetään yhteyshenkilölle. Samaan PR:ään paikan aukioloajat ja asiakkaan viitteet (`customer_references`); muokkaus säilyttää tallennetut aukioloajat
-    - **Avoinna, Toni päättää (katselmoinnit 23.12.2026):** vertaako tuplavaroitus myös ALV-tunnusta; tarkistetaanko tuplat myös muokkauksessa; ohitetaanko kaupunki nimen lopussa vertailussa; onko toimipaikan kaupunki pakollinen; näkeekö viewer luottorajan ja sisäiset muistiinpanot; verkkolaskutiedot (ehdotus: vaihe 6)
+    - **Katselmointien avoimet kohdat ratkaistu (Toni 23.12.2026, D148:n tarkennus):** ALV-tunnus, tuplat muokkauksessa, kaupunki nimen lopussa, toimipaikan pakollinen kaupunki ja luottorajan näkyvyys toteutettiin PR 2b-1:ssä. Maksuehdon ja sisäisten muistiinpanojen näkyvyys siirtyi vaiheeseen 8 (samassa kuin D138:n kohta 4) ja verkkolaskutiedot vaiheeseen 6
     - **Kuvat:** `docs/images/2c-1d-2a-2/` (Business Light ja Control Dark; tietokone, tabletti ja puhelin)
-  - **PR 2b-1 lomakkeen nopeutus (tulossa):** uusi asiakas ja paikka sivupaneelissa (ensin vain välttämättömät kentät), "Aiemmin tältä lähettäjältä", pakolliset kentät backendistä, kollilajien lista (mukana "kappale (pakkaamaton)", esim. kone), ajan lyhytmuodot, asiakkaan sisäinen muistiinpano ja toimitusehdon paikka
+  - **PR 2b-1 lomakkeen nopeutus (tehty, D149):** ei migraatiota
+    - **D148:n tarkennus:** tuplavaroitus vertaa ALV-tunnusta ja toimii myös muokkauksessa, kaupunki nimen lopussa ohitetaan, toimipaikan kaupunki on pakollinen ja luottoraja on piilossa viewerilta
+    - **Uusi asiakas ja toimipaikka** sivupaneelissa orderilomakkeen päällä: ensin välttämättömät kentät, tallennettu rivi valitaan valmiiksi
+    - **"Aiemmin tältä lähettäjältä":** viisi viimeisintä vastaanottajan ja toimituspaikan paria (`GET /lookups/earlier-consignees`)
+    - **Pakolliset kentät** merkitään tähdellä valintojen mukaan (`POST /orders/required-fields`). Testi varmistaa, että jokainen vahvistuksen puute löytyy merkinnöistä
+    - **Kollilajien lista**, vanhat tekstit säilyvät. Demodata käyttää listan arvoja
+    - **Ajat lyhyesti** (`7`, `730`, `7-15`), viimeisin päivä seuraa aikaisinta ja toimitusehdon paikka toimituskaupunkia, kunnes ne muutetaan käsin
+    - **Tilaajan sisäinen muistiinpano** vain luettavana lomakkeella
+    - **Kuvat:** `docs/images/2c-1d-2b-1/` (Business Light ja Control Dark; tietokone, tabletti ja puhelin)
   - **PR 2b-2 haku, vahvistus ja monistus (tulossa):** haussa avoimet orderit ensin, suljetut niiden jälkeen ja tila näkyvissä. "Tallenna ja vahvista": painike "Vahvista" koskee vain näytettyjä varoituksia; jos lomaketta muutetaan tai tulee uusi varoitus, varoitukset näytetään uudelleen. Monistus kysyy päivät ja viitteen. Orderilistan kilot ilman desimaaleja (5 000, ei 5 000,00), kun paino on tasakiloja (Toni 23.12.2026)
   - **Rajattu pois:**
     - **Ei nyt, ideapankkiin:** useampi kopio kerralla
