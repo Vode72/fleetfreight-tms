@@ -54,6 +54,8 @@
 }
 
 .register-table-wrap {
+  /* keeps the hidden texts of a wide table inside its own scroll area */
+  position: relative;
   overflow-x: auto;
   background: var(--panel-bg);
   border: 1px solid var(--border);
@@ -197,6 +199,10 @@
   display: flex;
   flex-wrap: wrap;
   gap: var(--space-2);
+}
+
+.register-row-actions button:disabled {
+  opacity: 0.45;
 }
 
 .register-card .register-row-actions {
@@ -414,6 +420,7 @@
   .edit-panel-header button,
   .register-row-actions button,
   .register-toolbar-actions button {
+    min-width: var(--touch-target);
     min-height: var(--touch-target);
   }
 

@@ -42,6 +42,13 @@
   flex-direction: column;
 }
 
+/* The place names wrap, so the load type, amounts and marks stay in view on a desktop. */
+.register-table .order-stop {
+  min-width: 9rem;
+  max-width: 12rem;
+  white-space: normal;
+}
+
 .order-filter-label {
   display: block;
 }

@@ -38,7 +38,7 @@ def planner(client: TestClient, add_user: Callable[..., User]) -> User:
 @pytest.fixture
 def world(test_engine: Engine) -> dict[str, uuid.UUID]:
     """The demo example's parties and places (D130): a paper mill to a German warehouse."""
-    department = _insert(test_engine, "departments", name="Pressu, kansainvälinen")
+    department = _insert(test_engine, "departments", name="Yleisrahti, kansainvälinen")
     shipper = _customer(test_engine, "Demo Paper Oy", default_department_id=department)
     consignee = _customer(test_engine, "Demo Papier GmbH", country="DE")
     return {
@@ -519,7 +519,7 @@ def test_a_draft_without_references_names_only_the_customer_and_payer(
     names = _create(client, {"customer_id": str(world["customer"])})["names"]
     assert names["customer"]["name"] == "Demo Paper Oy"
     assert names["payer"] == names["customer"]  # suggested by the order rule: the orderer (D140)
-    assert names["department"]["name"] == "Pressu, kansainvälinen"  # the orderer's (D141)
+    assert names["department"]["name"] == "Yleisrahti, kansainvälinen"  # the orderer's (D141)
     known = ("customer", "payer", "department")
     assert {k: v for k, v in names.items() if k not in known} == {
         "contact": None,

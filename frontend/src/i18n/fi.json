@@ -158,13 +158,15 @@
     "tabs": {
       "trucks": "Vetoautot",
       "loadUnits": "Kuormatilat",
-      "terminals": "Terminaalit"
+      "terminals": "Terminaalit",
+      "departments": "Osastot"
     },
     "search": "Hae",
     "searchHint": {
       "trucks": "Rekisterinumero",
       "loadUnits": "Rekisterinumero tai auto",
-      "terminals": "Nimi tai kaupunki"
+      "terminals": "Nimi tai kaupunki",
+      "departments": "Nimi"
     },
     "includeArchived": "Näytä arkistoidut",
     "filters": {
@@ -337,7 +339,14 @@
       "fdZonesHint": "Kummallakin lohkolla on oma sisäyksikkö ja oma lämpötila, esim. keula −20 °C ja perä +5 °C. Asetuslämpötilat kuuluvat kuormalle.",
       "externalLengthHint": "Täys- ja keskiakseliperävaunulla vetoaisa mukaan.",
       "lashingStrapStf": "Liinan esikiristysvoima STF (daN)",
-      "lashingStrapStfHint": "Yli kuorman sidonta mitoitetaan STF:n, suora sidonta LC:n mukaan."
+      "lashingStrapStfHint": "Yli kuorman sidonta mitoitetaan STF:n, suora sidonta LC:n mukaan.",
+      "addDepartment": "Lisää osasto",
+      "editDepartment": "Nimeä osasto uudelleen",
+      "departmentHint": "Nimi näkyy ordereilla ja valinnoissa molemmilla kielillä samana.",
+      "moveUp": "Siirrä ylemmäs",
+      "moveDown": "Siirrä alemmas",
+      "moveUpRow": "Siirrä ylemmäs: {{label}}",
+      "moveDownRow": "Siirrä alemmas: {{label}}"
     },
     "archive": {
       "archive": "Arkistoi",
@@ -347,7 +356,9 @@
       "archiveTitle": "Arkistoidaanko {{label}}?",
       "restoreTitle": "Palautetaanko {{label}}?",
       "archiveText": "Rivi piilotetaan listoista ja valinnoista. Historia, vanhat tripit ja raportit säilyttävät sen. Voit palauttaa sen myöhemmin.",
-      "restoreText": "Rivi palaa listoihin ja valintoihin."
+      "restoreText": "Rivi palaa listoihin ja valintoihin.",
+      "archiveDepartmentText": "Osasto poistuu valinnoista eikä sitä enää ehdoteta. Vahvistetut orderit säilyttävät sen. Luonnokselle, jolla osasto on, pitää valita toinen osasto ennen vahvistusta. Voit palauttaa osaston myöhemmin.",
+      "restoreDepartmentText": "Osasto palaa valintoihin listan viimeiseksi."
     },
     "errors": {
       "required": "Pakollinen",
@@ -365,7 +376,7 @@
       "checkFields": "Tarkista merkityt kentät.",
       "rejected": "Palvelin ei hyväksynyt arvoja. Tarkista kentät.",
       "registrationTaken": "Rekisterinumero on jo rekisterissä.",
-      "nameTaken": "Samanniminen paikka on jo olemassa.",
+      "nameTaken": "Nimi on jo käytössä.",
       "fixedBodyActive": "Auton kiinteä kori on käytössä. Arkistoi ensin kori Kuormatilat-välilehdellä.",
       "truckArchived": "Kiinteän korin auto on arkistoitu. Palauta ensin auto.",
       "forbidden": "Roolisi ei voi muuttaa rekistereitä.",
@@ -390,7 +401,9 @@
       "truckInactive": "Valitse aktiivinen kuorma-auto.",
       "thermoStructure": "Kylmärakennetta ei voi muuttaa. Arkistoi kuormatila ja lisää se uudelleen.",
       "doorAboveSpace": "Ei saa ylittää sisäkorkeutta",
-      "outsideBelowInside": "Ei saa olla pienempi kuin sisämitta"
+      "outsideBelowInside": "Ei saa olla pienempi kuin sisämitta",
+      "nameTakenArchived": "Nimi on arkistoidulla rivillä. Valitse Näytä arkistoidut ja palauta rivi.",
+      "departmentsChanged": "Osastolista oli muuttunut, joten järjestystä ei tallennettu. Tee siirto uudelleen."
     },
     "modelCode": {
       "FB": "FB – lämpökori",
@@ -523,7 +536,10 @@
       },
       "pickupFrom": "Alkaen",
       "pickupTo": "Asti",
-      "includeClosed": "Näytä laskutetut, perutut ja hylätyt"
+      "includeClosed": "Näytä laskutetut, perutut ja hylätyt",
+      "department": "Osasto",
+      "departmentNone": "Ei osastoa",
+      "direction": "Suunta"
     },
     "columns": {
       "code": "Order",
@@ -533,7 +549,8 @@
       "delivery": "Toimitus",
       "loadType": "Kuormatyyppi",
       "amounts": "Kpl / kg / LDM",
-      "marks": "Merkit"
+      "marks": "Merkit",
+      "department": "Osasto / suunta"
     },
     "marks": {
       "adr": "ADR",
@@ -894,7 +911,7 @@
       "min_internal_height_not_positive": "Sisäkorkeuden on oltava suurempi kuin nolla",
       "incoterm_place_without_code": "Toimitusehdon paikka vaatii toimitusehdon",
       "missing_department": "Osasto puuttuu",
-      "no_departments": "Osastoja ei ole lisätty: orderia ei voi vahvistaa ilman osastoa",
+      "no_departments": "Käytössä olevia osastoja ei ole: orderia ei voi vahvistaa ilman osastoa",
       "missing_line_weight": "Rivin paino puuttuu",
       "missing_line_description": "Rivin kuvaus puuttuu",
       "missing_line_package": "Rivin pakkaustyyppi tai lavatyyppi puuttuu (lavatyyppi Muu vaatii pakkaustyypin)",
@@ -903,7 +920,9 @@
       "ftl_line_quantity_missing": "Rivin määrää (kpl) ei ole annettu",
       "line_ldm_deviates": "Ilmoitettu LDM poikkeaa selvästi lasketusta",
       "shipper_missing": "Lähettäjä puuttuu",
-      "consignee_missing": "Vastaanottaja puuttuu"
+      "consignee_missing": "Vastaanottaja puuttuu",
+      "archived_department": "Osasto on arkistoitu: valitse toinen osasto",
+      "line_ldm_missing": "Rivillä on vain tilavuus: lavametrit puuttuvat, eikä rivi ole mukana lavametrien summassa"
     },
     "findingDetail": {
       "payerPartyMissing": "{{term}}: orderilta puuttuu {{party}}",
@@ -1073,6 +1092,12 @@
       "failed": "Pyyntö epäonnistui. Yritä uudelleen.",
       "reload": "Lataa uudelleen",
       "departmentUnchanged": "Order on jo tällä osastolla."
+    },
+    "direction": {
+      "export": "Vienti",
+      "import": "Tuonti",
+      "domestic": "Kotimaa",
+      "foreign": "Ulkomaiden välinen"
     }
   },
   "departments": {
@@ -1081,7 +1106,7 @@
     "ownHint": "Ehdotetaan uusille ordereille, kun tilaajalla ei ole oletusosastoa. Ei rajaa sitä, mitä näet.",
     "notChosen": "Ei valittu",
     "archived": "Arkistoitu osasto",
-    "none": "Osastoja ei ole lisätty.",
+    "none": "Käytössä olevia osastoja ei ole.",
     "loading": "Ladataan osastoja…",
     "error": "Osastoja ei voitu ladata.",
     "saved": "Tallennettu.",

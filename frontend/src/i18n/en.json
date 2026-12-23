@@ -158,13 +158,15 @@
     "tabs": {
       "trucks": "Trucks",
       "loadUnits": "Load units",
-      "terminals": "Terminals"
+      "terminals": "Terminals",
+      "departments": "Departments"
     },
     "search": "Search",
     "searchHint": {
       "trucks": "Registration",
       "loadUnits": "Registration or truck",
-      "terminals": "Name or city"
+      "terminals": "Name or city",
+      "departments": "Name"
     },
     "includeArchived": "Show archived",
     "filters": {
@@ -337,7 +339,14 @@
       "fdZonesHint": "Each zone has its own evaporator unit and is set separately, e.g. front −20 °C and rear +5 °C. The set points belong to the load.",
       "externalLengthHint": "For a full or centre-axle trailer, including the drawbar.",
       "lashingStrapStf": "Strap tension force STF (daN)",
-      "lashingStrapStfHint": "Top-over lashing is sized by STF, direct lashing by LC."
+      "lashingStrapStfHint": "Top-over lashing is sized by STF, direct lashing by LC.",
+      "addDepartment": "Add department",
+      "editDepartment": "Rename department",
+      "departmentHint": "The name shows on orders and in choices, the same in both languages.",
+      "moveUp": "Move up",
+      "moveDown": "Move down",
+      "moveUpRow": "Move {{label}} up",
+      "moveDownRow": "Move {{label}} down"
     },
     "archive": {
       "archive": "Archive",
@@ -347,7 +356,9 @@
       "archiveTitle": "Archive {{label}}?",
       "restoreTitle": "Restore {{label}}?",
       "archiveText": "The row is hidden from lists and choices. History, old trips and reports keep it. You can restore it later.",
-      "restoreText": "The row returns to lists and choices."
+      "restoreText": "The row returns to lists and choices.",
+      "archiveDepartmentText": "The department leaves the choices and is no longer suggested. Confirmed orders keep it. A draft in it needs another department before it can be confirmed. You can restore the department later.",
+      "restoreDepartmentText": "The department returns to the choices, last in the list."
     },
     "errors": {
       "required": "Required",
@@ -365,7 +376,7 @@
       "checkFields": "Check the marked fields.",
       "rejected": "The server did not accept the values. Check the fields.",
       "registrationTaken": "This registration is already in the register.",
-      "nameTaken": "A place with this name already exists.",
+      "nameTaken": "This name is already in use.",
       "fixedBodyActive": "The truck’s fixed body is active. Archive the body first on the Load units tab.",
       "truckArchived": "The truck of this fixed body is archived. Restore the truck first.",
       "forbidden": "Your role cannot change the registers.",
@@ -390,7 +401,9 @@
       "truckInactive": "Choose an active rigid truck.",
       "thermoStructure": "The reefer structure cannot be changed. Archive the unit and add it again.",
       "doorAboveSpace": "Must not exceed the internal height",
-      "outsideBelowInside": "Must not be below the inside"
+      "outsideBelowInside": "Must not be below the inside",
+      "nameTakenArchived": "An archived row has this name. Choose Show archived and restore the row.",
+      "departmentsChanged": "The list of departments had changed, so the order was not saved. Move the row again."
     },
     "modelCode": {
       "FB": "FB – Thermo Box",
@@ -523,7 +536,10 @@
       },
       "pickupFrom": "From",
       "pickupTo": "To",
-      "includeClosed": "Show invoiced, cancelled and rejected"
+      "includeClosed": "Show invoiced, cancelled and rejected",
+      "department": "Department",
+      "departmentNone": "No department",
+      "direction": "Direction"
     },
     "columns": {
       "code": "Order",
@@ -533,7 +549,8 @@
       "delivery": "Delivery",
       "loadType": "Load type",
       "amounts": "Pcs / kg / LDM",
-      "marks": "Marks"
+      "marks": "Marks",
+      "department": "Department / direction"
     },
     "marks": {
       "adr": "ADR",
@@ -894,7 +911,7 @@
       "min_internal_height_not_positive": "The minimum internal height must be greater than zero",
       "incoterm_place_without_code": "A delivery terms place needs a delivery term",
       "missing_department": "Department is missing",
-      "no_departments": "No departments have been added: an order cannot be confirmed without one",
+      "no_departments": "There are no departments in use: an order cannot be confirmed without one",
       "missing_line_weight": "Line weight is missing",
       "missing_line_description": "Line description is missing",
       "missing_line_package": "Line package type or pallet type is missing (pallet type Other needs a package type)",
@@ -903,7 +920,9 @@
       "ftl_line_quantity_missing": "Line quantity is not given",
       "line_ldm_deviates": "Declared LDM differs clearly from the computed one",
       "shipper_missing": "Shipper is missing",
-      "consignee_missing": "Consignee is missing"
+      "consignee_missing": "Consignee is missing",
+      "archived_department": "The department is archived: choose another one",
+      "line_ldm_missing": "The line has only a volume: its LDM is missing and is not in the LDM total"
     },
     "findingDetail": {
       "payerPartyMissing": "{{term}}: the order has no {{party}}",
@@ -1073,6 +1092,12 @@
       "failed": "The request failed. Try again.",
       "reload": "Reload",
       "departmentUnchanged": "The order is already in this department."
+    },
+    "direction": {
+      "export": "Export",
+      "import": "Import",
+      "domestic": "Domestic",
+      "foreign": "Cross-trade"
     }
   },
   "departments": {
@@ -1081,7 +1106,7 @@
     "ownHint": "Suggested on new orders when the orderer has no default department. It does not limit what you see.",
     "notChosen": "Not chosen",
     "archived": "Archived department",
-    "none": "No departments have been added.",
+    "none": "There are no departments in use.",
     "loading": "Loading departments…",
     "error": "Departments could not be loaded.",
     "saved": "Saved.",

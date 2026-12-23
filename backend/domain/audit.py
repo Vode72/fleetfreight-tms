@@ -42,6 +42,8 @@ class AuditEntityType(StrEnum):
     NODE_APPOINTMENT = "node_appointment"
     CUSTOMER = "customer"
     CARRIER = "carrier"
+    DEPARTMENT = "department"
+    LOCATION = "location"
 
 
 class AuditAction(StrEnum):

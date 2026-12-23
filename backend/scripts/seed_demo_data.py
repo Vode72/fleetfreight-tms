@@ -73,10 +73,14 @@ between the cold terminals (D33).
 Orders (2C-1a, D130-D135): a draft, the demo example confirmed (20 EUR pallets, 5 000 kg, not
 stackable: 8.0 LDM, chargeable weight 14 800 kg, suggestion PTL; it takes the code FF-000001 on a
 database where no order was confirmed before), an ADR order, a thermo order and a cancelled order.
-Departments (D141): Thermo, Pressu international and Pressu domestic; customers have a default
-one and the demo planner an own one. Demo Meijeri Oy is invoiced to its group company (D142). These
-two customer values and the planner's department are filled in also on existing rows where empty,
-because no order can be confirmed without a department.
+Departments (D141, D148): temperature controlled and general cargo, each international and domestic.
+They are created only on a database without departments. The former seed names (Thermo, Pressu) are
+renamed once, while none of the new names exists; a name changed by hand is never put back and
+nothing is added beside it. Customers have a default department and the demo planner an own one.
+Demo Meijeri Oy is invoiced to its group company (D142). These two customer values and the
+planner's department are filled in also on existing rows where empty, because no order can be
+confirmed without a department. A demo order takes its orderer's default department, whatever its
+name; where that is missing or archived, the order is left as a draft.
 Orders are identified by customer and customer reference (`DEMO-...`); an existing order is left
 as it is. Dates are relative to the day of the first run. The change log gets the creation and the
 transitions of the demo orders (written by the system, no user).
@@ -1584,21 +1588,31 @@ CUSTOMERS: tuple[tuple[str, CustomerType, str, str | None, bool], ...] = (
 )
 
 # D141: the departments in the order of the lists, and the default department per customer.
-THERMO, PRESSU_INTERNATIONAL, PRESSU_DOMESTIC = DEPARTMENTS = (
-    "Thermo",
-    "Pressu, kansainvälinen",
-    "Pressu, kotimaa",
+THERMO_INTERNATIONAL, THERMO_DOMESTIC, GENERAL_INTERNATIONAL, GENERAL_DOMESTIC = DEPARTMENTS = (
+    "Lämpösäädelty, kansainvälinen",
+    "Lämpösäädelty, kotimaa",
+    "Yleisrahti, kansainvälinen",
+    "Yleisrahti, kotimaa",
 )
+# D148: the seed's former names, in their list order -> the new names. Thermo split in two: its
+# demo orders are domestic, and Demo Pharma Oy moves to the international one.
+FORMER_THERMO = "Thermo"
+FORMER_DEPARTMENTS: dict[str, str] = {
+    FORMER_THERMO: THERMO_DOMESTIC,
+    "Pressu, kansainvälinen": GENERAL_INTERNATIONAL,
+    "Pressu, kotimaa": GENERAL_DOMESTIC,
+}
+FORMER_THERMO_NOW_INTERNATIONAL = ("Demo Pharma Oy",)
 CUSTOMER_DEPARTMENTS: dict[str, str] = {
-    "Demo Paper Oy": PRESSU_INTERNATIONAL,
-    "Demo Papier GmbH": PRESSU_INTERNATIONAL,
-    "Demo Norge AS": PRESSU_INTERNATIONAL,
-    "Demo Huolinta Oy": PRESSU_INTERNATIONAL,
-    "Demo Meijeri Oy": THERMO,
-    "Demo Pharma Oy": THERMO,
-    "Demo Kemia Oy": PRESSU_DOMESTIC,
-    "Demo Konepaja Oy": PRESSU_DOMESTIC,
-    "Demo Puutavara Oy": PRESSU_DOMESTIC,
+    "Demo Paper Oy": GENERAL_INTERNATIONAL,
+    "Demo Papier GmbH": GENERAL_INTERNATIONAL,
+    "Demo Norge AS": GENERAL_INTERNATIONAL,
+    "Demo Huolinta Oy": GENERAL_INTERNATIONAL,
+    "Demo Meijeri Oy": THERMO_DOMESTIC,
+    "Demo Pharma Oy": THERMO_INTERNATIONAL,
+    "Demo Kemia Oy": GENERAL_DOMESTIC,
+    "Demo Konepaja Oy": GENERAL_DOMESTIC,
+    "Demo Puutavara Oy": GENERAL_DOMESTIC,
     # Demo Kauppa Oy has none: the user's own department is suggested.
 }
 # D142: customer -> the company its freight is invoiced to.
@@ -3471,7 +3485,7 @@ def seed_demo_data(
         customers[name] = customer
     session.flush()
     _seed_customer_references(session, customers, created)
-    departments = _seed_departments(session, customers, created)
+    _seed_departments(session, customers, created)
 
     # --- locations
     locations: dict[str, Location] = {}
@@ -3630,7 +3644,7 @@ def seed_demo_data(
     _seed_risks(session, locations, created)
     _seed_routing(session, locations, created)
     _seed_fleet(session, carriers, locations, today, created)
-    _seed_orders(session, customers, departments, locations, today, created)
+    _seed_orders(session, customers, locations, today, created)
     session.commit()
     return created
 
@@ -3672,6 +3686,7 @@ class _TemperatureSpec:
     maximum: str | None
     tolerance_min: int | None
     precool: bool = False
+    gdp: bool = False
 
 
 @dataclass(frozen=True)
@@ -3707,6 +3722,9 @@ class _OrderSpec:
     note_internal: str | None = None
     cancel_reason: str | None = None
 
+
+# Counter key of `seed_demo_data` (not a table): orders left as drafts without a department.
+LEFT_AS_DRAFTS = "demo orders left as drafts"
 
 # The demo example (D130) must stay first: on a database without confirmed orders it takes the
 # code FF-000001.
@@ -3848,6 +3866,51 @@ ORDERS: tuple[_OrderSpec, ...] = (
         ),
         note_internal="Demo manual payer: the forwarder that booked the carriage pays it.",
     ),
+    _OrderSpec(
+        reference="DEMO-REF-1007",
+        customer="Demo Pharma Oy",
+        state=OrderStatus.OPEN,
+        pickup="Demo Pharma Warehouse Site",
+        delivery="Demo Norge Lager Site",
+        shipper="Demo Pharma Oy",
+        consignee="Demo Norge AS",
+        pickup_day=2,
+        pickup_times=(time(8, 0), time(12, 0)),
+        delivery_day=4,
+        delivery_type=TimeType.ETA,
+        delivery_times=(time(8, 0), time(14, 0)),
+        load_type=LoadType.PTL,
+        # Export to Norway, outside the EU: export clearance (D48).
+        incoterm=Incoterm.DAP,
+        incoterm_place="Oslo",
+        goods_category="medicine",
+        customs_required=True,
+        lines=(_OrderLineSpec("Demo medicine on EUR pallets", "pallet", 8, "2000"),),
+        temperature=_TemperatureSpec("5.0", "2.0", "8.0", 15, precool=True, gdp=True),
+        note_internal="Demo temperature-controlled export (D148): medicine, 2 to 8 degrees, GDP.",
+    ),
+    _OrderSpec(
+        reference="DEMO-REF-1008",
+        customer="Demo Paper Oy",
+        state=OrderStatus.OPEN,
+        pickup="Demo Papier Lager Site",
+        delivery="Demo Paper Oy \u2013 Jyväskylä Site",
+        shipper="Demo Papier GmbH",
+        consignee="Demo Paper Oy",
+        pickup_day=5,
+        pickup_times=(time(8, 0), time(14, 0)),
+        delivery_day=8,
+        delivery_type=TimeType.ETA,
+        delivery_times=(time(8, 0), time(15, 0)),
+        load_type=LoadType.PTL,
+        # FCA Hamburg: the buyer (consignee) pays the main carriage, collect (D140).
+        incoterm=Incoterm.FCA,
+        incoterm_place="Hamburg",
+        goods_category="general",
+        po_number="DEMO-PO-5002",
+        lines=(_OrderLineSpec("Demo packaging board on EUR pallets", "pallet", 16, "6400"),),
+        note_internal="Demo import order (D148): the return direction of the export lane.",
+    ),
 )
 
 
@@ -3865,33 +3928,71 @@ def _window(
 
 def _seed_departments(
     session: Session, customers: dict[str, Customer], created: Counter[str]
-) -> dict[str, Department]:
-    """D141, D142: the departments by name, and the customers' default department and paying
-    company where empty."""
-    departments: dict[str, Department] = {}
-    for position, name in enumerate(DEPARTMENTS, start=1):
-        department = session.scalar(select(Department).where(Department.name == name))
-        if department is None:
-            department = Department(name=name, sort_order=position)
-            session.add(department)
+) -> None:
+    """D141, D142, D148: the departments, and the customers' default department and paying company
+    where empty."""
+    existing = {
+        row.name: row for row in session.scalars(select(Department).order_by(Department.sort_order))
+    }
+    if not existing:
+        for position, name in enumerate(DEPARTMENTS, start=1):
+            session.add(Department(name=name, sort_order=position))
             created["departments"] += 1
-        departments[name] = department
+    elif not existing.keys() & set(DEPARTMENTS):
+        _rename_former_departments(session, customers, existing, created)
     session.flush()
+    active = {
+        row.name: row
+        for row in session.scalars(select(Department).where(Department.archived_at.is_(None)))
+    }
     for customer_name, department_name in CUSTOMER_DEPARTMENTS.items():
-        if customers[customer_name].default_department_id is None:
-            customers[customer_name].default_department_id = departments[department_name].id
+        # A department renamed by hand is not found: the customer then stays without a default.
+        if customers[customer_name].default_department_id is None and department_name in active:
+            customers[customer_name].default_department_id = active[department_name].id
     for customer_name, company in PAYING_COMPANIES.items():
         if customers[customer_name].invoice_customer_id is None:
             customers[customer_name].invoice_customer_id = customers[company].id
     assign_demo_departments(session)
     session.flush()
-    return departments
+
+
+def _rename_former_departments(
+    session: Session,
+    customers: dict[str, Customer],
+    existing: dict[str, Department],
+    created: Counter[str],
+) -> None:
+    """D148: once, the departments still under the seed's former names get the new ones. Orders,
+    customers and users point to the row, so they follow."""
+    thermo = existing.get(FORMER_THERMO)
+    # The new department goes where the seed puts it, unless the list has been changed by hand.
+    at_seed_order = [(row.name, row.sort_order) for row in existing.values()] == [
+        (name, position) for position, name in enumerate(FORMER_DEPARTMENTS, start=1)
+    ]
+    last = max(row.sort_order for row in existing.values())
+    for former, name in FORMER_DEPARTMENTS.items():
+        if former in existing:
+            existing[former].name = name
+            if at_seed_order:
+                existing[former].sort_order = DEPARTMENTS.index(name) + 1
+    if thermo is None or thermo.archived_at is not None:
+        return
+    international = Department(
+        name=THERMO_INTERNATIONAL,
+        sort_order=DEPARTMENTS.index(THERMO_INTERNATIONAL) + 1 if at_seed_order else last + 1,
+    )
+    session.add(international)
+    session.flush()
+    created["departments"] += 1
+    for customer_name in FORMER_THERMO_NOW_INTERNATIONAL:
+        # A default changed by hand is kept.
+        if customers[customer_name].default_department_id == thermo.id:
+            customers[customer_name].default_department_id = international.id
 
 
 def _seed_orders(
     session: Session,
     customers: dict[str, Customer],
-    departments: dict[str, Department],
     locations: dict[str, Location],
     today: date,
     created: Counter[str],
@@ -3925,10 +4026,22 @@ def _seed_orders(
                 if c is not None and c.invoice_customer_id is not None
             },
         )
-        # D141: the orderer's default department (Demo Kauppa Oy's draft has none yet).
-        department = departments.get(CUSTOMER_DEPARTMENTS.get(spec.customer, ""))
+        # D141: the orderer's default department (Demo Kauppa Oy's draft has none yet). It is read
+        # from the customer, so a department renamed by hand works too.
+        department = (
+            session.get(Department, customer.default_department_id)
+            if customer.default_department_id
+            else None
+        )
+        if department is not None and department.archived_at is not None:
+            department = None
         manual = customers[spec.payer] if spec.payer else None
         confirming = spec.state is not OrderStatus.DRAFT
+        if confirming and department is None:
+            # D148: no order is confirmed without a department, so this one waits as a draft for
+            # someone to choose it.
+            confirming = False
+            created[LEFT_AS_DRAFTS] += 1
         order = Order(
             status=OrderStatus.DRAFT.value,
             order_type=OrderType.GOODS.value,
@@ -4016,6 +4129,7 @@ def _seed_orders(
                 temp_max_c=Decimal(temp.maximum) if temp.maximum else None,
                 temp_tolerance_min=temp.tolerance_min,
                 precool_required=temp.precool,
+                gdp=temp.gdp,
             )
             session.add(temp_row)
             children.append((AuditEntityType.TEMPERATURE_REQUIREMENTS, temp_row))
@@ -4201,6 +4315,7 @@ def main() -> int:
         created = seed_demo_data(session)
     for table in (
         "customers",
+        "departments",
         "customer_references",
         "contacts",
         "locations",
@@ -4242,6 +4357,11 @@ def main() -> int:
         "audit_log",
     ):
         print(f"{table}: {created[table]} created")
+    if created[LEFT_AS_DRAFTS]:
+        print(
+            f"{created[LEFT_AS_DRAFTS]} demo order(s) left as drafts: the orderer has no active"
+            " default department. Choose a department on the order and confirm it."
+        )
     return 0
 
 

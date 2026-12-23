@@ -1868,7 +1868,7 @@ def test_seed_orders_cover_the_demo_scenarios(test_engine: Engine) -> None:
             " payer_customer_id IS NOT NULL FROM orders",
         )
     }
-    assert set(rows) == {f"DEMO-REF-100{n}" for n in range(1, 7)}
+    assert set(rows) == {f"DEMO-REF-100{n}" for n in range(1, 9)}
     # the demo example comes first and takes FF-000001
     assert rows["DEMO-REF-1001"][1:4] == ("open", "FF-000001", "PTL")
     assert rows["DEMO-REF-1002"][1:4] == ("draft", None, None)  # the draft: no code, incomplete
@@ -1877,8 +1877,8 @@ def test_seed_orders_cover_the_demo_scenarios(test_engine: Engine) -> None:
     assert rows["DEMO-REF-1005"][1] == "cancelled" and rows["DEMO-REF-1005"][2] is not None
     assert "postponed" in str(rows["DEMO-REF-1005"][5])
     codes = sorted(str(r[2]) for r in rows.values() if r[2] is not None)
-    assert codes == ["FF-000001", "FF-000002", "FF-000003", "FF-000004", "FF-000005"]  # gap-free
-    assert _count(test_engine, "SELECT next_number FROM order_code_counters") == 6
+    assert codes == [f"FF-00000{n}" for n in range(1, 8)]  # gap-free
+    assert _count(test_engine, "SELECT next_number FROM order_code_counters") == 8
     # D140: the payer follows the Incoterm (DAP, FCA), the order rule (no Incoterm) or is manual
     sources = {
         "DEMO-REF-1001": "incoterm",
@@ -1886,6 +1886,8 @@ def test_seed_orders_cover_the_demo_scenarios(test_engine: Engine) -> None:
         "DEMO-REF-1004": "order_rule",
         "DEMO-REF-1005": "order_rule",
         "DEMO-REF-1006": "manual",
+        "DEMO-REF-1007": "incoterm",
+        "DEMO-REF-1008": "incoterm",
     }
     for reference, source in sources.items():
         assert rows[reference][4:] == (source, rows[reference][5], True, True, True)
@@ -1955,6 +1957,8 @@ def test_the_demo_orders_show_each_payer_basis(test_engine: Engine) -> None:
         "DEMO-REF-1004": "prepaid",
         "DEMO-REF-1005": None,  # no shipper or consignee: the relation cannot be told (PR #69)
         "DEMO-REF-1006": "third_party",
+        "DEMO-REF-1007": "prepaid",
+        "DEMO-REF-1008": "collect",
     }
 
 
@@ -1975,14 +1979,14 @@ def test_the_adr_and_thermo_orders_have_their_rows(test_engine: Engine) -> None:
         " WHERE o.customer_reference = 'DEMO-REF-1004'",
     )
     assert thermo == [(Decimal("4.0"), Decimal("2.0"), Decimal("8.0"), 30, True)]
-    assert _count(test_engine, "SELECT count(*) FROM temperature_requirements") == 1
+    assert _count(test_engine, "SELECT count(*) FROM temperature_requirements") == 2
 
 
 def test_seed_writes_the_change_log_of_the_demo_orders(test_engine: Engine) -> None:
     _run(test_engine)
     # each order, line, dangerous goods row and requirement has a create entry
-    assert _count(test_engine, "SELECT count(*) FROM audit_log WHERE action = 'create'") == 14
-    # the confirmation: the status, the code and the confirmation data of five orders
+    assert _count(test_engine, "SELECT count(*) FROM audit_log WHERE action = 'create'") == 19
+    # the confirmation: the status, the code and the confirmation data of the orders
     changed = {
         r[0]
         for r in _rows(
@@ -2040,6 +2044,8 @@ def test_seed_orders_pass_the_confirmation_rules() -> None:
         "open",
         "cancelled",
         "open",
+        "open",
+        "open",
     ]
     assert all(spec.reference.startswith("DEMO-REF-") for spec in seed.ORDERS)
     assert seed.ORDERS[0].lines[0].quantity == 20 and seed.ORDERS[0].lines[0].weight_kg == "5000"
@@ -2086,7 +2092,7 @@ def test_the_demo_snapshots_hold_the_extended_values(test_engine: Engine) -> Non
             " WHERE confirmed_snapshot IS NOT NULL",
         )
     }
-    assert len(snapshots) == 5
+    assert len(snapshots) == 7
     assert all(set(s) == expected for s in snapshots.values())
     example = snapshots["FF-000001"]
     # 20 EUR pallets, 5 000 kg (D130): 8.00 LDM, chargeable 14 800 kg
@@ -2102,21 +2108,24 @@ def test_departments_and_the_paying_company(test_engine: Engine) -> None:
     the dairy with the dairy's own freight terms."""
     _run(test_engine)
     assert _rows(test_engine, "SELECT name FROM departments ORDER BY sort_order") == [
-        ("Thermo",),
-        ("Pressu, kansainvälinen",),
-        ("Pressu, kotimaa",),
+        ("Lämpösäädelty, kansainvälinen",),
+        ("Lämpösäädelty, kotimaa",),
+        ("Yleisrahti, kansainvälinen",),
+        ("Yleisrahti, kotimaa",),
     ]
     assert _rows(
         test_engine,
         "SELECT o.customer_reference, d.name, o.department_source FROM orders o"
         " LEFT JOIN departments d ON d.id = o.department_id ORDER BY o.customer_reference",
     ) == [
-        ("DEMO-REF-1001", "Pressu, kansainvälinen", "customer"),
+        ("DEMO-REF-1001", "Yleisrahti, kansainvälinen", "customer"),
         ("DEMO-REF-1002", None, None),
-        ("DEMO-REF-1003", "Pressu, kotimaa", "customer"),
-        ("DEMO-REF-1004", "Thermo", "customer"),
-        ("DEMO-REF-1005", "Pressu, kotimaa", "customer"),
-        ("DEMO-REF-1006", "Pressu, kansainvälinen", "customer"),
+        ("DEMO-REF-1003", "Yleisrahti, kotimaa", "customer"),
+        ("DEMO-REF-1004", "Lämpösäädelty, kotimaa", "customer"),
+        ("DEMO-REF-1005", "Yleisrahti, kotimaa", "customer"),
+        ("DEMO-REF-1006", "Yleisrahti, kansainvälinen", "customer"),
+        ("DEMO-REF-1007", "Lämpösäädelty, kansainvälinen", "customer"),
+        ("DEMO-REF-1008", "Yleisrahti, kansainvälinen", "customer"),
     ]
     assert _rows(
         test_engine,
@@ -2130,7 +2139,7 @@ def test_departments_and_the_paying_company(test_engine: Engine) -> None:
             text(
                 "UPDATE customers SET invoice_customer_id = NULL, default_department_id ="
                 " CASE WHEN name = 'Demo Paper Oy' THEN"
-                " (SELECT id FROM departments WHERE name = 'Thermo') END"
+                " (SELECT id FROM departments WHERE name = 'Lämpösäädelty, kotimaa') END"
             )
         )
     _run(test_engine)
@@ -2139,7 +2148,10 @@ def test_departments_and_the_paying_company(test_engine: Engine) -> None:
         "SELECT c.name, d.name FROM customers c JOIN departments d"
         " ON d.id = c.default_department_id WHERE c.name IN ('Demo Paper Oy', 'Demo Pharma Oy')"
         " ORDER BY c.name",
-    ) == [("Demo Paper Oy", "Thermo"), ("Demo Pharma Oy", "Thermo")]
+    ) == [
+        ("Demo Paper Oy", "Lämpösäädelty, kotimaa"),
+        ("Demo Pharma Oy", "Lämpösäädelty, kansainvälinen"),
+    ]
     assert (
         _count(
             test_engine,
@@ -2147,3 +2159,142 @@ def test_departments_and_the_paying_company(test_engine: Engine) -> None:
         )
         == 1
     )
+
+
+# --- D148: the departments of an older demo database
+
+
+_SEEDED = "SELECT name FROM departments ORDER BY sort_order, name"
+_DEFAULT = (
+    "SELECT d.name FROM customers c JOIN departments d ON d.id = c.default_department_id"
+    " WHERE c.name = :n"
+)
+
+
+def _sql(engine: Engine, *statements: str) -> None:
+    with engine.begin() as conn:
+        for statement in statements:
+            conn.execute(text(statement))
+
+
+def _default(engine: Engine, customer: str) -> str | None:
+    with engine.connect() as conn:
+        name: str | None = conn.execute(text(_DEFAULT), {"n": customer}).scalar()
+        return name
+
+
+def _names(engine: Engine) -> list[object]:
+    return [row[0] for row in _rows(engine, _SEEDED)]
+
+
+def _as_before_d148(engine: Engine) -> None:
+    """The departments and customers as the seed of 2C-1d PR 1 left them, without the orders."""
+    _run(engine)
+    with engine.begin() as conn:
+        truncate(conn, "orders, audit_log, order_code_counters")
+    _sql(
+        engine,
+        "UPDATE customers SET default_department_id = (SELECT id FROM departments"
+        " WHERE name = 'Lämpösäädelty, kotimaa') WHERE name = 'Demo Pharma Oy'",
+        "DELETE FROM departments WHERE name = 'Lämpösäädelty, kansainvälinen'",
+        "UPDATE departments SET sort_order = 1, name = 'Thermo'"
+        " WHERE name = 'Lämpösäädelty, kotimaa'",
+        "UPDATE departments SET sort_order = 2, name = 'Pressu, kansainvälinen'"
+        " WHERE name = 'Yleisrahti, kansainvälinen'",
+        "UPDATE departments SET sort_order = 3, name = 'Pressu, kotimaa'"
+        " WHERE name = 'Yleisrahti, kotimaa'",
+    )
+
+
+def test_the_former_departments_are_renamed_once_without_duplicates(test_engine: Engine) -> None:
+    _as_before_d148(test_engine)
+    before = {row[0]: row[1] for row in _rows(test_engine, "SELECT name, id FROM departments")}
+    assert _run(test_engine)["departments"] == 1
+    assert _names(test_engine) == list(seed.DEPARTMENTS)
+    after = {row[0]: row[1] for row in _rows(test_engine, "SELECT name, id FROM departments")}
+    for former, name in seed.FORMER_DEPARTMENTS.items():
+        assert after[name] == before[former]  # the same row: orders and customers follow
+    # the demo orders of Thermo are domestic; Demo Pharma Oy moves with the split
+    assert _default(test_engine, "Demo Meijeri Oy") == "Lämpösäädelty, kotimaa"
+    assert _default(test_engine, "Demo Pharma Oy") == "Lämpösäädelty, kansainvälinen"
+    assert _run(test_engine) == {}
+
+
+def test_a_pharma_default_changed_by_hand_is_kept(test_engine: Engine) -> None:
+    _as_before_d148(test_engine)
+    _sql(
+        test_engine,
+        "UPDATE customers SET default_department_id = (SELECT id FROM departments"
+        " WHERE name = 'Pressu, kotimaa') WHERE name = 'Demo Pharma Oy'",
+    )
+    _run(test_engine)
+    assert _default(test_engine, "Demo Pharma Oy") == "Yleisrahti, kotimaa"
+
+
+def test_a_name_changed_by_hand_is_not_put_back(test_engine: Engine) -> None:
+    # after the renaming: one name changed, also back to a former one
+    _run(test_engine)
+    _sql(
+        test_engine,
+        "UPDATE departments SET name = 'Demo Own Name' WHERE name = 'Yleisrahti, kotimaa'",
+        "UPDATE departments SET name = 'Thermo' WHERE name = 'Lämpösäädelty, kotimaa'",
+    )
+    names = _names(test_engine)
+    assert _run(test_engine) == {}
+    assert _names(test_engine) == names
+
+
+def test_only_the_names_still_as_seeded_are_renamed(test_engine: Engine) -> None:
+    _as_before_d148(test_engine)
+    _sql(test_engine, "UPDATE departments SET name = 'Demo Cold' WHERE name = 'Thermo'")
+    _run(test_engine)
+    # no Thermo to split: nothing is added, and Demo Pharma Oy stays where it is
+    assert _names(test_engine) == ["Demo Cold", "Yleisrahti, kansainvälinen", "Yleisrahti, kotimaa"]
+    assert _default(test_engine, "Demo Pharma Oy") == "Demo Cold"
+
+
+def test_a_list_reordered_by_hand_keeps_its_order(test_engine: Engine) -> None:
+    _as_before_d148(test_engine)
+    _sql(test_engine, "UPDATE departments SET sort_order = 4 - sort_order")
+    _run(test_engine)
+    assert _names(test_engine) == [
+        "Yleisrahti, kotimaa",
+        "Yleisrahti, kansainvälinen",
+        "Lämpösäädelty, kotimaa",
+        "Lämpösäädelty, kansainvälinen",
+    ]
+
+
+def test_the_demo_orders_follow_departments_named_by_hand(test_engine: Engine) -> None:
+    """D148: the orderer's default department counts, whatever its name."""
+    _as_before_d148(test_engine)
+    _sql(test_engine, "UPDATE departments SET name = 'Demo ' || sort_order")
+    created = _run(test_engine)
+    assert _names(test_engine) == ["Demo 1", "Demo 2", "Demo 3"]
+    assert seed.LEFT_AS_DRAFTS not in created
+    assert _rows(
+        test_engine,
+        "SELECT o.customer_reference, o.status, d.name FROM orders o"
+        " JOIN departments d ON d.id = o.department_id"
+        " WHERE o.customer_reference IN ('DEMO-REF-1007', 'DEMO-REF-1008')"
+        " ORDER BY o.customer_reference",
+    ) == [("DEMO-REF-1007", "open", "Demo 1"), ("DEMO-REF-1008", "open", "Demo 2")]
+
+
+def test_a_demo_order_without_an_active_department_is_left_as_a_draft(test_engine: Engine) -> None:
+    _as_before_d148(test_engine)
+    _sql(
+        test_engine,
+        "UPDATE departments SET name = 'Demo ' || sort_order",
+        # Demo Pharma Oy: an archived default; Demo Paper Oy: none, and no seeded name to give one
+        "UPDATE departments SET archived_at = now() WHERE sort_order = 1",
+        "UPDATE customers SET default_department_id = NULL WHERE name = 'Demo Paper Oy'",
+    )
+    created = _run(test_engine)
+    assert created[seed.LEFT_AS_DRAFTS] == 4  # 1001, 1004, 1007 and 1008
+    assert _rows(
+        test_engine,
+        "SELECT status, order_code, department_id, department_source, payer_customer_id"
+        " FROM orders WHERE customer_reference = 'DEMO-REF-1007'",
+    ) == [("draft", None, None, None, None)]
+    assert _run(test_engine) == {}

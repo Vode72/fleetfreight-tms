@@ -6,7 +6,7 @@ import pytest
 from alembic import command
 from alembic.config import Config
 from sqlalchemy import Engine, inspect, text
-from sqlalchemy.exc import IntegrityError
+from sqlalchemy.exc import DBAPIError, IntegrityError
 
 from tests.conftest import truncate
 
@@ -1112,6 +1112,29 @@ def test_orders_downgrade_is_refused_with_audit_log_rows(test_engine: Engine) ->
                 )
             )
         _refused_downgrade(test_engine, cfg, "audit_log has rows")
+    finally:
+        command.upgrade(cfg, "head")
+        _clean_order_data(test_engine)
+
+
+def test_the_change_log_downgrade_is_refused_with_departments(test_engine: Engine) -> None:
+    """D148: the log is append-only, so its new row types cannot be taken back."""
+    cfg = _config(test_engine)
+    command.upgrade(cfg, "head")
+    _clean_order_data(test_engine)
+    command.downgrade(cfg, "c4d81f6e2b37")  # without such rows it works
+    command.upgrade(cfg, "d5a92c7e4f18")
+    try:
+        with test_engine.begin() as conn:
+            conn.execute(
+                text(
+                    "INSERT INTO audit_log (entity_type, entity_id, action, new_value, request_id)"
+                    " VALUES ('department', gen_random_uuid(), 'create', '{}'::jsonb,"
+                    " gen_random_uuid())"
+                )
+            )
+        with pytest.raises(DBAPIError, match="rows of departments or places"):
+            command.downgrade(cfg, "c4d81f6e2b37")
     finally:
         command.upgrade(cfg, "head")
         _clean_order_data(test_engine)

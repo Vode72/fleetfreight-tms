@@ -287,6 +287,104 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/departments": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Departments
+         * @description The departments in the order of the lists, archived ones last.
+         */
+        get: operations["list_departments_departments_get"];
+        put?: never;
+        /**
+         * Create Department
+         * @description Add a department at the end of the list.
+         */
+        post: operations["create_department_departments_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/departments/order": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Order Departments
+         * @description Set the order of the active departments.
+         */
+        put: operations["order_departments_departments_order_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/departments/{department_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** Rename Department */
+        patch: operations["rename_department_departments__department_id__patch"];
+        trace?: never;
+    };
+    "/departments/{department_id}/archive": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Archive Department */
+        post: operations["archive_department_departments__department_id__archive_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/departments/{department_id}/unarchive": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Unarchive Department
+         * @description Restore a department at the end of the list.
+         */
+        post: operations["unarchive_department_departments__department_id__unarchive_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/load-units/{unit_id}": {
         parameters: {
             query?: never;
@@ -350,7 +448,8 @@ export interface paths {
          * List Orders
          * @description Orders with their derived totals (D130). Without a status filter, invoiced, cancelled and
          *     rejected orders are hidden unless `include_closed`; a delivered order shows (it waits for
-         *     invoicing, D138). The pickup filter reads the pickup's Earliest date.
+         *     invoicing, D138). The pickup filter reads the pickup's Earliest date. The direction is derived
+         *     from the countries of the places (D141): an order without both places has none.
          */
         get: operations["list_orders_orders_get"];
         put?: never;
@@ -901,6 +1000,25 @@ export interface components {
             /** Currency */
             currency: string;
         };
+        /** DepartmentFields */
+        DepartmentFields: {
+            /** Name */
+            name: string;
+        };
+        /** DepartmentItem */
+        DepartmentItem: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Name */
+            name: string;
+            /** Sort Order */
+            sort_order: number;
+            /** Archived At */
+            archived_at: string | null;
+        };
         /** DepartmentLookup */
         DepartmentLookup: {
             /**
@@ -910,6 +1028,25 @@ export interface components {
             id: string;
             /** Name */
             name: string;
+        };
+        /**
+         * DepartmentOrder
+         * @description Every active department, in the order of the lists.
+         */
+        DepartmentOrder: {
+            /** Department Ids */
+            department_ids: string[];
+        };
+        /** DepartmentPage */
+        DepartmentPage: {
+            /** Total */
+            total: number;
+            /** Limit */
+            limit: number;
+            /** Offset */
+            offset: number;
+            /** Items */
+            items: components["schemas"]["DepartmentItem"][];
         };
         /**
          * DepartmentSource
@@ -1759,6 +1896,11 @@ export interface components {
             actions: components["schemas"]["Actions"];
         };
         /**
+         * OrderDirection
+         * @enum {string}
+         */
+        OrderDirection: "export" | "import" | "domestic" | "foreign";
+        /**
          * OrderIn
          * @description A whole order. A draft needs only the orderer (`customer_id`, D131).
          */
@@ -1986,6 +2128,8 @@ export interface components {
             customer_id: string;
             /** Customer Name */
             customer_name: string;
+            department: components["schemas"]["NamedRef"] | null;
+            direction: components["schemas"]["OrderDirection"] | null;
             /** Customer Reference */
             customer_reference: string | null;
             /** Po Number */
@@ -3607,6 +3751,203 @@ export interface operations {
             };
         };
     };
+    list_departments_departments_get: {
+        parameters: {
+            query?: {
+                search?: string | null;
+                include_archived?: boolean;
+                limit?: number;
+                offset?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DepartmentPage"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    create_department_departments_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DepartmentFields"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DepartmentItem"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    order_departments_departments_order_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DepartmentOrder"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DepartmentPage"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    rename_department_departments__department_id__patch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                department_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DepartmentFields"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DepartmentItem"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    archive_department_departments__department_id__archive_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                department_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ArchiveState"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    unarchive_department_departments__department_id__unarchive_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                department_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ArchiveState"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     get_load_unit_load_units__unit_id__get: {
         parameters: {
             query?: never;
@@ -3761,6 +4102,9 @@ export interface operations {
                 status?: components["schemas"]["OrderStatus"][] | null;
                 customer_id?: string | null;
                 load_type?: components["schemas"]["LoadType"] | null;
+                department_id?: string | null;
+                without_department?: boolean;
+                direction?: components["schemas"]["OrderDirection"] | null;
                 pickup_from?: string | null;
                 pickup_to?: string | null;
                 search?: string | null;

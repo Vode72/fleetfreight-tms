@@ -615,6 +615,7 @@ def order_input(
         payer_customer_id=fields.get("payer_customer_id"),
         department_set=fields.get(DEPARTMENT_FIELD) is not None,
         departments_exist=departments_exist(session),
+        department_archived=_department_archived(session, fields.get(DEPARTMENT_FIELD)),
         shipper_set=fields.get("shipper_customer_id") is not None,
         consignee_set=fields.get("consignee_customer_id") is not None,
         po_number=fields.get("po_number"),
@@ -686,6 +687,11 @@ def departments_exist(session: Session) -> bool:
     """Whether there is an active department to choose (D141)."""
     query = select(Department.id).where(Department.archived_at.is_(None)).limit(1)
     return session.scalar(query) is not None
+
+
+def _department_archived(session: Session, department_id: uuid.UUID | None) -> bool:
+    department = session.get(Department, department_id) if department_id is not None else None
+    return department is not None and department.archived_at is not None
 
 
 def _payer_archived(session: Session, fields: Mapping[str, Any]) -> bool:

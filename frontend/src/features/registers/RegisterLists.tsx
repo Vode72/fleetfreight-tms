@@ -42,7 +42,7 @@ function useFormat() {
  * Editing state of one list: which form or archive question is open, and a key that reloads the
  * list after a save. `editing` is null (nothing open), "new" or a row id.
  */
-function useListEditing(kind: RegisterKind) {
+export function useListEditing(kind: RegisterKind) {
   const { t } = useTranslation();
   const canEdit = useCanEditRegisters();
   const canArchive = useCanArchive(kind);
@@ -96,7 +96,7 @@ function useListEditing(kind: RegisterKind) {
   return { canEdit, editing, setEditing, saved, refreshKey, rowActions, archiveDialog };
 }
 
-function AddButton({ label, onClick }: { label: string; onClick: () => void }) {
+export function AddButton({ label, onClick }: { label: string; onClick: () => void }) {
   return (
     <button type="button" className="edit-primary" onClick={onClick}>
       {label}

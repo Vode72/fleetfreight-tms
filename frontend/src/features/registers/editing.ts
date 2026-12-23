@@ -45,6 +45,8 @@ export function integerText(value: number | null | undefined): string {
 const CONFLICTS: Partial<Record<string, ErrorKey>> = {
   registration_taken: "registers.errors.registrationTaken",
   name_taken: "registers.errors.nameTaken",
+  name_taken_archived: "registers.errors.nameTakenArchived",
+  departments_changed: "registers.errors.departmentsChanged",
   fixed_body_active: "registers.errors.fixedBodyActive",
   truck_archived: "registers.errors.truckArchived",
   row_archived: "registers.errors.rowArchived",
@@ -79,7 +81,7 @@ export function saveFailure(status: number, body: unknown): SaveFailure {
     const field =
       detail === "registration_taken"
         ? "registration"
-        : detail === "name_taken"
+        : detail === "name_taken" || detail === "name_taken_archived"
           ? "name"
           : detail === "thermo_linehaul_active"
             ? "cold_storage"

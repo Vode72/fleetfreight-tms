@@ -33,7 +33,7 @@ World = dict[str, uuid.UUID]
 
 @pytest.fixture
 def thermo(test_engine: Engine, world: World) -> uuid.UUID:
-    return _insert(test_engine, "departments", name="Thermo", sort_order=1)
+    return _insert(test_engine, "departments", name="Lämpösäädelty, kotimaa", sort_order=1)
 
 
 def _run(engine: Engine, sql: str, **params: Any) -> None:
@@ -87,7 +87,7 @@ def test_the_orderers_department_is_suggested_and_follows_the_orderer(
     assert _department(draft) == (str(world["department"]), "customer")
     assert draft["names"]["department"] == {
         "id": str(world["department"]),
-        "name": "Pressu, kansainvälinen",
+        "name": "Yleisrahti, kansainvälinen",
         "archived": False,
     }
     dairy = _customer(test_engine, "Demo Meijeri Oy", default_department_id=thermo)
@@ -142,7 +142,7 @@ def test_the_department_lookup_lists_the_active_ones_in_their_order(
 ) -> None:
     _insert(test_engine, "departments", name="Demo old", archived_at="2026-01-01")
     names = [d["name"] for d in client.get("/lookups/departments").json()["items"]]
-    assert names == ["Pressu, kansainvälinen", "Thermo"]
+    assert names == ["Yleisrahti, kansainvälinen", "Lämpösäädelty, kotimaa"]
 
 
 # --- D141: required at confirmation
@@ -204,8 +204,8 @@ def test_a_confirmed_orders_department_changes_only_by_moving_it(
     assert all(e["reason"] is None for f, e in entries.items() if f != "department_id")
     assert history["items"][0]["changed_by_email"] == planner.email
     assert history["names"] == {
-        str(world["department"]): "Pressu, kansainvälinen",
-        str(thermo): "Thermo",
+        str(world["department"]): "Yleisrahti, kansainvälinen",
+        str(thermo): "Lämpösäädelty, kotimaa",
     }
     # the agreed values stay as confirmed
     with test_engine.connect() as conn:

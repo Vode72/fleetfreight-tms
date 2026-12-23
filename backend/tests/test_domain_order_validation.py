@@ -862,6 +862,24 @@ def test_a_declared_ldm_far_from_the_computed_one_warns() -> None:
     assert not has_blocking(found)
 
 
+@pytest.mark.parametrize("load_type", list(LoadType))
+def test_a_line_with_only_a_volume_warns_of_its_missing_ldm(load_type: LoadType) -> None:
+    line = demo_line(pallet_type=None, volume_m3=Decimal(12), weight_kg=Decimal(900))
+    found = confirm(demo_order(lines=(line,), load_type=load_type))
+    assert found == [Finding(C.LINE_LDM_MISSING, "lines[0].declared_ldm")]
+    assert not has_blocking(found)
+
+
+def test_an_archived_department_stops_only_the_confirmation() -> None:
+    archived = demo_order(department_archived=True)
+    assert confirm(archived) == [Finding(C.ARCHIVED_DEPARTMENT, "department_id")]
+    assert has_blocking(confirm(archived)) and validate_for_save(archived) == []
+    # with nothing to choose instead, the message says so
+    assert codes(confirm(replace(archived, departments_exist=False))) == {C.NO_DEPARTMENTS}
+    for status in (OrderStatus.OPEN, OrderStatus.DELIVERED, OrderStatus.CANCELLED):
+        assert confirm(replace(archived, status=status)) == []
+
+
 def test_the_line_rules_concern_goods_orders_and_only_the_confirmation() -> None:
     empty = LineInput(LineLoad())
     wash = demo_order(
