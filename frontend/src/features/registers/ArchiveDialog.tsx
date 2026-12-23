@@ -7,7 +7,7 @@ import { useAuth } from "../../auth/useAuth";
 import { saveFailure } from "./editing";
 import { ConfirmPanel } from "./EditPanel";
 
-export type RegisterKind = "trucks" | "loadUnits" | "terminals" | "departments";
+export type RegisterKind = "trucks" | "loadUnits" | "terminals" | "departments" | "customers" | "sites";
 
 export interface ArchiveTarget {
   kind: RegisterKind;
@@ -33,13 +33,12 @@ export function useCanEditDepartments(): boolean {
   return hasRole(user, ["admin"]);
 }
 
-/**
- * Terminals and departments are archived by admins only: closing a terminal changes the network
- * (Toni 3.12.2026), a department the structure (D148).
- */
+/** Kinds only an admin archives and restores (D148); closing a terminal changes the network. */
+const ADMIN_ARCHIVES: readonly RegisterKind[] = ["terminals", "departments", "customers"];
+
 export function useCanArchive(kind: RegisterKind): boolean {
   const { user } = useAuth();
-  return hasRole(user, kind === "terminals" || kind === "departments" ? ["admin"] : ["admin", "planner"]);
+  return hasRole(user, ADMIN_ARCHIVES.includes(kind) ? ["admin"] : ["admin", "planner"]);
 }
 
 async function send(target: ArchiveTarget) {
@@ -61,6 +60,14 @@ async function send(target: ArchiveTarget) {
       return action === "archive"
         ? api.POST("/departments/{department_id}/archive", { params: { path: { department_id: target.id } } })
         : api.POST("/departments/{department_id}/unarchive", { params: { path: { department_id: target.id } } });
+    case "customers":
+      return action === "archive"
+        ? api.POST("/customers/{customer_id}/archive", { params: { path: { customer_id: target.id } } })
+        : api.POST("/customers/{customer_id}/unarchive", { params: { path: { customer_id: target.id } } });
+    case "sites":
+      return action === "archive"
+        ? api.POST("/customer-sites/{site_id}/archive", { params: { path: { site_id: target.id } } })
+        : api.POST("/customer-sites/{site_id}/unarchive", { params: { path: { site_id: target.id } } });
   }
 }
 
@@ -99,7 +106,13 @@ export function ArchiveDialog({
   return (
     <ConfirmPanel
       title={t(`registers.archive.${verb}Title`, { label: target.label })}
-      text={t(target.kind === "departments" ? `registers.archive.${verb}DepartmentText` : `registers.archive.${verb}Text`)}
+      text={t(
+        target.kind === "departments"
+          ? `registers.archive.${verb}DepartmentText`
+          : target.kind === "customers"
+            ? `registers.archive.${verb}CustomerText`
+            : `registers.archive.${verb}Text`,
+      )}
       confirmLabel={t(`registers.archive.${verb}`)}
       error={error}
       busy={busy}

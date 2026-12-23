@@ -13,7 +13,7 @@ from typing import Annotated, Any
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, Query
-from pydantic import BaseModel
+from pydantic import AfterValidator, BaseModel
 from sqlalchemy import Select, func, or_, select
 from sqlalchemy.orm import Session, aliased
 
@@ -28,6 +28,7 @@ from domain.listing import (
     MAX_OFFSET,
     MAX_SEARCH_LENGTH,
     like_pattern,
+    validate_search,
 )
 from domain.locations import LocationType
 
@@ -36,7 +37,9 @@ router = APIRouter(tags=["registers"])
 SessionDep = Annotated[Session, Depends(get_session)]
 # Any signed-in role (admin, planner, viewer) may read the registers.
 ReaderDep = Annotated[AuthContext, Depends(current_context)]
-SearchQuery = Annotated[str | None, Query(max_length=MAX_SEARCH_LENGTH)]
+SearchQuery = Annotated[
+    Annotated[str, AfterValidator(validate_search)] | None, Query(max_length=MAX_SEARCH_LENGTH)
+]
 IncludeArchivedQuery = Annotated[bool, Query()]
 LimitQuery = Annotated[int, Query(ge=1, le=MAX_LIMIT)]
 OffsetQuery = Annotated[int, Query(ge=0, le=MAX_OFFSET)]

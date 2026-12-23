@@ -141,3 +141,12 @@ def carrier_display_name(carrier_name: str | None, customer_name: str | None) ->
     if name is None:
         raise ValueError("carrier has neither a name nor a linked customer")
     return name
+
+
+def validate_billing_address(
+    *, street: str | None, postal_code: str | None, city: str | None, country: str | None
+) -> None:
+    """All empty = the visiting address (D122); otherwise an invoice needs a street (or a post
+    office box) and a city. An empty country is the customer's own."""
+    if any((street, postal_code, city, country)) and not (street and city):
+        raise ValueError("a billing address needs a street and a city, or stays empty")

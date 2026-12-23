@@ -1,0 +1,92 @@
+/* Customers and their sites (D148). Colours only from theme tokens (D9, D10). */
+
+.party-fields {
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.picker-value {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-3);
+  min-height: 2rem;
+  font-size: var(--font-size-md);
+}
+
+.picker-value input {
+  flex: 1;
+  min-width: 0;
+}
+
+.picker-results {
+  margin: 0;
+  padding: var(--space-2);
+  list-style: none;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-md);
+}
+
+.picker-results button {
+  width: 100%;
+  text-align: left;
+  background: transparent;
+  border: 0;
+}
+
+.picker-results button:hover {
+  background: var(--surface-hover);
+}
+
+/* Level: colour and the title's text, never colour alone. */
+.duplicates {
+  padding: var(--space-4);
+  border: 1px solid var(--severity-orange);
+  border-left-width: 4px;
+  border-radius: var(--radius-md);
+}
+
+.duplicates[data-level="error"] {
+  border-color: var(--severity-red);
+}
+
+.duplicates h3,
+.duplicates h4 {
+  margin: 0 0 var(--space-3);
+}
+
+.duplicates ul {
+  display: grid;
+  gap: var(--space-3);
+  margin: 0 0 var(--space-4);
+  padding: 0;
+  list-style: none;
+}
+
+.duplicates li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-4);
+}
+
+.duplicate-details {
+  display: block;
+  font-size: var(--font-size-sm);
+  color: var(--text-muted-strong);
+}
+
+@media (max-width: 640px) {
+  .duplicates li {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .duplicates button,
+  .picker-value button,
+  .picker-results button {
+    min-height: var(--touch-target);
+  }
+}

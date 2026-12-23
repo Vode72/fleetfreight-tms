@@ -31,3 +31,10 @@ def like_pattern(term: str | None) -> str | None:
         .replace("_", LIKE_ESCAPE + "_")
     )
     return f"%{escaped}%"
+
+
+def validate_search(value: str) -> str:
+    """PostgreSQL refuses NUL in a text parameter."""
+    if "\x00" in value:
+        raise ValueError("NUL is not allowed")
+    return value

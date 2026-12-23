@@ -72,6 +72,7 @@ _DUPLICATES = {
     "uq_load_units_truck_id": "truck_has_body",
     "uq_locations_name": "name_taken",
     "uq_departments_name": "name_taken",
+    "uq_customers_name": "name_taken",
 }
 # Other 409 codes: fixed_body_active, truck_archived, carrier_archived, row_archived,
 # linehaul_active, thermo_linehaul_active. Rule refusals that span tables are 422 with a code:
