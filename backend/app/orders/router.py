@@ -21,6 +21,7 @@ from uuid import UUID
 from zoneinfo import ZoneInfo
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
+from pydantic import AfterValidator
 from sqlalchemy import and_, func, or_, select
 from sqlalchemy.exc import DataError, IntegrityError
 from sqlalchemy.orm import Session, aliased
@@ -81,6 +82,7 @@ from domain.listing import (
     MAX_OFFSET,
     MAX_SEARCH_LENGTH,
     like_pattern,
+    validate_search,
 )
 from domain.load_metrics import (
     compute_metrics,
@@ -118,7 +120,9 @@ ReaderDep = Annotated[AuthContext, Depends(current_context)]
 EditorDep = Annotated[AuthContext, Depends(require_role(Role.ADMIN, Role.PLANNER))]
 LimitQuery = Annotated[int, Query(ge=1, le=MAX_LIMIT)]
 OffsetQuery = Annotated[int, Query(ge=0, le=MAX_OFFSET)]
-SearchQuery = Annotated[str | None, Query(max_length=MAX_SEARCH_LENGTH)]
+SearchQuery = Annotated[
+    Annotated[str, AfterValidator(validate_search)] | None, Query(max_length=MAX_SEARCH_LENGTH)
+]
 
 # The date a quote's validity is compared with: the company's local date (one time zone in v1).
 COMPANY_TIMEZONE = "Europe/Helsinki"

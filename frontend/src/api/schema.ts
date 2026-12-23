@@ -385,6 +385,180 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/customers": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Customers
+         * @description Customers and the own company by name; the search reads the name, city, postal code and
+         *     business ID.
+         */
+        get: operations["list_customers_customers_get"];
+        put?: never;
+        /**
+         * Create Customer
+         * @description Add a customer, and with `create_site` its site in the same save.
+         */
+        post: operations["create_customer_customers_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/customers/{customer_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Customer */
+        get: operations["get_customer_customers__customer_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** Update Customer */
+        patch: operations["update_customer_customers__customer_id__patch"];
+        trace?: never;
+    };
+    "/customers/{customer_id}/archive": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Archive Customer
+         * @description The customer's sites stay in use: goods may still go there. They are archived one by one.
+         */
+        post: operations["archive_customer_customers__customer_id__archive_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/customers/{customer_id}/unarchive": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Unarchive Customer */
+        post: operations["unarchive_customer_customers__customer_id__unarchive_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/customer-sites": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Sites
+         * @description The customers' sites by name; the search reads the name, the customer, city and postal
+         *     code.
+         */
+        get: operations["list_sites_customer_sites_get"];
+        put?: never;
+        /** Create Site */
+        post: operations["create_site_customer_sites_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/customer-sites/{site_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Site */
+        get: operations["get_site_customer_sites__site_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** Update Site */
+        patch: operations["update_site_customer_sites__site_id__patch"];
+        trace?: never;
+    };
+    "/customer-sites/{site_id}/archive": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Archive Site */
+        post: operations["archive_site_customer_sites__site_id__archive_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/customer-sites/{site_id}/unarchive": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Unarchive Site */
+        post: operations["unarchive_site_customer_sites__site_id__unarchive_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/lookups/time-zone": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Suggest Time Zone
+         * @description The time zone a place in the country most likely has.
+         */
+        get: operations["suggest_time_zone_lookups_time_zone_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/load-units/{unit_id}": {
         parameters: {
             query?: never;
@@ -852,6 +1026,249 @@ export interface components {
          * @enum {string}
          */
         CouplingType: "semi_trailer" | "full_trailer" | "centre_axle_trailer";
+        /**
+         * CustomerCreate
+         * @description A new customer, and with `create_site` its site at the visiting address.
+         */
+        CustomerCreate: {
+            /** Name */
+            name: string;
+            /** Business Id */
+            business_id?: string | null;
+            /** Vat Id */
+            vat_id?: string | null;
+            /** Eori */
+            eori?: string | null;
+            /** Country */
+            country: string;
+            /** Street */
+            street?: string | null;
+            /** Postal Code */
+            postal_code?: string | null;
+            /** City */
+            city?: string | null;
+            /** Billing Country */
+            billing_country?: string | null;
+            /** Billing Street */
+            billing_street?: string | null;
+            /** Billing Postal Code */
+            billing_postal_code?: string | null;
+            /** Billing City */
+            billing_city?: string | null;
+            /** Payment Terms Days */
+            payment_terms_days?: number | null;
+            /** Credit Limit */
+            credit_limit?: number | string | null;
+            /** Note Internal */
+            note_internal?: string | null;
+            /** Note Documents */
+            note_documents?: string | null;
+            default_delivery_time_type?: components["schemas"]["TimeType"] | null;
+            /**
+             * Po Required
+             * @default false
+             */
+            po_required: boolean;
+            /**
+             * Customer Reference Required
+             * @default false
+             */
+            customer_reference_required: boolean;
+            /**
+             * Pallet Exchange Agreed
+             * @default false
+             */
+            pallet_exchange_agreed: boolean;
+            /**
+             * Is Occasional
+             * @default false
+             */
+            is_occasional: boolean;
+            /** Default Department Id */
+            default_department_id?: string | null;
+            /** Invoice Customer Id */
+            invoice_customer_id?: string | null;
+            /**
+             * Create Site
+             * @default false
+             */
+            create_site: boolean;
+            /** Site Name */
+            site_name?: string | null;
+            /** Site Timezone */
+            site_timezone?: string | null;
+            /**
+             * Accepted Duplicates
+             * @default []
+             */
+            accepted_duplicates: string[];
+        };
+        /** CustomerCreated */
+        CustomerCreated: {
+            /** Name */
+            name: string;
+            /** Business Id */
+            business_id?: string | null;
+            /** Vat Id */
+            vat_id?: string | null;
+            /** Eori */
+            eori?: string | null;
+            /** Country */
+            country: string;
+            /** Street */
+            street?: string | null;
+            /** Postal Code */
+            postal_code?: string | null;
+            /** City */
+            city?: string | null;
+            /** Billing Country */
+            billing_country?: string | null;
+            /** Billing Street */
+            billing_street?: string | null;
+            /** Billing Postal Code */
+            billing_postal_code?: string | null;
+            /** Billing City */
+            billing_city?: string | null;
+            /** Payment Terms Days */
+            payment_terms_days?: number | null;
+            /** Credit Limit */
+            credit_limit?: string | null;
+            /** Note Internal */
+            note_internal?: string | null;
+            /** Note Documents */
+            note_documents?: string | null;
+            default_delivery_time_type?: components["schemas"]["TimeType"] | null;
+            /**
+             * Po Required
+             * @default false
+             */
+            po_required: boolean;
+            /**
+             * Customer Reference Required
+             * @default false
+             */
+            customer_reference_required: boolean;
+            /**
+             * Pallet Exchange Agreed
+             * @default false
+             */
+            pallet_exchange_agreed: boolean;
+            /**
+             * Is Occasional
+             * @default false
+             */
+            is_occasional: boolean;
+            /** Default Department Id */
+            default_department_id?: string | null;
+            /** Invoice Customer Id */
+            invoice_customer_id?: string | null;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            type: components["schemas"]["CustomerType"];
+            default_department: components["schemas"]["LinkedRow"] | null;
+            invoice_customer: components["schemas"]["LinkedRow"] | null;
+            /** Archived At */
+            archived_at: string | null;
+            site: components["schemas"]["SiteDetail"] | null;
+        };
+        /** CustomerDetail */
+        CustomerDetail: {
+            /** Name */
+            name: string;
+            /** Business Id */
+            business_id?: string | null;
+            /** Vat Id */
+            vat_id?: string | null;
+            /** Eori */
+            eori?: string | null;
+            /** Country */
+            country: string;
+            /** Street */
+            street?: string | null;
+            /** Postal Code */
+            postal_code?: string | null;
+            /** City */
+            city?: string | null;
+            /** Billing Country */
+            billing_country?: string | null;
+            /** Billing Street */
+            billing_street?: string | null;
+            /** Billing Postal Code */
+            billing_postal_code?: string | null;
+            /** Billing City */
+            billing_city?: string | null;
+            /** Payment Terms Days */
+            payment_terms_days?: number | null;
+            /** Credit Limit */
+            credit_limit?: string | null;
+            /** Note Internal */
+            note_internal?: string | null;
+            /** Note Documents */
+            note_documents?: string | null;
+            default_delivery_time_type?: components["schemas"]["TimeType"] | null;
+            /**
+             * Po Required
+             * @default false
+             */
+            po_required: boolean;
+            /**
+             * Customer Reference Required
+             * @default false
+             */
+            customer_reference_required: boolean;
+            /**
+             * Pallet Exchange Agreed
+             * @default false
+             */
+            pallet_exchange_agreed: boolean;
+            /**
+             * Is Occasional
+             * @default false
+             */
+            is_occasional: boolean;
+            /** Default Department Id */
+            default_department_id?: string | null;
+            /** Invoice Customer Id */
+            invoice_customer_id?: string | null;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            type: components["schemas"]["CustomerType"];
+            default_department: components["schemas"]["LinkedRow"] | null;
+            invoice_customer: components["schemas"]["LinkedRow"] | null;
+            /** Archived At */
+            archived_at: string | null;
+        };
+        /** CustomerItem */
+        CustomerItem: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Name */
+            name: string;
+            type: components["schemas"]["CustomerType"];
+            /** City */
+            city: string | null;
+            /** Country */
+            country: string;
+            /** Business Id */
+            business_id: string | null;
+            /** Department Name */
+            department_name: string | null;
+            /** Invoice Customer Name */
+            invoice_customer_name: string | null;
+            /** Is Occasional */
+            is_occasional: boolean;
+            /** Archived At */
+            archived_at: string | null;
+        };
         /** CustomerLookup */
         CustomerLookup: {
             /**
@@ -873,6 +1290,68 @@ export interface components {
             /** Customer Reference Required */
             customer_reference_required: boolean;
             default_delivery_time_type: components["schemas"]["TimeType"] | null;
+        };
+        /** CustomerPage */
+        CustomerPage: {
+            /** Total */
+            total: number;
+            /** Limit */
+            limit: number;
+            /** Offset */
+            offset: number;
+            /** Items */
+            items: components["schemas"]["CustomerItem"][];
+        };
+        /**
+         * CustomerPatch
+         * @description Any subset of CustomerFields; send null to clear an optional field.
+         */
+        CustomerPatch: {
+            /** Name */
+            name?: string | null;
+            /** Business Id */
+            business_id?: string | null;
+            /** Vat Id */
+            vat_id?: string | null;
+            /** Eori */
+            eori?: string | null;
+            /** Country */
+            country?: string | null;
+            /** Street */
+            street?: string | null;
+            /** Postal Code */
+            postal_code?: string | null;
+            /** City */
+            city?: string | null;
+            /** Billing Country */
+            billing_country?: string | null;
+            /** Billing Street */
+            billing_street?: string | null;
+            /** Billing Postal Code */
+            billing_postal_code?: string | null;
+            /** Billing City */
+            billing_city?: string | null;
+            /** Payment Terms Days */
+            payment_terms_days?: number | null;
+            /** Credit Limit */
+            credit_limit?: number | string | null;
+            /** Note Internal */
+            note_internal?: string | null;
+            /** Note Documents */
+            note_documents?: string | null;
+            default_delivery_time_type?: components["schemas"]["TimeType"] | null;
+            /** Po Required */
+            po_required?: boolean | null;
+            /** Customer Reference Required */
+            customer_reference_required?: boolean | null;
+            /** Pallet Exchange Agreed */
+            pallet_exchange_agreed?: boolean | null;
+            /** Is Occasional */
+            is_occasional?: boolean | null;
+            /** Default Department Id */
+            default_department_id?: string | null;
+            /** Invoice Customer Id */
+            invoice_customer_id?: string | null;
         };
         /**
          * CustomerRef
@@ -1055,6 +1534,55 @@ export interface components {
          */
         DepartmentSource: "customer" | "user" | "manual";
         /**
+         * DuplicateCode
+         * @enum {string}
+         */
+        DuplicateCode: "name_taken" | "possible_duplicates";
+        /** DuplicateItem */
+        DuplicateItem: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Name */
+            name: string;
+            /** Customer Name */
+            customer_name: string | null;
+            /** Editable */
+            editable: boolean;
+            /** Street */
+            street: string | null;
+            /** Postal Code */
+            postal_code: string | null;
+            /** City */
+            city: string | null;
+            /** Country */
+            country: string;
+            /** Archived */
+            archived: boolean;
+            /** Reasons */
+            reasons: components["schemas"]["DuplicateReason"][];
+        };
+        /** DuplicateProblem */
+        DuplicateProblem: {
+            code: components["schemas"]["DuplicateCode"];
+            /** Customers */
+            customers: components["schemas"]["DuplicateItem"][];
+            /** Sites */
+            sites: components["schemas"]["DuplicateItem"][];
+        };
+        /**
+         * DuplicateReason
+         * @enum {string}
+         */
+        DuplicateReason: "business_id" | "name" | "address";
+        /** DuplicateResponse */
+        DuplicateResponse: {
+            /** Detail */
+            detail: components["schemas"]["DuplicateProblem"] | string;
+        };
+        /**
          * Finding
          * @description A domain finding (`order_validation`); the UI translates the code (D34).
          */
@@ -1204,6 +1732,18 @@ export interface components {
          * @enum {string}
          */
         InstructionVisibility: "internal" | "print";
+        /** LinkedRow */
+        LinkedRow: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Name */
+            name: string;
+            /** Archived */
+            archived: boolean;
+        };
         /**
          * LoadType
          * @description D37: full load, part load and groupage.
@@ -2654,6 +3194,217 @@ export interface components {
          * @enum {string}
          */
         Severity: "blocking" | "warning";
+        /** SiteCreate */
+        SiteCreate: {
+            /**
+             * Customer Id
+             * Format: uuid
+             */
+            customer_id: string;
+            /** Name */
+            name: string;
+            /** Country */
+            country: string;
+            /** Address */
+            address?: string | null;
+            /** Postal Code */
+            postal_code?: string | null;
+            /** City */
+            city?: string | null;
+            /** Timezone */
+            timezone: string;
+            /** Latitude */
+            latitude?: number | string | null;
+            /** Longitude */
+            longitude?: number | string | null;
+            /** Has Loading Dock */
+            has_loading_dock?: boolean | null;
+            /** Tail Lift Required */
+            tail_lift_required?: boolean | null;
+            /** Forklift Available */
+            forklift_available?: boolean | null;
+            /**
+             * Side Loading Possible
+             * @default false
+             */
+            side_loading_possible: boolean;
+            /** Max Vehicle Length M */
+            max_vehicle_length_m?: number | string | null;
+            /**
+             * Booking Required
+             * @default false
+             */
+            booking_required: boolean;
+            /**
+             * Requires Pickup Reference
+             * @default false
+             */
+            requires_pickup_reference: boolean;
+            /**
+             * Requires Delivery Reference
+             * @default false
+             */
+            requires_delivery_reference: boolean;
+            /** Note Internal */
+            note_internal?: string | null;
+            /** Note Documents */
+            note_documents?: string | null;
+            /**
+             * Accepted Duplicates
+             * @default []
+             */
+            accepted_duplicates: string[];
+        };
+        /** SiteDetail */
+        SiteDetail: {
+            /**
+             * Customer Id
+             * Format: uuid
+             */
+            customer_id: string;
+            /** Name */
+            name: string;
+            /** Country */
+            country: string;
+            /** Address */
+            address?: string | null;
+            /** Postal Code */
+            postal_code?: string | null;
+            /** City */
+            city?: string | null;
+            /** Timezone */
+            timezone: string;
+            /** Latitude */
+            latitude?: string | null;
+            /** Longitude */
+            longitude?: string | null;
+            /** Has Loading Dock */
+            has_loading_dock?: boolean | null;
+            /** Tail Lift Required */
+            tail_lift_required?: boolean | null;
+            /** Forklift Available */
+            forklift_available?: boolean | null;
+            /**
+             * Side Loading Possible
+             * @default false
+             */
+            side_loading_possible: boolean;
+            /** Max Vehicle Length M */
+            max_vehicle_length_m?: string | null;
+            /**
+             * Booking Required
+             * @default false
+             */
+            booking_required: boolean;
+            /**
+             * Requires Pickup Reference
+             * @default false
+             */
+            requires_pickup_reference: boolean;
+            /**
+             * Requires Delivery Reference
+             * @default false
+             */
+            requires_delivery_reference: boolean;
+            /** Note Internal */
+            note_internal?: string | null;
+            /** Note Documents */
+            note_documents?: string | null;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            customer: components["schemas"]["LinkedRow"];
+            /** Archived At */
+            archived_at: string | null;
+        };
+        /** SiteItem */
+        SiteItem: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Name */
+            name: string;
+            /**
+             * Customer Id
+             * Format: uuid
+             */
+            customer_id: string;
+            /** Customer Name */
+            customer_name: string;
+            /** Address */
+            address: string | null;
+            /** Postal Code */
+            postal_code: string | null;
+            /** City */
+            city: string | null;
+            /** Country */
+            country: string;
+            /** Booking Required */
+            booking_required: boolean;
+            /** Has Coordinates */
+            has_coordinates: boolean;
+            /** Archived At */
+            archived_at: string | null;
+        };
+        /** SitePage */
+        SitePage: {
+            /** Total */
+            total: number;
+            /** Limit */
+            limit: number;
+            /** Offset */
+            offset: number;
+            /** Items */
+            items: components["schemas"]["SiteItem"][];
+        };
+        /**
+         * SitePatch
+         * @description Any subset of SiteFields; send null to clear an optional field.
+         */
+        SitePatch: {
+            /** Customer Id */
+            customer_id?: string | null;
+            /** Name */
+            name?: string | null;
+            /** Country */
+            country?: string | null;
+            /** Address */
+            address?: string | null;
+            /** Postal Code */
+            postal_code?: string | null;
+            /** City */
+            city?: string | null;
+            /** Timezone */
+            timezone?: string | null;
+            /** Latitude */
+            latitude?: number | string | null;
+            /** Longitude */
+            longitude?: number | string | null;
+            /** Has Loading Dock */
+            has_loading_dock?: boolean | null;
+            /** Tail Lift Required */
+            tail_lift_required?: boolean | null;
+            /** Forklift Available */
+            forklift_available?: boolean | null;
+            /** Side Loading Possible */
+            side_loading_possible?: boolean | null;
+            /** Max Vehicle Length M */
+            max_vehicle_length_m?: number | string | null;
+            /** Booking Required */
+            booking_required?: boolean | null;
+            /** Requires Pickup Reference */
+            requires_pickup_reference?: boolean | null;
+            /** Requires Delivery Reference */
+            requires_delivery_reference?: boolean | null;
+            /** Note Internal */
+            note_internal?: string | null;
+            /** Note Documents */
+            note_documents?: string | null;
+        };
         /** TemperatureIn */
         TemperatureIn: {
             /** Temp Setpoint C */
@@ -2876,6 +3627,11 @@ export interface components {
          * @enum {string}
          */
         TimeType: "FIX" | "TERMIN" | "ETA" | "TO_BE_AGREED";
+        /** TimeZoneSuggestion */
+        TimeZoneSuggestion: {
+            /** Timezone */
+            timezone: string | null;
+        };
         /** TruckDetail */
         TruckDetail: {
             /** Registration */
@@ -3935,6 +4691,464 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ArchiveState"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_customers_customers_get: {
+        parameters: {
+            query?: {
+                search?: string | null;
+                include_archived?: boolean;
+                limit?: number;
+                offset?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CustomerPage"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    create_customer_customers_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CustomerCreate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CustomerCreated"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DuplicateResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_customer_customers__customer_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                customer_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CustomerDetail"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    update_customer_customers__customer_id__patch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                customer_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CustomerPatch"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CustomerDetail"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DuplicateResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    archive_customer_customers__customer_id__archive_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                customer_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ArchiveState"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    unarchive_customer_customers__customer_id__unarchive_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                customer_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ArchiveState"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_sites_customer_sites_get: {
+        parameters: {
+            query?: {
+                search?: string | null;
+                customer_id?: string | null;
+                include_archived?: boolean;
+                limit?: number;
+                offset?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SitePage"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    create_site_customer_sites_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SiteCreate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SiteDetail"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DuplicateResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_site_customer_sites__site_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                site_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SiteDetail"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    update_site_customer_sites__site_id__patch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                site_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SitePatch"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SiteDetail"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DuplicateResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    archive_site_customer_sites__site_id__archive_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                site_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ArchiveState"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    unarchive_site_customer_sites__site_id__unarchive_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                site_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ArchiveState"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    suggest_time_zone_lookups_time_zone_get: {
+        parameters: {
+            query: {
+                country: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TimeZoneSuggestion"];
                 };
             };
             /** @description Validation Error */

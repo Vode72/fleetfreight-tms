@@ -55,6 +55,8 @@ const CONFLICTS: Partial<Record<string, ErrorKey>> = {
   thermo_linehaul_active: "registers.errors.thermoLinehaulActive",
   truck_has_body: "registers.errors.truckHasBody",
   thermo_structure: "registers.errors.thermoStructure",
+  customer_archived: "registers.errors.customerArchived",
+  own_company: "registers.errors.ownCompany",
 };
 
 /** Rule refusals that span tables (422 with a code) and the field they belong to. */
@@ -63,6 +65,30 @@ const RULES: Partial<Record<string, { message: ErrorKey; field: string }>> = {
   home_invalid: { message: "registers.errors.homeInvalid", field: "home_location_id" },
   fixed_body_host: { message: "registers.errors.fixedBodyHost", field: "type" },
   truck_inactive: { message: "registers.errors.truckInactive", field: "truck_id" },
+  department_inactive: { message: "registers.errors.departmentInactive", field: "default_department_id" },
+  invoice_customer_inactive: { message: "registers.errors.customerInactive", field: "invoice_customer_id" },
+  invoice_customer_self: { message: "registers.errors.invoiceSelf", field: "invoice_customer_id" },
+  invoice_customer_own_company: { message: "registers.errors.invoiceOwnCompany", field: "invoice_customer_id" },
+  invoice_customer_is_own_company: { message: "registers.errors.invoiceIsOwnCompany", field: "invoice_customer_id" },
+  customer_inactive: { message: "registers.errors.customerInactive", field: "customer_id" },
+};
+
+/** The API's own error types of single fields; the rules are the backend's, only the texts are here. */
+const FIELD_TYPES: Partial<Record<string, ErrorKey>> = {
+  missing: "registers.errors.required",
+  required: "registers.errors.required",
+  uuid_parsing: "registers.errors.required",
+  postal_code: "registers.errors.postalCodeFi",
+  time_zone: "registers.errors.timeZone",
+  vat_id: "registers.errors.vatId",
+  eori: "registers.errors.eori",
+};
+
+/** Error types of a combination, shown on the field where it is put right. */
+const COMBINATIONS: Partial<Record<string, { message: ErrorKey; field: string }>> = {
+  coordinates_pair: { message: "registers.errors.coordinatesPair", field: "latitude" },
+  billing_address: { message: "registers.errors.billingAddress", field: "billing_street" },
+  dock_and_tail_lift: { message: "registers.errors.dockAndTailLift", field: "tail_lift_required" },
 };
 
 export interface SaveFailure {
@@ -97,9 +123,17 @@ export function saveFailure(status: number, body: unknown): SaveFailure {
   if (status === 422) {
     const fields: FieldErrors = {};
     if (Array.isArray(detail)) {
-      for (const item of detail as { loc?: unknown[] }[]) {
+      for (const item of detail as { loc?: unknown[]; type?: string }[]) {
+        const combination = COMBINATIONS[item.type ?? ""];
+        if (combination) {
+          fields[combination.field] = combination.message;
+          continue;
+        }
         const name = item.loc?.at(-1);
-        if (typeof name === "string" && name !== "body") fields[name] = "registers.errors.invalid";
+        if (typeof name !== "string" || name === "body") continue;
+        const country = name === "country" || name === "billing_country";
+        fields[name] =
+          FIELD_TYPES[item.type ?? ""] ?? (country ? "registers.errors.country" : "registers.errors.invalid");
       }
     }
     return { message: "registers.errors.rejected", fields };

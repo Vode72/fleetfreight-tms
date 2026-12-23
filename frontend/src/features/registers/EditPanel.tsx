@@ -114,7 +114,7 @@ interface FieldProps {
   hint?: string;
 }
 
-function useFieldIds(error: string | undefined, hint: string | undefined) {
+export function useFieldIds(error: string | undefined, hint: string | undefined) {
   const id = useId();
   const errorId = `${id}-error`;
   const hintId = `${id}-hint`;
@@ -122,7 +122,7 @@ function useFieldIds(error: string | undefined, hint: string | undefined) {
   return { id, errorId, hintId, describedBy };
 }
 
-function FieldMessages({ error, hint, errorId, hintId }: { error?: ErrorKey | undefined; hint?: string | undefined; errorId: string; hintId: string }) {
+export function FieldMessages({ error, hint, errorId, hintId }: { error?: ErrorKey | undefined; hint?: string | undefined; errorId: string; hintId: string }) {
   const { t } = useTranslation();
   return (
     <>
@@ -173,6 +173,34 @@ export function TextField({
         maxLength={maxLength}
         disabled={disabled}
         required={required}
+        aria-invalid={error ? true : undefined}
+        aria-describedby={ids.describedBy}
+        onChange={(event) => {
+          onChange(event.target.value);
+        }}
+      />
+      <FieldMessages error={error} hint={hint} errorId={ids.errorId} hintId={ids.hintId} />
+    </div>
+  );
+}
+
+export function TextAreaField({
+  label,
+  error,
+  hint,
+  value,
+  onChange,
+  maxLength,
+}: FieldProps & { value: string; onChange: (value: string) => void; maxLength?: number }) {
+  const ids = useFieldIds(error, hint);
+  return (
+    <div className="edit-field edit-wide">
+      <label htmlFor={ids.id}>{label}</label>
+      <textarea
+        id={ids.id}
+        rows={3}
+        value={value}
+        maxLength={maxLength}
         aria-invalid={error ? true : undefined}
         aria-describedby={ids.describedBy}
         onChange={(event) => {

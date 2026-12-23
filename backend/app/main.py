@@ -15,6 +15,7 @@ from app.config import Settings, get_settings
 from app.orders.lookups import router as order_lookups_router
 from app.orders.router import router as orders_router
 from app.parkings.router import router as parkings_router
+from app.registers.customers import router as customers_router
 from app.registers.departments import router as departments_router
 from app.registers.editing import router as register_editing_router
 from app.registers.load_units import router as load_unit_editing_router
@@ -75,6 +76,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     application.include_router(registers_router)
     application.include_router(register_editing_router)
     application.include_router(departments_router)
+    application.include_router(customers_router)
     application.include_router(load_unit_editing_router)
     application.include_router(parkings_router)
     application.include_router(orders_router)

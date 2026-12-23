@@ -8,6 +8,7 @@ from typing import Annotated
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, Query
+from pydantic import AfterValidator
 from sqlalchemy import or_, select
 from sqlalchemy.orm import Session
 
@@ -15,7 +16,7 @@ from app.auth.deps import AuthContext, current_context
 from app.orders import schemas as s
 from db.models import Contact, Customer, Department, Location
 from db.session import get_session
-from domain.listing import LIKE_ESCAPE, MAX_SEARCH_LENGTH, like_pattern
+from domain.listing import LIKE_ESCAPE, MAX_SEARCH_LENGTH, like_pattern, validate_search
 from domain.locations import LocationType
 from domain.parties import ContactRole
 
@@ -23,7 +24,9 @@ router = APIRouter(prefix="/lookups", tags=["orders"])
 
 SessionDep = Annotated[Session, Depends(get_session)]
 ReaderDep = Annotated[AuthContext, Depends(current_context)]
-SearchQuery = Annotated[str | None, Query(max_length=MAX_SEARCH_LENGTH)]
+SearchQuery = Annotated[
+    Annotated[str, AfterValidator(validate_search)] | None, Query(max_length=MAX_SEARCH_LENGTH)
+]
 # A picker shows a short list; the user narrows it by typing.
 LookupLimit = Annotated[int, Query(ge=1, le=50)]
 
