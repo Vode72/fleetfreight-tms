@@ -12,7 +12,7 @@ from decimal import Decimal
 from typing import Annotated, Any, Literal, Self
 from uuid import UUID
 
-from pydantic import AfterValidator, BaseModel, BeforeValidator, ConfigDict, Field
+from pydantic import AfterValidator, BaseModel, BeforeValidator, ConfigDict, Field, model_validator
 
 from domain.departments import DepartmentSource
 from domain.directions import OrderDirection
@@ -39,6 +39,8 @@ from domain.time_types import TimeType
 
 MAX_LINES = 200
 MAX_DANGEROUS_GOODS = 50
+# A few warnings per line at most.
+MAX_SHOWN_WARNINGS = 1000
 
 
 def _single_line(value: str) -> str:
@@ -64,6 +66,12 @@ def _trimmed(value: object) -> object:
     return value.strip() if isinstance(value, str) else value
 
 
+def _no_zone(value: time) -> time:
+    if value.tzinfo is not None:
+        raise ValueError("a local time has no time zone")
+    return value
+
+
 _Line = AfterValidator(_single_line)
 Text2 = Annotated[str, Field(max_length=2), _Line]
 Text3 = Annotated[str, Field(max_length=3), _Line]
@@ -81,6 +89,9 @@ Centimetres = Annotated[int, Field(ge=-100_000, le=100_000)]
 # An internal height of a load unit, as `load_units.internal_height_m` (Numeric(4, 2)).
 # Not positive is the server's finding `min_internal_height_not_positive`, shown at the field.
 Metres = Annotated[Decimal, Field(max_digits=4, decimal_places=2)]
+# A window's day and clock time at the place (D80): no time zone, and a day that every zone has.
+LocalDate = Annotated[date, Field(ge=date(2000, 1, 1), le=date(2100, 12, 31))]
+LocalTime = Annotated[time, AfterValidator(_no_zone)]
 Celsius = Annotated[Decimal, Field(ge=Decimal("-99.9"), le=Decimal("99.9"), decimal_places=1)]
 
 
@@ -94,10 +105,10 @@ class Strict(BaseModel):
 class WindowIn(Strict):
     """Earliest and Latest (D80): a date and an optional local clock time each."""
 
-    earliest_date: date | None = None
-    earliest_time: time | None = None
-    latest_date: date | None = None
-    latest_time: time | None = None
+    earliest_date: LocalDate | None = None
+    earliest_time: LocalTime | None = None
+    latest_date: LocalDate | None = None
+    latest_time: LocalTime | None = None
 
 
 class DeclaredValue(Strict):
@@ -252,8 +263,43 @@ class RequiredFields(BaseModel):
     fields: list[str]
 
 
+class ShownWarning(Strict):
+    """A warning as the API gave it. Only compared, never stored."""
+
+    code: Annotated[str, Field(max_length=100)]
+    path: Annotated[str, Field(max_length=200)] | None = None
+    detail: Annotated[str, Field(max_length=1000)] | None = None
+
+
 class ConfirmRequest(Strict):
     expected_updated_at: datetime
+    # The warnings the user saw before confirming (D138). Any other warning refuses the
+    # confirmation, so it is never passed unseen. Left out: the warnings are not compared.
+    shown_warnings: Annotated[list[ShownWarning], Field(max_length=MAX_SHOWN_WARNINGS)] | None = (
+        None
+    )
+
+
+class CopyWindow(Strict):
+    """One day of a copy (D138): it becomes both Earliest and Latest."""
+
+    date: LocalDate | None = None
+    earliest_time: LocalTime | None = None
+    latest_time: LocalTime | None = None
+
+    @model_validator(mode="after")
+    def _times_have_a_day(self) -> Self:
+        if self.date is None and (self.earliest_time or self.latest_time) is not None:
+            raise ValueError("a clock time needs a date")
+        return self
+
+
+class CopyRequest(Strict):
+    """What the copy is asked for (D138); everything may be left out."""
+
+    pickup: CopyWindow = CopyWindow()
+    delivery: CopyWindow = CopyWindow()
+    customer_reference: Reference | None = None
 
 
 class CancelRequest(Strict):

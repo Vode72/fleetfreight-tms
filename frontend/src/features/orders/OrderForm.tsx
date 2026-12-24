@@ -417,30 +417,6 @@ export function OrderFormSections({
               }}
             />
           )}
-          <TextArea
-            path="note_internal"
-            label={label("note_internal")}
-            value={form.note_internal}
-            onChange={(v) => {
-              set({ note_internal: v });
-            }}
-          />
-          <TextArea
-            path="note_carrier"
-            label={label("note_carrier")}
-            value={form.note_carrier}
-            onChange={(v) => {
-              set({ note_carrier: v });
-            }}
-          />
-          <TextArea
-            path="note_freight_exchange"
-            label={label("note_freight_exchange")}
-            value={form.note_freight_exchange}
-            onChange={(v) => {
-              set({ note_freight_exchange: v });
-            }}
-          />
         </div>
       </Section>
 
@@ -639,6 +615,35 @@ export function OrderFormSections({
         <LineEditor form={form} setForm={setForm} />
         <DangerousGoodsEditor form={form} setForm={setForm} />
         <TemperatureEditor form={form} setForm={setForm} />
+      </Section>
+
+      <Section id="order-notes" title={t("orders.detail.sections.notes")}>
+        <div className="edit-grid order-form-grid">
+          <TextArea
+            path="note_internal"
+            label={label("note_internal")}
+            value={form.note_internal}
+            onChange={(v) => {
+              set({ note_internal: v });
+            }}
+          />
+          <TextArea
+            path="note_carrier"
+            label={label("note_carrier")}
+            value={form.note_carrier}
+            onChange={(v) => {
+              set({ note_carrier: v });
+            }}
+          />
+          <TextArea
+            path="note_freight_exchange"
+            label={label("note_freight_exchange")}
+            value={form.note_freight_exchange}
+            onChange={(v) => {
+              set({ note_freight_exchange: v });
+            }}
+          />
+        </div>
       </Section>
     </>
   );

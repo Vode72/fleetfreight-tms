@@ -7,7 +7,9 @@ modules: `order_states`, `load_metrics`, `order_validation`, `payer`, `order_cod
 """
 
 import re
+from datetime import date, time
 from enum import StrEnum
+from typing import Any
 
 from domain.lines import ADR_CLASSES
 
@@ -220,6 +222,7 @@ CONFIRMED_SNAPSHOT_DERIVED_FIELDS: tuple[str, ...] = (
     "pallet_places",
 )
 
+
 # Fields a copy does not take over (D138): the state and its traces, the links to other orders,
 # and what belongs to one shipment only (the windows and the references). Holds are rows of their
 # own and never copied either.
@@ -256,3 +259,19 @@ NOT_COPIED_FIELDS: frozenset[str] = frozenset(
         "updated_at",
     }
 )
+
+
+def one_day_window(
+    stop: str,
+    date: date | None,
+    earliest_time: time | None = None,
+    latest_time: time | None = None,
+) -> dict[str, Any]:
+    """The window fields of a copy (D138): the day given is both Earliest and Latest, also when
+    the source's window was several days long."""
+    return {
+        f"{stop}_earliest_date": date,
+        f"{stop}_earliest_time": earliest_time,
+        f"{stop}_latest_date": date,
+        f"{stop}_latest_time": latest_time,
+    }

@@ -22,6 +22,7 @@ from domain.order_validation import (
     Window,
     blocking_findings,
     has_blocking,
+    new_warnings,
     validate_for_confirmation,
     validate_for_save,
     warning_findings,
@@ -818,6 +819,24 @@ def test_a_line_needs_a_package_type_or_a_pallet_type_that_says_the_package() ->
     other = replace(demo_line(pallet_type=PalletType.OTHER, **size), package_type=None)
     assert line_codes(other) == {C.MISSING_LINE_PACKAGE}
     assert line_codes(replace(other, package_type="crate")) == set()
+    # both "other": the user is told, but the confirmation is not stopped
+    unspecific = confirm(demo_order(lines=(replace(other, package_type="other"),)))
+    assert codes(unspecific) == {C.LINE_PACKAGE_UNSPECIFIC}
+    assert blocking_findings(unspecific) == []
+    assert line_codes(demo_line(pallet_type=None, **size)) == set()
+    assert line_codes(replace(DEMO_LINE, package_type="other")) == set()
+
+
+def test_only_the_warnings_not_shown_are_new() -> None:
+    warned = Finding(C.LINE_LDM_DEVIATES, "lines[0].declared_ldm", "5.0:8.0")
+    blocking = Finding(C.MISSING_PAYER, "payer_customer_id")
+    shown = [(warned.code.value, warned.path, warned.detail)]
+    assert new_warnings([warned, blocking], shown) == []
+    assert new_warnings([warned, blocking], []) == [warned]
+    # the same warning on another row, or with another figure, has not been seen
+    moved = replace(warned, path="lines[1].declared_ldm")
+    changed = replace(warned, detail="4.0:8.0")
+    assert new_warnings([warned, moved, changed], shown) == [moved, changed]
 
 
 @pytest.mark.parametrize(

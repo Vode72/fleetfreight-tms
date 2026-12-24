@@ -12,7 +12,8 @@ import { Pager } from "../registers/RegisterList";
 import { useDebouncedValue } from "../registers/useRegisterList";
 import "../registers/registers.css";
 import { CustomerFilter, type CustomerChoice } from "./CustomerFilter";
-import { formatPlace, formatWindow } from "./format";
+import { CopyPanel, type CopySource } from "./CopyPanel";
+import { formatKilos, formatPlace, formatWindow } from "./format";
 import type { OrderNotice } from "./OrderDetailPage";
 import { OrderMarks, StatusBadge } from "./OrderMarks";
 import "./orders.css";
@@ -106,6 +107,8 @@ export function OrdersPage() {
   const { user } = useAuth();
   // A deleted draft comes back here with a notice (router state, OrderDetailPage).
   const notice = (useLocation().state as OrderNotice | null)?.notice;
+  const canWrite = hasRole(user, ["admin", "planner"]);
+  const [copying, setCopying] = useState<CopySource | null>(null);
   const [params, setParams] = useSearchParams();
   const filters = useMemo(() => readFilters(params), [params]);
 
@@ -162,7 +165,7 @@ export function OrdersPage() {
     <>
       <div className="order-list-head">
         <h1 className="page-title">{t("orders.title")}</h1>
-        {hasRole(user, ["admin", "planner"]) && (
+        {canWrite && (
           <Link to="/orders/new" className="order-new-link">
             {t("orders.newOrder")}
           </Link>
@@ -189,6 +192,7 @@ export function OrdersPage() {
         </div>
         <StatusFilter
           value={filters.statuses}
+          searching={filters.search !== ""}
           onChange={(statuses) => {
             update({ statuses });
           }}
@@ -225,7 +229,11 @@ export function OrdersPage() {
             update(change);
           }}
         />
-        {filters.statuses.length === 0 && (
+        {/* A search covers the closed orders too, after the open ones (D138). */}
+        {filters.statuses.length === 0 && filters.search !== "" && (
+          <p className="order-hint order-search-note">{t("orders.filters.searchCoversClosed")}</p>
+        )}
+        {filters.statuses.length === 0 && filters.search === "" && (
           <label className="register-check">
             <input
               type="checkbox"
@@ -260,7 +268,16 @@ export function OrdersPage() {
           {state.data.items.length === 0 ? (
             <p className="muted">{t("orders.empty")}</p>
           ) : (
-            <OrderRows items={state.data.items} />
+            <OrderRows
+              items={state.data.items}
+              onCopy={
+                canWrite
+                  ? (item) => {
+                      setCopying({ ...item, pickup: item.pickup_window, delivery: item.delivery_window });
+                    }
+                  : undefined
+              }
+            />
           )}
           <Pager
             total={state.data.total}
@@ -271,6 +288,14 @@ export function OrdersPage() {
             }}
           />
         </>
+      )}
+      {copying && (
+        <CopyPanel
+          source={copying}
+          onClose={() => {
+            setCopying(null);
+          }}
+        />
       )}
     </>
   );
@@ -318,7 +343,7 @@ function useCells() {
       amounts: (item: OrderListItem) =>
         [
           formatInteger(item.quantity, language) ?? none,
-          formatDecimal(item.weight_kg, language) ?? none,
+          formatKilos(item.weight_kg, language) ?? none,
           formatDecimal(item.ldm, language) ?? none,
         ].join(" / "),
       marks: (item: OrderListItem) => (
@@ -328,7 +353,8 @@ function useCells() {
   }, [t, language]);
 }
 
-function OrderRows({ items }: { items: OrderListItem[] }) {
+/** `onCopy` is left out for a viewer. */
+function OrderRows({ items, onCopy }: { items: OrderListItem[]; onCopy?: (item: OrderListItem) => void }) {
   const { t } = useTranslation();
   const phone = useMediaQuery(PHONE_QUERY);
   const cell = useCells();
@@ -342,6 +368,20 @@ function OrderRows({ items }: { items: OrderListItem[] }) {
     { id: "amounts", header: t("orders.columns.amounts"), cell: cell.amounts, numeric: true },
     { id: "marks", header: t("orders.columns.marks"), cell: cell.marks },
   ];
+
+  const copyButton = (item: OrderListItem) =>
+    onCopy && (
+      <button
+        type="button"
+        className="order-copy-button"
+        aria-label={item.order_code ? t("orders.copy.rowLabel", { code: item.order_code }) : t("orders.copy.rowLabelDraft", { customer: item.customer_name })}
+        onClick={() => {
+          onCopy(item);
+        }}
+      >
+        {t("orders.actions.copy")}
+      </button>
+    );
 
   if (phone) {
     return (
@@ -361,6 +401,7 @@ function OrderRows({ items }: { items: OrderListItem[] }) {
                   </div>
                 ))}
             </dl>
+            {copyButton(item)}
           </li>
         ))}
       </ul>
@@ -383,7 +424,13 @@ function OrderRows({ items }: { items: OrderListItem[] }) {
         <tbody>
           {items.map((item) => (
             <tr key={item.id}>
-              <th scope="row">{cell.code(item)}</th>
+              {/* In the first column: the last ones may be behind a sideways scroll. */}
+              <th scope="row">
+                <span className="order-code-cell">
+                  {cell.code(item)}
+                  {copyButton(item)}
+                </span>
+              </th>
               {columns.map((column) => (
                 <td key={column.id} data-numeric={column.numeric ? "" : undefined}>
                   {column.cell(item)}
@@ -397,10 +444,10 @@ function OrderRows({ items }: { items: OrderListItem[] }) {
   );
 }
 
-/** Status multi-select: a disclosure with one checkbox per status; none = every non-closed status. */
-function StatusFilter({ value, onChange }: { value: OrderStatus[]; onChange: (value: OrderStatus[]) => void }) {
+/** Status multi-select: a disclosure with one checkbox per status; none = every non-closed status, or every one in a search. */
+function StatusFilter({ value, searching, onChange }: { value: OrderStatus[]; searching: boolean; onChange: (value: OrderStatus[]) => void }) {
   const { t } = useTranslation();
-  const summary = value.length === 0 ? t("orders.filters.statusAll") : t("orders.filters.statusCount", { count: value.length });
+  const summary = value.length === 0 ? t(searching ? "orders.filters.statusEvery" : "orders.filters.statusAll") : t("orders.filters.statusCount", { count: value.length });
   return (
     <div className="register-field">
       <span className="order-filter-label">{t("orders.filters.status")}</span>

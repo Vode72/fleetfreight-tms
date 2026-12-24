@@ -9,14 +9,15 @@ from uuid import UUID
 
 from fastapi import APIRouter, Depends, Query
 from pydantic import AfterValidator
-from sqlalchemy import func, or_, select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.auth.deps import AuthContext, current_context
 from app.orders import schemas as s
+from app.search import match_rank, matches
 from db.models import Contact, Customer, Department, Location, Order
 from db.session import get_session
-from domain.listing import LIKE_ESCAPE, MAX_SEARCH_LENGTH, like_pattern, validate_search
+from domain.listing import MAX_SEARCH_LENGTH, search_patterns, validate_search
 from domain.locations import LocationType
 from domain.order_states import CONFIRMED_STATES, OrderStatus
 from domain.parties import ContactRole
@@ -37,11 +38,15 @@ EARLIER_CONSIGNEES = 5
 def lookup_customers(
     _: ReaderDep, session: SessionDep, search: SearchQuery = None, limit: LookupLimit = 20
 ) -> s.LookupPage[s.CustomerLookup]:
-    """Active customers and the own company (an internal order, D54) by name."""
+    """Active customers and the own company (an internal order, D54) by name, city, postal code
+    or business ID (D138). The best name matches come first, then the other fields' matches."""
     query = select(Customer).where(Customer.archived_at.is_(None))
-    pattern = like_pattern(search)
-    if pattern is not None:
-        query = query.where(Customer.name.ilike(pattern, escape=LIKE_ESCAPE))
+    patterns = search_patterns(search)
+    if patterns is not None:
+        others = (Customer.city, Customer.postal_code, Customer.business_id)
+        query = query.where(matches(patterns, Customer.name, *others)).order_by(
+            match_rank(patterns, Customer.name), match_rank(patterns, *others)
+        )
     rows = session.scalars(query.order_by(Customer.name, Customer.id).limit(limit))
     return s.LookupPage(
         items=[s.CustomerLookup.model_validate(row, from_attributes=True) for row in rows]
@@ -68,13 +73,16 @@ def lookup_contacts(
     search: SearchQuery = None,
     limit: LookupLimit = 20,
 ) -> s.LookupPage[s.ContactLookup]:
-    """The customer's active contacts (D123), the primary ones first."""
+    """The customer's active contacts (D123), the primary ones first; in a search the best name
+    matches first (D138)."""
     query = select(Contact).where(Contact.customer_id == customer_id, Contact.archived_at.is_(None))
     if role is not None:
         query = query.where(Contact.role == role.value)
-    pattern = like_pattern(search)
-    if pattern is not None:
-        query = query.where(Contact.name.ilike(pattern, escape=LIKE_ESCAPE))
+    patterns = search_patterns(search)
+    if patterns is not None:
+        query = query.where(matches(patterns, Contact.name)).order_by(
+            match_rank(patterns, Contact.name)
+        )
     rows = session.scalars(
         query.order_by(Contact.is_primary.desc(), Contact.name, Contact.id).limit(limit)
     )
@@ -129,20 +137,18 @@ def lookup_locations(
     limit: LookupLimit = 20,
 ) -> s.LookupPage[s.LocationLookup]:
     """Active places by name, city or postal code, with the flags the order form shows:
-    a time slot booking (D120) and the loading and unloading references (D138)."""
+    a time slot booking (D120) and the loading and unloading references (D138). The best name
+    matches come first, then the city's and the postal code's."""
     query = select(Location).where(Location.archived_at.is_(None))
     if customer_id is not None:
         query = query.where(Location.customer_id == customer_id)
     if type is not None:
         query = query.where(Location.type == type.value)
-    pattern = like_pattern(search)
-    if pattern is not None:
-        query = query.where(
-            or_(
-                Location.name.ilike(pattern, escape=LIKE_ESCAPE),
-                Location.city.ilike(pattern, escape=LIKE_ESCAPE),
-                Location.postal_code.ilike(pattern, escape=LIKE_ESCAPE),
-            )
+    patterns = search_patterns(search)
+    if patterns is not None:
+        others = (Location.city, Location.postal_code)
+        query = query.where(matches(patterns, Location.name, *others)).order_by(
+            match_rank(patterns, Location.name), match_rank(patterns, *others)
         )
     rows = session.scalars(query.order_by(Location.name, Location.id).limit(limit))
     return s.LookupPage(

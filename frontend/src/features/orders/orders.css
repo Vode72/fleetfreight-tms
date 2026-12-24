@@ -296,6 +296,44 @@
   border-radius: var(--radius-sm);
 }
 
+/* Focused by the page after a refused confirmation; not a stop for the user. */
+.order-section h2[tabindex="-1"]:focus {
+  outline: none;
+}
+
+.order-search-note {
+  max-width: 20rem;
+  margin: 0;
+}
+
+.order-code-cell {
+  display: grid;
+  justify-items: start;
+}
+
+.order-copy-button {
+  justify-self: start;
+  min-height: 2rem;
+  margin-top: var(--space-2);
+  padding: 0 var(--space-3);
+}
+
+.order-copy-body {
+  display: grid;
+  gap: var(--space-4);
+  align-content: start;
+}
+
+.order-copy-times {
+  display: grid;
+  gap: var(--space-2);
+  justify-items: start;
+}
+
+.order-copy-times .order-hint {
+  margin: 0;
+}
+
 .order-problem {
   display: flex;
   flex-wrap: wrap;
@@ -552,6 +590,8 @@ span.order-finding-field {
 
   .order-new-link,
   .order-actions-buttons button,
+  .order-copy-button,
+  .order-copy-times button,
   .order-lookup-buttons button,
   .order-lookup-search button,
   .order-earlier button,

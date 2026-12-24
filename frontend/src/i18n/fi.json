@@ -529,7 +529,7 @@
     "archived": "arkistoitu",
     "filters": {
       "search": "Haku",
-      "searchHint": "Tilauskoodi, viite, PO, asiakas",
+      "searchHint": "Koodi, viite, PO tai nimi",
       "status": "Tila",
       "statusAll": "Kaikki avoimet",
       "statusCount": "{{count}} valittu",
@@ -554,7 +554,9 @@
       "department": "Osasto",
       "departmentUnknown": "Tuntematon osasto",
       "departmentNone": "Ei osastoa",
-      "direction": "Suunta"
+      "direction": "Suunta",
+      "searchCoversClosed": "Haku kattaa myös laskutetut, perutut ja hylätyt.",
+      "statusEvery": "Kaikki tilat"
     },
     "columns": {
       "code": "Order",
@@ -675,7 +677,8 @@
         "basics": "Perustiedot",
         "pickupDelivery": "Nouto ja toimitus",
         "goods": "Tavara",
-        "history": "Historia"
+        "history": "Historia",
+        "notes": "Muistiinpanot"
       },
       "noFindings": "Ei löydöksiä.",
       "blocking": "Estävät",
@@ -952,7 +955,8 @@
       "consignee_missing": "Vastaanottaja puuttuu",
       "archived_department": "Osasto on arkistoitu: valitse toinen osasto",
       "line_ldm_missing": "LDM puuttuu: rivillä on vain tilavuus, eikä rivi ole mukana LDM-summassa. Anna LDM tai määrä ja mitat",
-      "package_type_unknown": "Kollilaji ei ole listalla"
+      "package_type_unknown": "Kollilaji ei ole listalla",
+      "line_package_unspecific": "Lavatyyppi on Muu ja kollilaji muu: tarkista, että kuvaus kertoo, millaisesta kollista on kyse"
     },
     "findingDetail": {
       "payerPartyMissing": "{{term}}: orderilta puuttuu {{party}}",
@@ -1071,7 +1075,8 @@
       "ordererNoteFailed": "Tilaajan muistiinpanoa ei voitu hakea.",
       "oldPackageType": "{{value}} (vanha arvo)",
       "requiredDraft": "Luonnoksen voi tallentaa ilman.",
-      "dgPackageType": "Pakkaustapa"
+      "dgPackageType": "Pakkaustapa",
+      "saveAndConfirm": "Tallenna ja vahvista"
     },
     "actions": {
       "label": "Orderin toiminnot",
@@ -1101,13 +1106,16 @@
     },
     "notice": {
       "created": "Luonnos tallennettu.",
-      "copied": "Uusi luonnos monistettiin orderista {{code}}. Täytä aikaikkunat ja viitteet ja tallenna; poista luonnos, jos et tarvitse sitä.",
+      "copied": "Uusi luonnos monistettiin orderista {{code}}. Tarkista ajat, viitteet, ohjeet ja merkit ja tallenna; poista luonnos, jos et tarvitse sitä.",
       "deleted": "Luonnos poistettiin.",
       "saved": "Muutokset tallennettu.",
       "confirmed": "Order vahvistettu: {{code}}.",
       "cancelled": "Order peruttu.",
-      "copiedDraft": "Uusi luonnos monistettiin. Täytä aikaikkunat ja viitteet ja tallenna; poista luonnos, jos et tarvitse sitä.",
-      "moved": "Osasto vaihdettu."
+      "copiedDraft": "Uusi luonnos monistettiin. Tarkista ajat, viitteet, ohjeet ja merkit ja tallenna; poista luonnos, jos et tarvitse sitä.",
+      "moved": "Osasto vaihdettu.",
+      "notConfirmed": "Luonnos tallennettiin, mutta sitä ei vahvistettu. Korjaa estävät löydökset.",
+      "confirmWarnings": "Luonnos tallennettiin. Tarkista varoitukset ja paina Vahvista.",
+      "confirmFailed": "Luonnos tallennettiin, mutta sitä ei vahvistettu."
     },
     "problem": {
       "stale": "Order on muuttunut sen jälkeen, kun avasit sen. Lataa se uudelleen nähdäksesi uusimman version; tallentamattomat muutoksesi menetetään.",
@@ -1135,13 +1143,30 @@
       "notFound": "Orderia ei enää ole.",
       "failed": "Pyyntö epäonnistui. Yritä uudelleen.",
       "reload": "Lataa uudelleen",
-      "departmentUnchanged": "Order on jo tällä osastolla."
+      "departmentUnchanged": "Order on jo tällä osastolla.",
+      "newWarnings": "Ei vahvistettu: varoitukset ovat muuttuneet. Tarkista ne ja vahvista uudelleen."
     },
     "direction": {
       "export": "Vienti",
       "import": "Tuonti",
       "domestic": "Kotimaa",
       "foreign": "Ulkomaiden välinen"
+    },
+    "copy": {
+      "title": "Monista order {{code}}",
+      "titleDraft": "Monista luonnos",
+      "text": "Uusi luonnos saa tiedot tästä orderista. Päivät ja viitteen voi jättää tyhjiksi ja täyttää myöhemmin. Annettu päivä tulee sekä aikaisimmaksi että viimeisimmäksi päiväksi.",
+      "pickupDate": "Noutopäivä",
+      "deliveryDate": "Toimituspäivä",
+      "termin": "Termin vaatii kellonajan, kun toimituspäivä on annettu.",
+      "previousTimes": "Käytä edellisiä aikoja",
+      "withoutTimes": "Jätä ajat pois",
+      "timesNeedDay": "kellonajat tulevat mukaan, kun päivä on annettu",
+      "refused": "Ei monistettu:",
+      "submit": "Monista",
+      "rowLabel": "Monista {{code}}",
+      "rowLabelDraft": "Monista luonnos, {{customer}}",
+      "severalDays": "edellinen ikkuna oli usean päivän mittainen: tarkista ajat"
     }
   },
   "departments": {

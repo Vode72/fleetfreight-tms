@@ -73,6 +73,7 @@ from domain.order_validation import (
     Window,
     blocking_findings,
     new_package_type_findings,
+    new_warnings,
     validate_for_confirmation,
     validate_for_save,
 )
@@ -238,6 +239,17 @@ class SaveBlocked(ValueError):
     def __init__(self, findings: Sequence[Finding]) -> None:
         super().__init__(", ".join(f.code.value for f in findings))
         self.findings = list(findings)
+
+
+class NewWarnings(ValueError):
+    """The confirmation has warnings the user has not seen (D138); `findings` holds every current
+    finding, to be shown again (API: 409)."""
+
+    code = "new_warnings"
+
+    def __init__(self, findings: Sequence[Finding]) -> None:
+        super().__init__(self.code)
+        self.findings = tuple(findings)
 
 
 class OrderNotFound(LookupError):
@@ -1271,14 +1283,22 @@ def confirmed_snapshot(before: Mapping[str, Any], data: OrderData) -> dict[str, 
 
 
 def confirm_order(
-    session: Session, order: Order, *, changed_by: uuid.UUID | None, today: date, now: datetime
+    session: Session,
+    order: Order,
+    *,
+    changed_by: uuid.UUID | None,
+    today: date,
+    now: datetime,
+    shown: Sequence[tuple[str, str | None, str | None]] | None = None,
 ) -> list[Finding]:
     """Confirm a draft, a quote or a received order (-> open, D124, D131).
 
     Blocking findings raise SaveBlocked before the code is reserved, so a refused confirmation
-    leaves no gap. Otherwise the code is reserved in this transaction (`db/order_codes.py`), and
-    the confirmation time, person and snapshot of the agreed values (T7) are set. A forbidden
-    transition raises ForbiddenTransition. Returns the warnings shown at confirmation.
+    leaves no gap; so does a warning that is not among `shown` (NewWarnings), when the warnings
+    the user saw are given. Otherwise the code is reserved in this transaction
+    (`db/order_codes.py`), and the confirmation time, person and snapshot of the agreed values
+    (T7) are set. A forbidden transition raises ForbiddenTransition. Returns the warnings shown
+    at confirmation.
     """
     current = OrderStatus(order.status)
     target = transition(current, OrderStatus.OPEN)
@@ -1287,6 +1307,8 @@ def confirm_order(
     blocking = blocking_findings(findings)
     if blocking:
         raise SaveBlocked(blocking)
+    if shown is not None and new_warnings(findings, shown):
+        raise NewWarnings(findings)
 
     before = column_values(order)
     # Reserve the code before changing the order: the reservation's queries flush the session.
@@ -1367,16 +1389,22 @@ def copy_data(session: Session, source: Order) -> OrderData:
 
 
 def copy_order(
-    session: Session, source: Order, *, changed_by: uuid.UUID | None, today: date
+    session: Session,
+    source: Order,
+    *,
+    changed_by: uuid.UUID | None,
+    today: date,
+    given: Mapping[str, Any] | None = None,
 ) -> Order:
     """A new draft from any order (D138), with `copied_from_order_id`; the source stays as it is.
+    `given` holds the copy's own values: its windows and the customer's reference.
 
     A department that has been archived since is suggested again (D141). Any other reference
     that has been archived since is still copied: the draft only shows the finding
     when someone saves it with another choice (an archived row is not chosen anew, D72).
     """
     data = copy_data(session, source)
-    fields = {**_defaults(data.fields, ORDER_FIELDS)}
+    fields = {**_defaults({**data.fields, **(given or {})}, ORDER_FIELDS)}
     data = OrderData(fields, data.lines, data.dangerous_goods, data.temperature)
     check_references(session, data, previous=data.fields)
     resolve_payer(session, fields)

@@ -1375,6 +1375,123 @@ def test_a_copy_is_a_new_draft_without_the_shipments_own_values(
     assert copied["holds"] == []  # holds are not copied
 
 
+def test_a_copy_takes_the_days_times_and_reference_it_is_given(
+    client: TestClient, planner: User, world: dict[str, uuid.UUID]
+) -> None:
+    # the source's delivery window is two days long
+    source = _create(
+        client,
+        _example(
+            world,
+            delivery={
+                "earliest_date": "2026-12-17",
+                "earliest_time": "08:00:00",
+                "latest_date": "2026-12-18",
+                "latest_time": "14:00:00",
+            },
+        ),
+    )
+    url = f"/orders/{source['id']}/copy"
+    given = {
+        "pickup": {"date": "2026-12-28"},
+        "delivery": {"date": "2026-12-30", "latest_time": "14:00:00"},
+        "customer_reference": " DEMO-REF-2002 ",
+    }
+    response = client.post(url, json=given)
+    assert response.status_code == 201, response.text
+    copied = response.json()
+    assert copied["status"] == "draft" and copied["copied_from"]["id"] == source["id"]
+    assert copied["customer_reference"] == "DEMO-REF-2002"
+    assert copied["pickup"] == {
+        "earliest_date": "2026-12-28",
+        "earliest_time": None,
+        "latest_date": "2026-12-28",
+        "latest_time": None,
+    }
+    assert copied["delivery"] == {
+        "earliest_date": "2026-12-30",
+        "earliest_time": None,
+        "latest_date": "2026-12-30",
+        "latest_time": "14:00:00",
+    }
+    # everything may be left out
+    assert client.post(url, json={}).json()["pickup"]["earliest_date"] is None
+
+
+def test_a_termin_copy_with_a_day_needs_the_clock_time(
+    client: TestClient, planner: User, world: dict[str, uuid.UUID]
+) -> None:
+    source = _create(client, _example(world))
+    url = f"/orders/{source['id']}/copy"
+    refused = client.post(url, json={"delivery": {"date": "2026-12-30"}})
+    assert refused.status_code == 422
+    assert _codes(refused.json()["detail"]["findings"]) == {"termin_needs_clock_time"}
+    assert client.get("/orders").json()["total"] == 1  # nothing was saved
+    # only a pickup day needs no time, and a time without its day is an input error
+    assert client.post(url, json={"pickup": {"date": "2026-12-28"}}).status_code == 201
+    no_day = client.post(url, json={"delivery": {"latest_time": "14:00:00"}})
+    assert no_day.status_code == 422
+    unknown = client.post(url, json={"po_number": "DEMO-PO-1"})
+    assert unknown.status_code == 422
+
+
+@pytest.mark.parametrize(
+    ("day", "clock"),
+    [("2026-12-30", "06:00:00+05:00"), ("0001-01-01", "06:00:00"), ("9999-12-31", "06:00:00")],
+)
+def test_a_window_is_a_plain_local_day_and_time(
+    client: TestClient, planner: User, world: dict[str, uuid.UUID], day: str, clock: str
+) -> None:
+    source = _create(client, _example(world))
+    copy = {"delivery": {"date": day, "latest_time": clock}}
+    assert client.post(f"/orders/{source['id']}/copy", json=copy).status_code == 422
+    window = {"earliest_date": day, "latest_date": day, "latest_time": clock}
+    assert client.post("/orders", json=_example(world, delivery=window)).status_code == 422
+
+
+# --- confirming with the warnings that were shown (D138)
+
+
+def _shown(order: dict[str, Any]) -> list[dict[str, Any]]:
+    return [
+        {"code": f["code"], "path": f["path"], "detail": f["detail"]} for f in order["findings"]
+    ]
+
+
+def test_a_confirmation_accepts_only_the_warnings_shown(
+    client: TestClient, planner: User, world: dict[str, uuid.UUID], test_engine: Engine
+) -> None:
+    order = _create(client, _example(world))
+    assert order["findings"] == []
+    # someone sets a hold on the customer after the order was read
+    _hold(test_engine, None, customer_id=world["customer"], source="system")
+    url = f"/orders/{order['id']}/confirm"
+    body = {"expected_updated_at": order["updated_at"], "shown_warnings": _shown(order)}
+    refused = client.post(url, json=body)
+    assert refused.status_code == 409
+    detail = refused.json()["detail"]
+    assert detail["code"] == "new_warnings"
+    assert _codes(detail["findings"]) == {"customer_hold_active"}
+    assert client.get(f"/orders/{order['id']}").json()["status"] == "draft"
+
+    confirmed = client.post(url, json=body | {"shown_warnings": _shown(detail)})
+    assert confirmed.status_code == 200, confirmed.text
+    # the refused confirmation took no order code
+    assert confirmed.json()["order_code"] == "FF-000001"
+
+
+def test_shown_warnings_do_not_pass_a_blocking_finding(
+    client: TestClient, planner: User, world: dict[str, uuid.UUID]
+) -> None:
+    order = _create(client, _example(world, load_type=None))
+    refused = client.post(
+        f"/orders/{order['id']}/confirm",
+        json={"expected_updated_at": order["updated_at"], "shown_warnings": _shown(order)},
+    )
+    assert refused.status_code == 422
+    assert refused.json()["detail"]["code"] == "validation_failed"
+
+
 # --- holds and duplicates
 
 
@@ -1445,7 +1562,86 @@ def test_the_list_filters_and_sums(
     assert client.get("/orders", params={"limit": 201}).status_code == 422
 
 
+def test_a_search_covers_closed_orders_after_the_open_ones(
+    client: TestClient, planner: User, world: dict[str, uuid.UUID]
+) -> None:
+    def order(reference: str, day: str, *, cancel: bool = False) -> str:
+        window = {"earliest_date": day, "latest_date": day}
+        body = _example(world, customer_reference=reference, pickup=window)
+        created = _confirm(client, _create(client, body)).json()
+        if cancel:
+            client.post(
+                f"/orders/{created['id']}/cancel",
+                json={"expected_updated_at": created["updated_at"], "reason": "Demo"},
+            )
+        return str(created["id"])
+
+    closed_exact = order("KRAFT", "2026-12-01", cancel=True)
+    closed_old = order("KRAFT-OLD", "2026-12-02", cancel=True)
+    closed_new = order("KRAFT-NEW", "2026-12-03", cancel=True)
+    inside = order("AKRAFT", "2026-12-04")
+    word = order("DEMO KRAFT 1", "2026-12-05")
+    start = order("KRAFT-1", "2026-12-06")
+    exact = order("kraft", "2026-12-07")
+
+    def ids(**params: Any) -> list[str]:
+        return [i["id"] for i in client.get("/orders", params=params).json()["items"]]
+
+    found = [exact, start, word, inside, closed_exact, closed_new, closed_old]
+    assert ids(search="kraft") == found
+    # a chosen status still limits the search, and without a search closed orders stay hidden
+    assert ids(search="kraft", status=["cancelled"]) == found[4:]
+    assert ids() == [inside, word, start, exact]
+    page = client.get("/orders", params={"search": "kraft", "limit": 2, "offset": 3}).json()
+    assert page["total"] == 7 and [i["id"] for i in page["items"]] == found[3:5]
+
+
+def test_a_search_finds_the_shipper_and_the_consignee(
+    client: TestClient, planner: User, world: dict[str, uuid.UUID], test_engine: Engine
+) -> None:
+    orderer = _customer(test_engine, "Demo Forwarding Oy")
+    order = _create(client, _example(world, customer_id=str(orderer)))
+    _create(client, {"customer_id": str(orderer)})  # no parties at all
+    for name in ("demo paper", "papier gmbh"):
+        page = client.get("/orders", params={"search": name}).json()
+        assert [i["id"] for i in page["items"]] == [order["id"]] and page["total"] == 1
+    assert client.get("/orders", params={"search": "forwarding"}).json()["total"] == 2
+
+
 # --- lookups
+
+
+def test_customers_are_found_by_name_city_postal_code_and_business_id(
+    client: TestClient, planner: User, test_engine: Engine
+) -> None:
+    for name, more in (
+        ("Demo Aho Oy", {"city": "Kotka", "postal_code": "48100", "business_id": "1234567-1"}),
+        ("Demo Kotka Oy", {}),
+        ("Kotkan Demo Oy", {}),
+        ("Kotka", {}),
+        ("Demo Mökotka Oy", {}),
+    ):
+        _customer(test_engine, name, **more)
+
+    def names(search: str) -> list[str]:
+        items = client.get("/lookups/customers", params={"search": search}).json()["items"]
+        return [i["name"] for i in items]
+
+    # exact, start, start of a word, elsewhere in the name, and then the city
+    ranked = ["Kotka", "Kotkan Demo Oy", "Demo Kotka Oy", "Demo Mökotka Oy", "Demo Aho Oy"]
+    assert names("kotka") == ranked
+    assert names("48100") == names("1234567") == ["Demo Aho Oy"]
+    assert names("100%") == []
+
+
+def test_places_are_ordered_by_the_best_match(
+    client: TestClient, planner: User, test_engine: Engine
+) -> None:
+    for name in ("Demo Aho Site", "Demo Site Port", "Portti Demo Site"):
+        city = "Port" if name == "Demo Aho Site" else "Kotka"
+        _location(test_engine, name, city=city)
+    items = client.get("/lookups/locations", params={"search": "port"}).json()["items"]
+    assert [i["name"] for i in items] == ["Portti Demo Site", "Demo Site Port", "Demo Aho Site"]
 
 
 def test_lookups_offer_active_rows_with_their_flags(

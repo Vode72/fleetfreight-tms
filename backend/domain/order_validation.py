@@ -41,7 +41,7 @@ these rules shows the findings, but they do not stop other changes (`db/orders.p
 
 import re
 import uuid
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import date
 from decimal import Decimal
@@ -69,6 +69,7 @@ from domain.orders import (
     GoodsCategory,
     LoadType,
     OrderType,
+    PackageType,
     PackingGroup,
     PalletType,
     is_package_type,
@@ -193,6 +194,8 @@ class FindingCode(StrEnum):
     LINE_LDM_DEVIATES = "line_ldm_deviates"
     # D143: only the volume is known, so the line is missing from the LDM total.
     LINE_LDM_MISSING = "line_ldm_missing"
+    # D143: neither the pallet type nor the package type says what the goods are packed in.
+    LINE_PACKAGE_UNSPECIFIC = "line_package_unspecific"
     SHIPPER_MISSING = "shipper_missing"
     CONSIGNEE_MISSING = "consignee_missing"
 
@@ -224,6 +227,7 @@ _WARNINGS = frozenset(
         FindingCode.FTL_LINE_QUANTITY_MISSING,
         FindingCode.LINE_LDM_DEVIATES,
         FindingCode.LINE_LDM_MISSING,
+        FindingCode.LINE_PACKAGE_UNSPECIFIC,
         FindingCode.SHIPPER_MISSING,
         FindingCode.CONSIGNEE_MISSING,
     }
@@ -415,6 +419,19 @@ def needs_packing_group(hazard_class: str | None, un_number: str | None) -> bool
     if hazard_class in CLASSES_WITHOUT_PACKING_GROUP:
         return False
     return not (hazard_class == "4.1" and un_number in SELF_REACTIVE_UN_NUMBERS)
+
+
+def new_warnings(
+    findings: Iterable[Finding], shown: Iterable[tuple[str, str | None, str | None]]
+) -> list[Finding]:
+    """The warnings the user has not seen (D138): a confirmation accepts only the shown ones. The
+    detail counts too: a warning whose figure has changed is a new one."""
+    seen = set(shown)
+    return [
+        f
+        for f in findings
+        if f.severity is Severity.WARNING and (f.code.value, f.path, f.detail) not in seen
+    ]
 
 
 # --- save: structure -------------------------------------------------------------------------
@@ -658,6 +675,8 @@ def _line_required_findings(
         findings.append(Finding(FindingCode.MISSING_LINE_DESCRIPTION, f"{base}.description"))
     if _blank(line.package_type) and load.pallet_type in (None, PalletType.OTHER):
         findings.append(Finding(FindingCode.MISSING_LINE_PACKAGE, f"{base}.package_type"))
+    if line.package_type == PackageType.OTHER and load.pallet_type is PalletType.OTHER:
+        findings.append(Finding(FindingCode.LINE_PACKAGE_UNSPECIFIC, f"{base}.package_type"))
     if line_ldm(load) is None:
         if line_volume_m3(load) is None:
             findings.append(Finding(FindingCode.MISSING_LINE_SIZE, base))

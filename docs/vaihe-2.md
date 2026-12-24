@@ -363,7 +363,14 @@ Toteutussuunnitelma hyväksytty 7.12.2026 (Toni). Edellyttää 2B-täydennystä 
     - **Ajat lyhyesti** (`7`, `730`, `7-15`), viimeisin päivä seuraa aikaisinta ja toimitusehdon paikka toimituskaupunkia, kunnes ne muutetaan käsin
     - **Tilaajan sisäinen muistiinpano** vain luettavana lomakkeella
     - **Kuvat:** `docs/images/2c-1d-2b-1/` (Business Light ja Control Dark; tietokone, tabletti ja puhelin)
-  - **PR 2b-2 haku, vahvistus ja monistus (tulossa):** haussa avoimet orderit ensin, suljetut niiden jälkeen ja tila näkyvissä. "Tallenna ja vahvista": painike "Vahvista" koskee vain näytettyjä varoituksia; jos lomaketta muutetaan tai tulee uusi varoitus, varoitukset näytetään uudelleen. Monistus kysyy päivät ja viitteen. Orderilistan kilot ilman desimaaleja (5 000, ei 5 000,00), kun paino on tasakiloja (Toni 23.12.2026)
+  - **PR 2b-2 haku, vahvistus ja monistus (tehty 24.12.2026, tarkentaa D138 ja D143):** ei migraatiota
+    - **Haku:** paras osuma ensin; avoimet orderit ennen suljettuja; lähettäjän ja vastaanottajan nimi; asiakas myös kaupungilla, postinumerolla ja Y-tunnuksella (`domain/listing.py`, `app/search.py`)
+    - **"Tallenna ja vahvista"** ja näytettyjen varoitusten tarkistus backendissä (`shown_warnings`, 409 `new_warnings`)
+    - **Monistus** listalta ja orderilta: päivät, viite ja edelliset ajat painikkeella
+    - **Varoitus:** lavatyyppi Muu ja kollilaji muu yhdessä
+    - **Orderilistan kilot** ilman desimaaleja, kun paino on tasakiloja
+    - **Muistiinpanot** (sisäinen, kuljetusliikkeelle, rahtipörssiin) omana osionaan tavaran jälkeen, lomakkeella ja lukunäkymässä
+    - **Kuvat:** `docs/images/2c-1d-2b-2/` (Business Light ja Control Dark; tietokone, tabletti ja puhelin)
   - **Rajattu pois:**
     - **Ei nyt, ideapankkiin:** useampi kopio kerralla
     - **Ei nyt, ideapankkiin:** leveiden kollien lavametrit (kollit, jotka eivät mahdu rinnakkain, vievät koko leveyden; laskettu arvo on niillä liian pieni)

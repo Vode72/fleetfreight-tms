@@ -53,6 +53,8 @@ export function problemText(t: TFunction, problem: Problem): string {
       });
     case "forbidden_transition":
       return t("orders.problem.forbiddenTransition", { current: status(t, problem.current), target: status(t, problem.target) });
+    case "new_warnings":
+      return t("orders.problem.newWarnings");
     case "reason_required":
       return t("orders.problem.reasonRequired");
     case "department_unchanged":

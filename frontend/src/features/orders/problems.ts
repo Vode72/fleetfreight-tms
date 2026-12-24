@@ -11,6 +11,7 @@ export type Problem =
   | { kind: "not_deletable" }
   | { kind: "deletion_blocked"; blocks: string[] }
   | { kind: "forbidden_transition"; current: string; target: string }
+  | { kind: "new_warnings"; findings: Finding[] }
   | { kind: "reason_required" }
   | { kind: "department_unchanged" }
   | { kind: "validation_failed"; findings: Finding[] }
@@ -60,6 +61,8 @@ export function problemOf(status: number, body: unknown): Problem {
       return { kind: "not_editable", fields: strings(detail.fields), allowed: strings(detail.allowed_fields) };
     if (code === "not_deletable") return { kind: "not_deletable" };
     if (code === "deletion_blocked" && isRecord(detail)) return { kind: "deletion_blocked", blocks: strings(detail.blocks) };
+    if (code === "new_warnings" && isRecord(detail) && Array.isArray(detail.findings))
+      return { kind: "new_warnings", findings: detail.findings.filter(isFinding) };
     if (code === "forbidden_transition" && isRecord(detail))
       return { kind: "forbidden_transition", current: String(detail.current), target: String(detail.target) };
   }

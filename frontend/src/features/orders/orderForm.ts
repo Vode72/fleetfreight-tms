@@ -288,7 +288,7 @@ function windowDraft(value: OrderDetail["pickup"], draft: boolean): WindowDraft 
   };
 }
 
-const EMPTY_WINDOW: WindowDraft = { earliest_date: "", earliest_time: "", latest_date: "", latest_time: "", latest_by_hand: false };
+export const EMPTY_WINDOW: WindowDraft = { earliest_date: "", earliest_time: "", latest_date: "", latest_time: "", latest_by_hand: false };
 
 /** The latest date follows the earliest one until it is changed by hand (D149). */
 export function withWindowValue(window: WindowDraft, name: keyof Omit<WindowDraft, "latest_by_hand">, value: string): WindowDraft {
