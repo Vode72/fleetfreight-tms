@@ -1,8 +1,8 @@
-import { useContext } from "react";
+import { useContext, useState } from "react";
 import { useTranslation } from "react-i18next";
 
-import { CheckInput, FindingMessages, FormContext, SelectInput, TextInput } from "./FormFields";
-import { fieldLabel, lineFieldLabel } from "./labels";
+import { CheckInput, FindingMessages, FormContext, RequiredMark, SelectInput, TextInput } from "./FormFields";
+import { fieldLabel, lineFieldLabel, packageTypeLabel } from "./labels";
 import {
   emptyDangerousGood,
   emptyLine,
@@ -11,6 +11,7 @@ import {
   findingsAt,
   findingsUnder,
   isEditable,
+  PACKAGE_TYPES,
   PALLET_TYPES,
   type DangerousGoodDraft,
   type LineDraft,
@@ -33,7 +34,8 @@ function RowFindings({ prefix }: { prefix: string }) {
  * marks and numbers, odour (D136: weight is the line's gross total, dimensions per package).
  */
 type LineFieldSpec =
-  | { kind: "text"; name: "description" | "package_type" | "inner_package_type" | "marks"; max: number; wide?: boolean }
+  | { kind: "text"; name: "description" | "marks"; max: number; wide?: boolean }
+  | { kind: "package"; name: "package_type" | "inner_package_type" }
   | { kind: "integer" | "decimal"; name: "quantity" | "inner_quantity" | "length_cm" | "width_cm" | "height_cm" | "declared_pallet_places" | "weight_kg" | "volume_m3" | "declared_ldm" }
   | { kind: "pallet" }
   | { kind: "flag"; name: "stackable" | "odour_emitting" | "odour_sensitive" };
@@ -41,7 +43,7 @@ type LineFieldSpec =
 const LINE_FIELDS: LineFieldSpec[] = [
   { kind: "integer", name: "quantity" },
   { kind: "pallet" },
-  { kind: "text", name: "package_type", max: 30 },
+  { kind: "package", name: "package_type" },
   { kind: "flag", name: "stackable" },
   { kind: "text", name: "description", max: 2000, wide: true },
   { kind: "decimal", name: "weight_kg" },
@@ -52,11 +54,34 @@ const LINE_FIELDS: LineFieldSpec[] = [
   { kind: "decimal", name: "volume_m3" },
   { kind: "integer", name: "declared_pallet_places" },
   { kind: "integer", name: "inner_quantity" },
-  { kind: "text", name: "inner_package_type", max: 30 },
+  { kind: "package", name: "inner_package_type" },
   { kind: "text", name: "marks", max: 2000, wide: true },
   { kind: "flag", name: "odour_emitting" },
   { kind: "flag", name: "odour_sensitive" },
 ];
+
+/**
+ * Kollilaji (D149): chosen from the list. A text from before the list stays a choice of its own
+ * line, so saving the line again does not change it.
+ */
+function PackageTypeInput({ path, rule, label, value, onChange }: { path: string; rule: string; label: string; value: string; onChange: (value: string) => void }) {
+  const { t } = useTranslation();
+  const [old] = useState(() => (value !== "" && !PACKAGE_TYPES.some((p) => p === value) ? value : null));
+  return (
+    <SelectInput
+      path={path}
+      rule={rule}
+      label={label}
+      value={value}
+      emptyLabel={t("orders.none")}
+      options={[
+        ...(old === null ? [] : [{ value: old, label: t("orders.form.oldPackageType", { value: old }) }]),
+        ...PACKAGE_TYPES.map((v) => ({ value: v, label: packageTypeLabel(t, v) })),
+      ]}
+      onChange={onChange}
+    />
+  );
+}
 
 /**
  * Rivieditori (D130): one card per line with every line field. Adding and removing lines follows
@@ -88,7 +113,10 @@ export function LineEditor({ form, setForm }: { form: OrderForm; setForm: SetFor
 
   return (
     <div className="order-editor" id={fieldElementId("lines")}>
-      <h3>{t("orders.detail.lines")}</h3>
+      <h3>
+        {t("orders.detail.lines")}
+        {ctx.required?.has("lines") && <RequiredMark />}
+      </h3>
       <FindingMessages findings={findingsAt(ctx.findings, "lines")} />
       {form.lines.length === 0 && <p className="muted">{t("orders.detail.noLines")}</p>}
       <ol className="order-editor-rows">
@@ -100,6 +128,12 @@ export function LineEditor({ form, setForm }: { form: OrderForm; setForm: SetFor
               <fieldset className="order-editor-row">
                 <legend>{title}</legend>
                 <RowFindings prefix={base} />
+                {/* One of several fields is enough, so they are not marked one by one (D143). */}
+                {ctx.required?.has(`${base}.size`) && (
+                  <p className="order-hint">
+                    <RequiredMark /> {t("orders.form.sizeRequired")}
+                  </p>
+                )}
                 <div className="order-editor-grid">
                   {LINE_FIELDS.map((spec) => {
                     if (spec.kind === "pallet") {
@@ -115,6 +149,20 @@ export function LineEditor({ form, setForm }: { form: OrderForm; setForm: SetFor
                           options={PALLET_TYPES.map((v) => ({ value: v, label: t(`orders.palletType.${v}`) }))}
                           onChange={(v) => {
                             setLine(index, { pallet_type: v });
+                          }}
+                        />
+                      );
+                    }
+                    if (spec.kind === "package") {
+                      return (
+                        <PackageTypeInput
+                          key={spec.name}
+                          path={`${base}.${spec.name}`}
+                          rule={`lines.${spec.name}`}
+                          label={label(spec.name)}
+                          value={line[spec.name]}
+                          onChange={(v) => {
+                            setLine(index, { [spec.name]: v });
                           }}
                         />
                       );
@@ -236,7 +284,7 @@ export function DangerousGoodsEditor({ form, setForm }: { form: OrderForm; setFo
                       key={name}
                       path={`${base}.${name}`}
                       rule="dangerous_goods"
-                      label={label(name)}
+                      label={name === "package_type" ? t("orders.form.dgPackageType") : label(name)}
                       value={dg[name]}
                       maxLength={DG_MAX[name]}
                       wide={name === "proper_shipping_name"}

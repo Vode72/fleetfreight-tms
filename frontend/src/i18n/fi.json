@@ -627,6 +627,20 @@
       "FIN": "FIN",
       "OTHER": "Muu"
     },
+    "packageType": {
+      "pallet": "lava",
+      "box": "laatikko",
+      "wooden_box": "puulaatikko",
+      "bundle": "paketti/nippu",
+      "roll": "rulla",
+      "drum": "tynnyri",
+      "ibc": "IBC-kontti",
+      "big_bag": "suursäkki",
+      "sack": "säkki",
+      "roll_container": "rullakko",
+      "piece": "kappale (pakkaamaton)",
+      "other": "muu"
+    },
     "source": {
       "manual": "Käsin",
       "template": "Pohja",
@@ -769,10 +783,10 @@
         "updated_at": "Päivitetty",
         "line_no": "Nro",
         "description": "Kuvaus",
-        "package_type": "Pakkaustyyppi",
+        "package_type": "Kollilaji",
         "quantity": "Määrä",
         "inner_quantity": "Sisempi määrä",
-        "inner_package_type": "Sisempi pakkaustyyppi",
+        "inner_package_type": "Sisäpakkauksen kollilaji",
         "pallet_type": "Lavatyyppi",
         "dimensions": "P × L × K (cm)",
         "length_cm": "Pituus (cm)",
@@ -897,8 +911,8 @@
       "dg_un_missing": "ADR: UN-numero puuttuu",
       "dg_name_missing": "ADR: virallinen kuljetusnimi puuttuu",
       "dg_class_missing": "ADR: luokka puuttuu",
-      "dg_packages_missing": "ADR: kollimäärä puuttuu",
-      "dg_quantity_missing": "ADR: määrä puuttuu",
+      "dg_packages_missing": "ADR: kollimäärä tai pakkaustapa puuttuu",
+      "dg_quantity_missing": "ADR: määrä tai yksikkö puuttuu",
       "dg_category_missing": "ADR: kuljetusluokka puuttuu",
       "dg_class_1_not_carried": "ADR-luokkaa 1 ei kuljeteta",
       "load_exceeds_load_type": "Rivit ylittävät kuormatyypin rajan",
@@ -929,7 +943,7 @@
       "no_departments": "Käytössä olevia osastoja ei ole: orderia ei voi vahvistaa ilman osastoa. Pyydä ylläpitäjää lisäämään osasto",
       "missing_line_weight": "Rivin paino puuttuu",
       "missing_line_description": "Rivin kuvaus puuttuu",
-      "missing_line_package": "Rivin pakkaustyyppi tai lavatyyppi puuttuu (lavatyyppi Muu vaatii pakkaustyypin)",
+      "missing_line_package": "Rivin kollilaji tai lavatyyppi puuttuu (lavatyyppi Muu vaatii kollilajin)",
       "missing_line_size": "Rivi vaatii LDM:n tai tilavuuden, tai määrän ja mitat niiden laskemiseen",
       "missing_line_quantity": "Rivin määrä (kpl) puuttuu",
       "ftl_line_quantity_missing": "Rivin määrää (kpl) ei ole annettu",
@@ -937,7 +951,8 @@
       "shipper_missing": "Lähettäjä puuttuu",
       "consignee_missing": "Vastaanottaja puuttuu",
       "archived_department": "Osasto on arkistoitu: valitse toinen osasto",
-      "line_ldm_missing": "LDM puuttuu: rivillä on vain tilavuus, eikä rivi ole mukana LDM-summassa. Anna LDM tai määrä ja mitat"
+      "line_ldm_missing": "LDM puuttuu: rivillä on vain tilavuus, eikä rivi ole mukana LDM-summassa. Anna LDM tai määrä ja mitat",
+      "package_type_unknown": "Kollilaji ei ole listalla"
     },
     "findingDetail": {
       "payerPartyMissing": "{{term}}: orderilta puuttuu {{party}}",
@@ -1031,7 +1046,7 @@
         "volume_m3": "Tilavuus yhteensä (m³)",
         "declared_pallet_places": "Ilmoitetut lavapaikat (rivi yhteensä)",
         "inner_quantity": "Sisäpakkauksia (kpl)",
-        "inner_package_type": "Sisäpakkauksen tyyppi"
+        "inner_package_type": "Sisäpakkauksen kollilaji"
       },
       "palletHint": "Ilman mittoja LDM ja lavapaikat lasketaan lavatyypistä.",
       "savedTotals": "Tallennettu yhteenveto",
@@ -1042,7 +1057,21 @@
       "departmentSuggest": "Ehdotetaan tallennettaessa",
       "departmentDerived": "Ehdotus tallennettaessa: tilaajan oletusosasto, muuten oma osastosi.",
       "departmentManual": "Asetettu käsin.",
-      "departmentLocked": "Vahvistetun orderin osasto vaihdetaan toiminnolla Siirrä osastolle."
+      "departmentLocked": "Vahvistetun orderin osasto vaihdetaan toiminnolla Siirrä osastolle.",
+      "requiredMark": "Vaaditaan vahvistukseen",
+      "requiredLegend": "Vaaditaan vahvistukseen näillä valinnoilla.",
+      "sizeRequired": "Koko: kpl ja mitat (tai lavatyyppi EUR/FIN), LDM tai tilavuus.",
+      "invalidTime": "Epäselvä aika. Kirjoita esim. 7, 730, 7:30 tai 7-15.",
+      "timePlaceholder": "hh:mm",
+      "timeHint": "Aika lyhyesti: 7 tai 730. 7-15 täyttää molemmat ajat.",
+      "newCustomer": "Uusi asiakas",
+      "newPlace": "Uusi toimipaikka",
+      "earlier": "Aiemmin tältä lähettäjältä",
+      "ordererNote": "Tilaajan sisäinen muistiinpano (vain luettavana)",
+      "ordererNoteFailed": "Tilaajan muistiinpanoa ei voitu hakea.",
+      "oldPackageType": "{{value}} (vanha arvo)",
+      "requiredDraft": "Luonnoksen voi tallentaa ilman.",
+      "dgPackageType": "Pakkaustapa"
     },
     "actions": {
       "label": "Orderin toiminnot",
@@ -1216,13 +1245,17 @@
       "noMatch": "Ei osumia.",
       "searchFailed": "Haku epäonnistui. Yritä uudelleen.",
       "payerFlagsHint": "PO-numero ja viite luetaan maksajalta. Jos asiakas laskutetaan toiselta yhtiöltä, aseta vaatimus sille.",
-      "coordinatesOld": "Osoite muuttui: tarkista koordinaatit."
+      "coordinatesOld": "Osoite muuttui: tarkista koordinaatit.",
+      "creditLimitHidden": "Ei näkyvissä",
+      "creditLimitNone": "Ei rajaa",
+      "streetMissing": "Katuosoite puuttuu. Voit tallentaa ilman, mutta kuljettaja tarvitsee sen.",
+      "showAll": "Näytä kaikki kentät"
     },
     "duplicates": {
       "nameTaken": "Nimi on jo käytössä",
       "nameTakenHint": "Jos kyse on eri yrityksestä tai paikasta, erota nimet esim. lisäämällä kaupunki.",
       "possible": "Samankaltainen on jo rekisterissä",
-      "possibleHint": "Tarkista, onko kyse samasta. Voit tallentaa uuden silti.",
+      "possibleHint": "Tarkista, onko kyse samasta. Voit tallentaa silti.",
       "customers": "Asiakkaat",
       "sites": "Toimipaikat",
       "useThis": "Käytä tätä",
@@ -1234,9 +1267,11 @@
       "otherPlace": "Muu paikka kuin asiakkaan toimipaikka",
       "reasons": {
         "business_id": "sama Y-tunnus",
+        "vat_id": "sama ALV-tunnus",
         "name": "lähes sama nimi",
         "address": "sama osoite"
-      }
+      },
+      "customerArchived": "Toimipaikan asiakas on arkistoitu. Ylläpitäjä voi palauttaa sen Asiakkaat-sivulla."
     }
   }
 }

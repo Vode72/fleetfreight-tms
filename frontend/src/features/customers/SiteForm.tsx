@@ -8,7 +8,7 @@ import { decimalText, normalizeDecimal } from "../registers/editing";
 import { CheckField, SelectField, TextAreaField, TextField } from "../registers/EditPanel";
 import { CustomerPicker, type LinkedRow } from "./CustomerPicker";
 import type { DuplicateActions } from "./DuplicateNotice";
-import { PartyPanel, Section } from "./PartyPanel";
+import { PartyPanel, Section, ShowAllButton } from "./PartyPanel";
 import { changedFields, orNull, usePartyForm } from "./usePartyForm";
 import { countryCode, useSuggestedTimeZone } from "./useSuggestedTimeZone";
 
@@ -98,22 +98,34 @@ export function SiteForm({
   siteId,
   onSaved,
   onClose,
+  initialName = "",
+  initialCustomer = null,
+  short = false,
   ...duplicates
-}: DuplicateActions & { siteId: string | null; onSaved: () => void; onClose: () => void }) {
+}: DuplicateActions & {
+  siteId: string | null;
+  onSaved: (row: SiteDetail) => void;
+  onClose: () => void;
+  initialName?: string;
+  initialCustomer?: LinkedRow | null;
+  /** Shows first only what a new site needs (the order's side panel, D149). */
+  short?: boolean;
+}) {
   const { t } = useTranslation();
   const canEdit = useCanEditRegisters();
   const [zoneByHand, setZoneByHand] = useState(false);
+  const [all, setAll] = useState(!short);
 
   const form = usePartyForm<Values, SiteDetail>({
     id: siteId,
-    empty: EMPTY,
+    empty: { ...EMPTY, name: initialName, customer: initialCustomer },
     load: async (id, signal) => (await api.GET("/customer-sites/{site_id}", { params: { path: { site_id: id } }, signal })).data,
     fromDetail,
     save: async (values, saved, accepted) =>
       siteId && saved
         ? api.PATCH("/customer-sites/{site_id}", {
             params: { path: { site_id: siteId } },
-            body: changedFields(toBody(values), toBody(saved)),
+            body: { ...changedFields(toBody(values), toBody(saved)), accepted_duplicates: accepted },
           })
         : api.POST("/customer-sites", { body: { ...toBody(values), accepted_duplicates: accepted } }),
     onSaved,
@@ -207,9 +219,12 @@ export function SiteForm({
         {text("name", t("registers.columns.name"), { required: true, maxLength: 200 })}
       </Section>
       <Section title={t("customers.form.sections.siteAddress")}>
-        {text("address", t("registers.form.address"), { maxLength: 500 })}
+        {text("address", t("registers.form.address"), {
+          maxLength: 500,
+          hint: values.address.trim() ? undefined : t("customers.form.streetMissing"),
+        })}
         {text("postal_code", t("registers.form.postalCode"), { maxLength: 20 })}
-        {text("city", t("registers.columns.city"), { maxLength: 100 })}
+        {text("city", t("registers.columns.city"), { required: true, maxLength: 100 })}
         {text("country", t("registers.columns.country"), { required: true, maxLength: 2, hint: t("registers.form.countryHint") })}
         {text("timezone", t("registers.form.timezone"), { required: true, maxLength: 64, hint: t("customers.form.timezoneHint") })}
         {coordinatesOld && (
@@ -217,33 +232,47 @@ export function SiteForm({
             {t("customers.form.coordinatesOld")}
           </p>
         )}
-        {text("latitude", t("registers.form.latitude"), { inputMode: "decimal", hint: t("registers.form.coordinatesHint") })}
-        {text("longitude", t("registers.form.longitude"), { inputMode: "decimal" })}
+        {all && (
+          <>
+            {text("latitude", t("registers.form.latitude"), { inputMode: "decimal", hint: t("registers.form.coordinatesHint") })}
+            {text("longitude", t("registers.form.longitude"), { inputMode: "decimal" })}
+          </>
+        )}
       </Section>
-      <Section title={t("customers.form.sections.handling")}>
-        {choice("has_loading_dock", t("customers.form.dock"))}
-        {choice("tail_lift_required", t("customers.form.tailLift"))}
-        {choice("forklift_available", t("registers.form.forklift"))}
-        {text("max_vehicle_length_m", t("registers.form.maxVehicleLength"), { inputMode: "decimal" })}
-        {flag("side_loading_possible", t("registers.form.sideLoading"))}
-        {flag("booking_required", t("registers.form.bookingRequired"))}
-        {flag("requires_pickup_reference", t("customers.form.pickupReference"))}
-        {flag("requires_delivery_reference", t("customers.form.deliveryReference"))}
-      </Section>
-      <Section title={t("customers.form.sections.notes")}>
-        {(["note_internal", "note_documents"] as const).map((field) => (
-          <TextAreaField
-            key={field}
-            label={t(field === "note_internal" ? "customers.form.noteInternal" : "customers.form.noteDocuments")}
-            value={values[field]}
-            error={errors[field]}
-            maxLength={2000}
-            onChange={(value) => {
-              set({ [field]: value });
-            }}
-          />
-        ))}
-      </Section>
+      {all ? (
+        <>
+          <Section title={t("customers.form.sections.handling")}>
+            {choice("has_loading_dock", t("customers.form.dock"))}
+            {choice("tail_lift_required", t("customers.form.tailLift"))}
+            {choice("forklift_available", t("registers.form.forklift"))}
+            {text("max_vehicle_length_m", t("registers.form.maxVehicleLength"), { inputMode: "decimal" })}
+            {flag("side_loading_possible", t("registers.form.sideLoading"))}
+            {flag("booking_required", t("registers.form.bookingRequired"))}
+            {flag("requires_pickup_reference", t("customers.form.pickupReference"))}
+            {flag("requires_delivery_reference", t("customers.form.deliveryReference"))}
+          </Section>
+          <Section title={t("customers.form.sections.notes")}>
+            {(["note_internal", "note_documents"] as const).map((field) => (
+              <TextAreaField
+                key={field}
+                label={t(field === "note_internal" ? "customers.form.noteInternal" : "customers.form.noteDocuments")}
+                value={values[field]}
+                error={errors[field]}
+                maxLength={2000}
+                onChange={(value) => {
+                  set({ [field]: value });
+                }}
+              />
+            ))}
+          </Section>
+        </>
+      ) : (
+        <ShowAllButton
+          onClick={() => {
+            setAll(true);
+          }}
+        />
+      )}
     </PartyPanel>
   );
 }

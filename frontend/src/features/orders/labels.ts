@@ -6,6 +6,7 @@ type FieldKey = keyof typeof en.orders.detail.field;
 type FindingKey = keyof typeof en.orders.finding;
 type EntityKey = keyof typeof en.orders.detail.history.entity;
 type LineFieldKey = keyof typeof en.orders.form.lineField;
+type PackageTypeKey = keyof typeof en.orders.packageType;
 type PlaceTypeKey = keyof typeof en.orders.form.placeType;
 
 function has<K extends string>(table: Record<K, string>, key: string): key is K {
@@ -71,6 +72,11 @@ export function entityLabel(t: TFunction, entity: string): string {
 /** A location's type (terminal, port…); an unknown type shows nothing rather than a code. */
 export function placeTypeLabel(t: TFunction, type: string | undefined): string | null {
   return type && has<PlaceTypeKey>(en.orders.form.placeType, type) ? t(`orders.form.placeType.${type}`) : null;
+}
+
+/** A package type of the list (D149), or an old free text as it is. */
+export function packageTypeLabel(t: TFunction, value: string): string {
+  return has<PackageTypeKey>(en.orders.packageType, value) ? t(`orders.packageType.${value}`) : value;
 }
 
 /** A line field's label in the line editor, where it says what the value covers (D136). */

@@ -638,6 +638,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/orders/required-fields": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Read Required Fields
+         * @description What the confirmation requires with these choices (D149). Reads only; POST because the
+         *     choices have rows.
+         */
+        post: operations["read_required_fields_orders_required_fields_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/orders/{order_id}": {
         parameters: {
             query?: never;
@@ -819,6 +840,27 @@ export interface paths {
          * @description The customer's active contacts (D123), the primary ones first.
          */
         get: operations["lookup_contacts_lookups_contacts_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/lookups/earlier-consignees": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Lookup Earlier Consignees
+         * @description The latest consignee and delivery place pairs of the shipper's orders (D149). Only orders
+         *     that were confirmed and not cancelled count, and archived rows are not offered.
+         */
+        get: operations["lookup_earlier_consignees_lookups_earlier_consignees_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -1168,6 +1210,8 @@ export interface components {
              */
             id: string;
             type: components["schemas"]["CustomerType"];
+            /** Credit Limit Visible */
+            credit_limit_visible: boolean;
             default_department: components["schemas"]["LinkedRow"] | null;
             invoice_customer: components["schemas"]["LinkedRow"] | null;
             /** Archived At */
@@ -1239,6 +1283,8 @@ export interface components {
              */
             id: string;
             type: components["schemas"]["CustomerType"];
+            /** Credit Limit Visible */
+            credit_limit_visible: boolean;
             default_department: components["schemas"]["LinkedRow"] | null;
             invoice_customer: components["schemas"]["LinkedRow"] | null;
             /** Archived At */
@@ -1352,6 +1398,11 @@ export interface components {
             default_department_id?: string | null;
             /** Invoice Customer Id */
             invoice_customer_id?: string | null;
+            /**
+             * Accepted Duplicates
+             * @default []
+             */
+            accepted_duplicates: string[];
         };
         /**
          * CustomerRef
@@ -1465,6 +1516,19 @@ export interface components {
             /** Excepted Quantity */
             excepted_quantity: boolean;
         };
+        /** DangerousGoodsChoice */
+        DangerousGoodsChoice: {
+            /**
+             * Limited Quantity
+             * @default false
+             */
+            limited_quantity: boolean;
+            /**
+             * Excepted Quantity
+             * @default false
+             */
+            excepted_quantity: boolean;
+        };
         /** DeclaredValue */
         "DeclaredValue-Input": {
             /** Amount */
@@ -1576,11 +1640,19 @@ export interface components {
          * DuplicateReason
          * @enum {string}
          */
-        DuplicateReason: "business_id" | "name" | "address";
+        DuplicateReason: "business_id" | "vat_id" | "name" | "address";
         /** DuplicateResponse */
         DuplicateResponse: {
             /** Detail */
             detail: components["schemas"]["DuplicateProblem"] | string;
+        };
+        /**
+         * EarlierConsignee
+         * @description A consignee and a delivery place the shipper has sent goods to (D149).
+         */
+        EarlierConsignee: {
+            consignee: components["schemas"]["CustomerLookup"];
+            delivery_location: components["schemas"]["LocationLookup"];
         };
         /**
          * Finding
@@ -1732,6 +1804,10 @@ export interface components {
          * @enum {string}
          */
         InstructionVisibility: "internal" | "print";
+        /** LineChoice */
+        LineChoice: {
+            pallet_type?: components["schemas"]["PalletType"] | null;
+        };
         /** LinkedRow */
         LinkedRow: {
             /**
@@ -2208,6 +2284,11 @@ export interface components {
         LookupPage_DepartmentLookup_: {
             /** Items */
             items: components["schemas"]["DepartmentLookup"][];
+        };
+        /** LookupPage[EarlierConsignee] */
+        LookupPage_EarlierConsignee_: {
+            /** Items */
+            items: components["schemas"]["EarlierConsignee"][];
         };
         /** LookupPage[LocationLookup] */
         LookupPage_LocationLookup_: {
@@ -3184,6 +3265,46 @@ export interface components {
             body_hosts: components["schemas"]["BodyHostOption"][];
         };
         /**
+         * RequiredFields
+         * @description Paths as in the findings, e.g. `lines[0].weight_kg`; `lines[0].size` is met by the
+         *     dimensions, the LDM or the volume.
+         */
+        RequiredFields: {
+            /** Fields */
+            fields: string[];
+        };
+        /**
+         * RequiredFieldsRequest
+         * @description The values of the form that decide which other fields the confirmation requires.
+         */
+        RequiredFieldsRequest: {
+            /** @default goods */
+            order_type: components["schemas"]["OrderType"];
+            load_type?: components["schemas"]["LoadType"] | null;
+            /** Customer Id */
+            customer_id?: string | null;
+            /** Payer Customer Id */
+            payer_customer_id?: string | null;
+            /** @default order_rule */
+            payer_source: components["schemas"]["PayerSource"];
+            /** Shipper Customer Id */
+            shipper_customer_id?: string | null;
+            /** Consignee Customer Id */
+            consignee_customer_id?: string | null;
+            incoterm_code?: components["schemas"]["Incoterm"] | null;
+            delivery_time_type?: components["schemas"]["TimeType"] | null;
+            /**
+             * Lines
+             * @default []
+             */
+            lines: components["schemas"]["LineChoice"][];
+            /**
+             * Dangerous Goods
+             * @default []
+             */
+            dangerous_goods: components["schemas"]["DangerousGoodsChoice"][];
+        };
+        /**
          * Role
          * @description Application roles. The values are stored in the database (see the users CHECK constraint).
          * @enum {string}
@@ -3404,6 +3525,11 @@ export interface components {
             note_internal?: string | null;
             /** Note Documents */
             note_documents?: string | null;
+            /**
+             * Accepted Duplicates
+             * @default []
+             */
+            accepted_duplicates: string[];
         };
         /** TemperatureIn */
         TemperatureIn: {
@@ -5397,6 +5523,39 @@ export interface operations {
             };
         };
     };
+    read_required_fields_orders_required_fields_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RequiredFieldsRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RequiredFields"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     get_order_orders__order_id__get: {
         parameters: {
             query?: never;
@@ -5833,6 +5992,37 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["LookupPage_ContactLookup_"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    lookup_earlier_consignees_lookups_earlier_consignees_get: {
+        parameters: {
+            query: {
+                shipper_customer_id: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LookupPage_EarlierConsignee_"];
                 };
             };
             /** @description Validation Error */

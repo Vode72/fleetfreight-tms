@@ -1,14 +1,16 @@
 """The customer register and the customers' sites (D122, D141, D142, D148).
 
 Every signed-in role reads. Admins and planners add and edit; only admins change a credit limit
-or the own company's row, and archive or restore a customer. Planners archive sites too. Rows
+or the own company's row, and archive or restore a customer. Planners archive sites too. A viewer
+does not see the credit limit: the answer says it is hidden (`credit_limit_visible`). Rows
 are archived, not deleted (D72). Every change goes to `audit_log` in the same transaction (D129).
 
 A change of a customer never changes an order: the payer, the department and the terms of an
 order are its own (D141, D142).
 
-Duplicates: a new customer or site that looks like an existing one is refused with 409 and the
-likely duplicates; sending the same body with their ids in `accepted_duplicates` saves it anyway.
+Duplicates: a new customer or site that looks like an existing one, and an existing one whose
+name, address, business ID or VAT ID changes so, is refused with 409 and the likely duplicates;
+sending the same body with their ids in `accepted_duplicates` saves it anyway.
 Exactly the same name is always refused (it is unique in the database).
 
 Codes in `detail`: 403 `credit_limit_admin_only`, `own_company_admin_only`; 409 `row_archived`,
@@ -273,6 +275,7 @@ class CustomerPatch(BaseModel):
     is_occasional: bool | None = None
     default_department_id: UUID | None = None
     invoice_customer_id: UUID | None = None
+    accepted_duplicates: Accepted = []
 
 
 class LinkedRow(BaseModel):
@@ -286,6 +289,8 @@ class CustomerDetail(CustomerFields):
 
     id: UUID
     type: CustomerType
+    # False for a viewer: `credit_limit` is then null whether or not there is a limit.
+    credit_limit_visible: bool
     default_department: LinkedRow | None
     invoice_customer: LinkedRow | None
     archived_at: datetime | None
@@ -322,7 +327,8 @@ class SiteFields(BaseModel):
     country: CountryCode
     address: Text500 | None = None
     postal_code: Text20 | None = None
-    city: Text100 | None = None
+    # Required on every save; a row from before the rule may lack it.
+    city: Annotated[Text100 | None, Field(validate_default=True)] = None
     timezone: Annotated[Text64, AfterValidator(_coded("time_zone", validate_timezone))]
     latitude: Annotated[Coordinate, Field(ge=-90, le=90)] | None = None
     longitude: Annotated[Coordinate, Field(ge=-180, le=180)] | None = None
@@ -338,10 +344,18 @@ class SiteFields(BaseModel):
     note_internal: Note | None = None
     note_documents: Note | None = None
 
-    @field_validator("address", "city", "note_internal", "note_documents")
+    @field_validator("address", "note_internal", "note_documents")
     @classmethod
     def _blank(cls, value: str | None) -> str | None:
         return _blank_is_none(value)
+
+    @field_validator("city")
+    @classmethod
+    def _city(cls, value: str | None) -> str:
+        value = _blank_is_none(value)
+        if value is None:
+            raise PydanticCustomError("required", "required")
+        return value
 
     @field_validator("postal_code")
     @classmethod
@@ -396,6 +410,7 @@ class SitePatch(BaseModel):
     requires_delivery_reference: bool | None = None
     note_internal: Note | None = None
     note_documents: Note | None = None
+    accepted_duplicates: Accepted = []
 
 
 class SiteDetail(SiteFields):
@@ -566,13 +581,15 @@ def _ref(row: Customer | Department | None) -> LinkedRow | None:
     return LinkedRow(id=row.id, name=row.name, archived=row.archived_at is not None)
 
 
-def _customer_detail(session: Session, row: Customer) -> dict[str, Any]:
+def _customer_detail(session: Session, row: Customer, ctx: AuthContext) -> dict[str, Any]:
+    visible = Role(ctx.user.role) in (Role.ADMIN, Role.PLANNER)
     department = row.default_department_id
     company = row.invoice_customer_id
     time_type = row.default_delivery_time_type
     return {
         **{name: getattr(row, name) for name in _CUSTOMER_COLUMNS},
-        "credit_limit": _credit_limit(row),
+        "credit_limit": _credit_limit(row) if visible else None,
+        "credit_limit_visible": visible,
         "id": row.id,
         "type": CustomerType(row.type),
         "default_delivery_time_type": TimeType(time_type) if time_type is not None else None,
@@ -640,7 +657,15 @@ def _save(session: Session, ctx: AuthContext, entries: Iterable[AuditEntry]) -> 
 
 
 def _customer_party(row: Customer | CustomerFields) -> Party:
-    return Party(row.name, row.street, row.postal_code, row.city, row.country, row.business_id)
+    return Party(
+        row.name,
+        row.street,
+        row.postal_code,
+        row.city,
+        row.country,
+        row.business_id,
+        row.vat_id,
+    )
 
 
 def _site_party(row: Location | SiteFields) -> Party:
@@ -709,22 +734,24 @@ def _check_duplicates(
     *,
     customer: CustomerFields | None = None,
     site: SiteFields | None = None,
+    own_id: UUID | None = None,
 ) -> None:
-    """Refuse once with the likely duplicates; the ones the user accepted pass."""
+    """Refuse once with the likely duplicates; the ones the user accepted pass. `own_id` is the
+    row being edited."""
     customers = {}
     sites = {}
     customer_matches = []
     site_matches = []
     if customer is not None:
-        customers = {row.id: row for row in session.scalars(select(Customer))}
+        customers = {row.id: row for row in session.scalars(select(Customer)) if row.id != own_id}
         customer_matches = find_duplicates(
             _customer_party(customer), ((i, _customer_party(r)) for i, r in customers.items())
         )
     if site is not None:
         query = select(Location).where(Location.type == LocationType.CUSTOMER_SITE.value)
-        sites = {row.id: row for row in session.scalars(query)}
+        sites = {row.id: row for row in session.scalars(query) if row.id != own_id}
         site_matches = find_duplicates(
-            _site_party(site), ((i, _site_party(r)) for i, r in sites.items())
+            _site_party(site), ((i, _site_party(r)) for i, r in sites.items()), sites=True
         )
     if unseen([*customer_matches, *site_matches], accepted):
         _conflict(
@@ -787,15 +814,15 @@ def list_customers(
 
 
 @router.get("/customers/{customer_id}", response_model=CustomerDetail)
-def get_customer(customer_id: UUID, _: ReaderDep, session: SessionDep) -> CustomerDetail:
+def get_customer(customer_id: UUID, ctx: ReaderDep, session: SessionDep) -> CustomerDetail:
     return CustomerDetail.model_construct(
-        **_customer_detail(session, _customer_or_404(session, customer_id))
+        **_customer_detail(session, _customer_or_404(session, customer_id), ctx)
     )
 
 
 def _new_site(session: Session, body: CustomerCreate, customer_id: UUID) -> SiteFields:
     """The site at the visiting address of a new customer."""
-    missing = [name for name in ("street", "city") if getattr(body, name) is None]
+    missing = ["city"] if body.city is None else []
     timezone = body.site_timezone or _suggested_time_zone(session, body.country)
     if timezone is None:
         missing.append("site_timezone")
@@ -841,7 +868,7 @@ def create_customer(body: CustomerCreate, ctx: EditorDep, session: SessionDep) -
         entries.append(create_entry(AuditEntityType.LOCATION, place.id, _site_values(place)))
     _save(session, ctx, entries)
     return CustomerCreated.model_construct(
-        **_customer_detail(session, row),
+        **_customer_detail(session, row, ctx),
         site=_site_detail(session, place) if place is not None else None,
     )
 
@@ -860,12 +887,16 @@ def update_customer(
         **{name: getattr(row, name) for name in _CUSTOMER_COLUMNS},
         "credit_limit": _credit_limit(row),
     }
-    fields = _validated(CustomerFields, _merge(current, body, _CUSTOMER_REQUIRED))
+    merged = _merge(current, body, _CUSTOMER_REQUIRED)
+    merged.pop("accepted_duplicates", None)
+    fields = _validated(CustomerFields, merged)
     if fields.credit_limit != current["credit_limit"] and not _is_admin(ctx):
         raise HTTPException(status.HTTP_403_FORBIDDEN, "credit_limit_admin_only")
     _check_customer_links(session, row, fields)
     if fields.name != row.name:
         _check_names(session, customer=fields.name, own_id=row.id)
+    if _customer_party(fields) != _customer_party(row):
+        _check_duplicates(session, body.accepted_duplicates, customer=fields, own_id=row.id)
     before = _customer_values(row)
     for column, value in _to_columns(fields).items():
         setattr(row, column, value)
@@ -875,7 +906,7 @@ def update_customer(
         ctx,
         update_entries(AuditEntityType.CUSTOMER, row.id, before, _customer_values(row)),
     )
-    return CustomerDetail.model_construct(**_customer_detail(session, row))
+    return CustomerDetail.model_construct(**_customer_detail(session, row, ctx))
 
 
 def _set_customer_archived(
@@ -994,11 +1025,15 @@ def update_site(site_id: UUID, body: SitePatch, ctx: EditorDep, session: Session
     row = _site_or_404(session, site_id, lock=True)
     _not_archived(row.archived_at)
     current = {name: getattr(row, name) for name in _SITE_COLUMNS}
-    fields = _validated(SiteFields, _merge(current, body, _SITE_REQUIRED))
+    merged = _merge(current, body, _SITE_REQUIRED)
+    merged.pop("accepted_duplicates", None)
+    fields = _validated(SiteFields, merged)
     if fields.customer_id != row.customer_id:
         _active_customer(session, fields.customer_id)
     if fields.name != row.name:
         _check_names(session, site=fields.name, own_id=row.id)
+    if _site_party(fields) != _site_party(row):
+        _check_duplicates(session, body.accepted_duplicates, site=fields, own_id=row.id)
     before = _site_values(row)
     for column in _SITE_COLUMNS:
         setattr(row, column, getattr(fields, column))

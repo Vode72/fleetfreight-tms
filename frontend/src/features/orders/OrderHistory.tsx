@@ -4,7 +4,7 @@ import { useTranslation } from "react-i18next";
 import { api } from "../../api/client";
 import type { components } from "../../api/schema";
 import en from "../../i18n/en.json";
-import { entityLabel, fieldLabel } from "./labels";
+import { entityLabel, fieldLabel, packageTypeLabel } from "./labels";
 import { useLoad } from "./useLoad";
 
 type OrderDetail = components["schemas"]["OrderDetail"];
@@ -50,11 +50,14 @@ export function OrderHistory({ order }: { order: OrderDetail }) {
     return map;
   }, [order.names, historyNames]);
 
-  const value = (raw: unknown, field: string | null): string => {
+  const value = (raw: unknown, field: string | null, entity: string): string => {
     if (raw === null || raw === undefined || raw === "") return t("orders.detail.history.empty_value");
     if (typeof raw === "boolean") return raw ? t("orders.detail.yes") : t("orders.detail.no");
     if (field === "department_source" && isSource(en.orders.departmentSource, raw)) return t(`orders.departmentSource.${raw}`);
     if (field === "payer_source" && isSource(en.orders.payerSource, raw)) return t(`orders.payerSource.${raw}`);
+    // An ADR row's package type is a free text.
+    if (entity === "order_line" && typeof raw === "string" && (field === "package_type" || field === "inner_package_type"))
+      return packageTypeLabel(t, raw);
     if (typeof raw === "string") return knownNames.get(raw) ?? raw;
     if (typeof raw === "number") return String(raw);
     return JSON.stringify(raw);
@@ -64,9 +67,10 @@ export function OrderHistory({ order }: { order: OrderDetail }) {
     const entity = entityLabel(t, entry.entity_type);
     if (entry.action === "create") return t("orders.detail.history.created", { entity });
     if (entry.action === "delete") return t("orders.detail.history.deleted", { entity });
-    const field = entry.field ? fieldLabel(t, entry.field) : entity;
+    const packaging = entry.entity_type === "dangerous_goods" && entry.field === "package_type";
+    const field = packaging ? t("orders.form.dgPackageType") : entry.field ? fieldLabel(t, entry.field) : entity;
     const prefix = entry.entity_type === "order" ? field : `${entity}: ${field}`;
-    const change = t("orders.detail.history.changed", { field: prefix, old: value(entry.old_value, entry.field), new: value(entry.new_value, entry.field) });
+    const change = t("orders.detail.history.changed", { field: prefix, old: value(entry.old_value, entry.field, entry.entity_type), new: value(entry.new_value, entry.field, entry.entity_type) });
     return entry.reason ? `${change} · ${t("orders.detail.history.reason", { reason: entry.reason })}` : change;
   };
 

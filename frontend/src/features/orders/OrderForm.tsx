@@ -2,11 +2,15 @@ import { useContext, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 
 import { api } from "../../api/client";
-import { CheckInput, FindingMessages, FormContext, SelectInput, TextArea, TextInput } from "./FormFields";
+import { CheckInput, FindingMessages, FormContext, SelectInput, TextArea, TextInput, TimeInput } from "./FormFields";
+import { customerOption, placeOption, type CustomerOption } from "./choices";
 import { DepartmentField } from "./DepartmentField";
+import { EarlierConsignees } from "./EarlierConsignees";
 import { DangerousGoodsEditor, LineEditor, TemperatureEditor } from "./GoodsEditors";
 import { fieldLabel, placeTypeLabel } from "./labels";
 import { LookupField } from "./LookupField";
+import type { NewParty } from "./NewPartyPanel";
+import { OrdererNote } from "./OrdererNote";
 import {
   GOODS_CATEGORIES,
   HIGH_VALUE_CATEGORIES,
@@ -20,53 +24,30 @@ import {
   fieldElementId,
   findingsAt,
   formFreightTerms,
+  withDeliveryPlace,
+  withIncoterm,
+  withTimesRead,
+  withWindowValue,
   type ContactChoice,
   type CustomerChoice,
   type InstructionVisibility,
   type OrderForm as Form,
   type PlaceChoice,
-  type TimeType,
   type WindowDraft,
 } from "./orderForm";
 
 const LOOKUP_LIMIT = 8;
 
-/** A customer from the lookup, with the orderer's default delivery time type (D80). */
-type CustomerOption = CustomerChoice & { place: string | null; default_delivery_time_type: TimeType | null };
-type PlaceOption = PlaceChoice;
-
 async function searchCustomers(search: string, signal: AbortSignal): Promise<CustomerOption[]> {
   const { data, error } = await api.GET("/lookups/customers", { params: { query: { search, limit: LOOKUP_LIMIT } }, signal });
   if (error) throw new Error("lookup failed");
-  return data.items.map((c) => ({
-    id: c.id,
-    name: c.name,
-    archived: false,
-    po_required: c.po_required,
-    customer_reference_required: c.customer_reference_required,
-    own_company: c.type === "own_company",
-    default_delivery_time_type: c.default_delivery_time_type,
-    place: [c.city, c.country].filter(Boolean).join(", "),
-  }));
+  return data.items.map(customerOption);
 }
 
-async function searchPlaces(search: string, signal: AbortSignal): Promise<PlaceOption[]> {
+async function searchPlaces(search: string, signal: AbortSignal): Promise<PlaceChoice[]> {
   const { data, error } = await api.GET("/lookups/locations", { params: { query: { search, limit: LOOKUP_LIMIT } }, signal });
   if (error) throw new Error("lookup failed");
-  return data.items.map((p) => ({
-    id: p.id,
-    name: p.name,
-    archived: false,
-    city: p.city,
-    country: p.country,
-    timezone: p.timezone,
-    address: p.address,
-    postal_code: p.postal_code,
-    type: p.type,
-    booking_required: p.booking_required,
-    requires_pickup_reference: p.requires_pickup_reference,
-    requires_delivery_reference: p.requires_delivery_reference,
-  }));
+  return data.items.map(placeOption);
 }
 
 function searchContacts(customerId: string) {
@@ -147,21 +128,31 @@ function WindowEditor({ stop, value, onChange, place }: { stop: "pickup" | "deli
   return (
     <fieldset className="edit-zone order-window" id={fieldElementId(stop)}>
       <legend>{fieldLabel(t, `${stop}_window`)}</legend>
-      {parts.map((name) => (
-        <TextInput
-          key={name}
-          path={`${stop}.${name}`}
-          rule={stop}
-          type={name.endsWith("date") ? "date" : "time"}
-          label={label(name)}
-          value={value[name]}
-          onChange={(v) => {
-            onChange({ ...value, [name]: v });
-          }}
-        />
-      ))}
+      {parts.map((name) => {
+        const field = {
+          path: `${stop}.${name}`,
+          rule: stop,
+          label: label(name),
+          value: value[name],
+          onChange: (v: string) => {
+            onChange(withWindowValue(value, name, v));
+          },
+        };
+        return name.endsWith("date") ? (
+          <TextInput key={name} type="date" {...field} />
+        ) : (
+          <TimeInput
+            key={name}
+            {...field}
+            onRead={() => {
+              onChange(withTimesRead(value));
+            }}
+          />
+        );
+      })}
       <div className="edit-wide">
         {/* Said also before a place is chosen: the time never shifts when it is (D143). */}
+        <span className="order-hint">{t("orders.form.timeHint")}</span>{" "}
         <span className="order-hint">
           {place ? t("orders.detail.timezoneNote", { timezone: place.timezone }) : t("orders.form.localTime")}
         </span>
@@ -180,10 +171,13 @@ const enumOptions = <V extends string>(values: readonly V[], label: (v: V) => st
 export function OrderFormSections({
   form,
   setForm,
+  onCreate,
   departmentLocked = false,
 }: {
   form: Form;
   setForm: (update: (form: Form) => Form) => void;
+  /** Opens the side panel for a new customer or place (D149). */
+  onCreate: (request: NewParty) => void;
   /** A confirmed order's department is moved, not edited (D141). */
   departmentLocked?: boolean;
 }) {
@@ -207,6 +201,36 @@ export function OrderFormSections({
     setForm((f) => ({ ...f, ...patch }));
   };
   const none = t("orders.none");
+  type Party = CustomerOption | CustomerChoice;
+  /** "Uusi asiakas": the site saved with it goes to the party's own stop when that is empty. */
+  const newCustomer = (stop?: "pickup" | "delivery") => ({
+    createLabel: t("orders.form.newCustomer"),
+    onCreate: (name: string, onChosen: (row: Party) => void) => {
+      onCreate({
+        kind: "customers",
+        name,
+        onChosen,
+        onSite: (place) => {
+          setForm((f) => {
+            if (stop === "pickup" && !f.pickup_location) return { ...f, pickup_location: place };
+            if (stop === "delivery" && !f.delivery_location) return withDeliveryPlace(f, place);
+            return f;
+          });
+        },
+      });
+    },
+  });
+  const newPlace = (customer: CustomerChoice | null) => ({
+    createLabel: t("orders.form.newPlace"),
+    onCreate: (name: string, onChosen: (row: PlaceChoice) => void) => {
+      onCreate({
+        kind: "sites",
+        name,
+        customer: customer && !customer.archived ? { id: customer.id, name: customer.name, archived: false } : null,
+        onChosen,
+      });
+    },
+  });
   // D138: the payer's flags decide (the orderer's while there is no payer).
   const billed = form.payer ?? form.customer;
   // D140: the freight terms follow the payer (as the server will suggest it) and are not entered.
@@ -239,6 +263,7 @@ export function OrderFormSections({
           />
           <LookupField<CustomerOption | CustomerChoice>
             path="customer_id"
+            {...newCustomer()}
             label={label("customer_id")}
             value={form.customer}
             clearable={false}
@@ -263,6 +288,7 @@ export function OrderFormSections({
               });
             }}
           />
+          {form.customer && <OrdererNote customerId={form.customer.id} />}
           {form.customer ? (
             <LookupField<ContactChoice>
               path="contact_id"
@@ -283,6 +309,7 @@ export function OrderFormSections({
           )}
           <LookupField<CustomerOption | CustomerChoice>
             path="payer_customer_id"
+            {...newCustomer()}
             label={label("payer_customer_id")}
             value={form.payer}
             search={searchCustomers}
@@ -310,6 +337,7 @@ export function OrderFormSections({
           <DepartmentField form={form} set={set} locked={departmentLocked} />
           <LookupField<CustomerOption | CustomerChoice>
             path="shipper_customer_id"
+            {...newCustomer("pickup")}
             label={label("shipper_customer_id")}
             value={form.shipper}
             search={searchCustomers}
@@ -320,6 +348,7 @@ export function OrderFormSections({
           />
           <LookupField<CustomerOption | CustomerChoice>
             path="consignee_customer_id"
+            {...newCustomer("delivery")}
             label={label("consignee_customer_id")}
             value={form.consignee}
             search={searchCustomers}
@@ -328,6 +357,14 @@ export function OrderFormSections({
               set({ consignee: c });
             }}
           />
+          {form.shipper && (
+            <EarlierConsignees
+              shipperId={form.shipper.id}
+              onChoose={(consignee, place) => {
+                setForm((f) => ({ ...withDeliveryPlace(f, place), consignee }));
+              }}
+            />
+          )}
           <TextInput
             path="customer_reference"
             label={label("customer_reference")}
@@ -366,8 +403,7 @@ export function OrderFormSections({
               </span>
             }
             onChange={(v) => {
-              // A place belongs to a term (D140): no term, no place.
-              set(v === "" ? { incoterm_code: v, incoterm_place: "" } : { incoterm_code: v });
+              setForm((f) => withIncoterm(f, v));
             }}
           />
           {form.incoterm_code !== "" && (
@@ -377,7 +413,7 @@ export function OrderFormSections({
               value={form.incoterm_place}
               maxLength={100}
               onChange={(v) => {
-                set({ incoterm_place: v });
+                set({ incoterm_place: v, incoterm_place_by_hand: true });
               }}
             />
           )}
@@ -412,8 +448,9 @@ export function OrderFormSections({
         <div className="order-stops">
           <div className="order-form-stop">
             <h3>{t("orders.columns.pickup")}</h3>
-            <LookupField<PlaceOption>
+            <LookupField<PlaceChoice>
               path="pickup_location_id"
+              {...newPlace(form.shipper)}
               label={label("pickup_location_id")}
               value={pickup}
               search={searchPlaces}
@@ -466,8 +503,9 @@ export function OrderFormSections({
           </div>
           <div className="order-form-stop">
             <h3>{t("orders.columns.delivery")}</h3>
-            <LookupField<PlaceOption>
+            <LookupField<PlaceChoice>
               path="delivery_location_id"
+              {...newPlace(form.consignee)}
               label={label("delivery_location_id")}
               value={delivery}
               search={searchPlaces}
@@ -479,7 +517,7 @@ export function OrderFormSections({
                   ])
               }
               onChange={(p) => {
-                set({ delivery_location: p });
+                setForm((f) => withDeliveryPlace(f, p));
               }}
             />
             <WindowEditor

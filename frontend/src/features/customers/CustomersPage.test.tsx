@@ -36,6 +36,7 @@ const DETAIL: CustomerDetail = {
   billing_city: null,
   payment_terms_days: 14,
   credit_limit: "5000.00",
+  credit_limit_visible: true,
   note_internal: null,
   note_documents: null,
   default_delivery_time_type: null,
@@ -154,6 +155,18 @@ describe("customers page", () => {
     expect(screen.queryByRole("button", { name: form.addCustomer })).toBeNull();
   });
 
+  it.each([
+    [{ credit_limit: null, credit_limit_visible: false }, form.creditLimitHidden],
+    [{ credit_limit: null, credit_limit_visible: true }, form.creditLimitNone],
+  ])("tells a hidden credit limit from none (%o)", async (extra, text) => {
+    const backend = setUp(USERS.viewer);
+    backend.routes[`GET /customers/${PAPER}`] = () => json({ ...DETAIL, ...extra });
+    const user = userEvent.setup();
+    await renderApp("/customers", { backend });
+    await user.click(await button("Open Demo Paper Oy"));
+    expect(await screen.findByRole("group", { name: form.creditLimit })).toHaveTextContent(text);
+  });
+
   it("sends only the changed fields, and a planner cannot change the credit limit", async () => {
     const backend = setUp(USERS.planner);
     backend.routes[`PATCH /customers/${PAPER}`] = () => json(DETAIL);
@@ -161,7 +174,8 @@ describe("customers page", () => {
     await renderApp("/customers", { backend });
     await user.click(await button("Edit Demo Paper Oy"));
     const city = await field(en.registers.columns.city);
-    expect(await field(form.creditLimit)).toBeDisabled();
+    expect(screen.getByRole("group", { name: form.creditLimit })).toHaveTextContent("5000.00");
+    expect(screen.queryByRole("textbox", { name: form.creditLimit })).toBeNull();
     expect(screen.getByText(form.creditLimitAdmin)).toBeInTheDocument();
     await user.clear(city);
     await user.type(city, "Turku");
@@ -170,7 +184,7 @@ describe("customers page", () => {
     await user.click(await screen.findByRole("button", { name: /Demo Group Oy/ }));
     await user.click(await button(en.registers.form.save));
     await waitFor(() => {
-      expect(sent(backend, "PATCH", `/customers/${PAPER}`)).toEqual([{ city: "Turku", invoice_customer_id: GROUP }]);
+      expect(sent(backend, "PATCH", `/customers/${PAPER}`)).toEqual([{ city: "Turku", invoice_customer_id: GROUP, accepted_duplicates: [] }]);
     });
     expect(screen.queryByRole("button", { name: "Archive Demo Paper Oy" })).toBeNull();
   });
@@ -266,6 +280,26 @@ describe("duplicates", () => {
     await user.click(within(notice).getByRole("button", { name: en.customers.duplicates.saveAnyway }));
     await waitFor(() => {
       expect(sent(backend, "POST", "/customers")[1]).toMatchObject({ accepted_duplicates: [PAPER, SITE] });
+    });
+  });
+
+  it("warns on an edit too, and saves with the shown rows accepted", async () => {
+    const backend = setUp();
+    let first = true;
+    backend.routes[`PATCH /customers/${PAPER}`] = () => {
+      if (!first) return json(DETAIL);
+      first = false;
+      return problem({ customers: [duplicate({ id: GROUP, reasons: ["vat_id"] })] });
+    };
+    const user = userEvent.setup();
+    await renderApp("/customers", { backend });
+    await user.click(await button("Edit Demo Paper Oy"));
+    await user.type(await field(form.vatId), "FI12345678");
+    await user.click(await button(en.registers.form.save));
+    expect(await screen.findByText(en.customers.duplicates.reasons.vat_id)).toBeInTheDocument();
+    await user.click(await button(en.customers.duplicates.saveAnyway));
+    await waitFor(() => {
+      expect(sent(backend, "PATCH", `/customers/${PAPER}`)[1]).toEqual({ vat_id: "FI12345678", accepted_duplicates: [GROUP] });
     });
   });
 
@@ -402,7 +436,7 @@ describe("customer sites", () => {
     await user.click(await button(en.registers.form.save));
     expect(await screen.findByText(en.registers.errors.dockAndTailLift)).toBeInTheDocument();
     expect(tailLift).toHaveFocus();
-    expect(sent(backend, "PATCH", `/customer-sites/${SITE}`)).toEqual([{ tail_lift_required: true }]);
+    expect(sent(backend, "PATCH", `/customer-sites/${SITE}`)).toEqual([{ tail_lift_required: true, accepted_duplicates: [] }]);
   });
 
   it("asks for the customer of a new site", async () => {

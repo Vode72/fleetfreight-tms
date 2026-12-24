@@ -3,6 +3,22 @@ import { useTranslation } from "react-i18next";
 
 import type { ErrorKey } from "./editing";
 
+/** Tab goes round inside the panel: the form behind it is not to be saved from under it. */
+function keepTabInside(event: KeyboardEvent, panel: HTMLElement | null) {
+  const stops = panel?.querySelectorAll<HTMLElement>(
+    ":is(a[href], button, input, select, textarea, summary):not(:disabled):not([tabindex='-1'])",
+  );
+  const first = stops?.[0];
+  const last = stops?.[stops.length - 1];
+  if (!panel || !first || !last) return;
+  const active = document.activeElement;
+  const outside = !panel.contains(active) || active === panel;
+  if (event.shiftKey ? outside || active === first : !panel.contains(active) || active === last) {
+    event.preventDefault();
+    (event.shiftKey ? last : first).focus();
+  }
+}
+
 /**
  * Side panel for a register form: on a desktop it slides in at the right, on a phone it fills the
  * screen (D81, registers.css). Escape and the backdrop close it; focus moves into the panel on
@@ -30,7 +46,11 @@ export function EditPanel({
     );
     (first ?? panelRef.current)?.focus();
     const onKey = (event: KeyboardEvent) => {
+      // A question over another panel: Escape closes only the topmost.
+      const topmost = [...document.querySelectorAll(".edit-panel")].at(-1) === panelRef.current;
+      if (!topmost) return;
       if (event.key === "Escape") onClose();
+      if (event.key === "Tab") keepTabInside(event, panelRef.current);
     };
     document.addEventListener("keydown", onKey);
     return () => {

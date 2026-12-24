@@ -1,4 +1,5 @@
 import type { components } from "../../api/schema";
+import { parseClock, parseClockRange } from "./times";
 
 /**
  * The order form's state and its conversions (2C-1c-2, D130, D138). Pure functions: the detail
@@ -27,7 +28,27 @@ export const ORDER_TYPES: readonly OrderType[] = ["goods", "empty_load_unit", "m
 export const LOAD_TYPES: readonly LoadType[] = ["FTL", "PTL", "LTL"];
 export const TIME_TYPES: readonly TimeType[] = ["FIX", "TERMIN", "ETA", "TO_BE_AGREED"];
 export const PALLET_TYPES: readonly PalletType[] = ["EUR", "FIN", "OTHER"];
-export const INCOTERMS: readonly Incoterm[] = ["EXW", "FCA", "FAS", "FOB", "CFR", "CIF", "CPT", "CIP", "DAP", "DPU", "DDP"];
+/** The list of `domain.orders.PackageType` (D149); backend/tests/test_domain_payer.py compares them. */
+export const PACKAGE_TYPES = [
+  "pallet",
+  "box",
+  "wooden_box",
+  "bundle",
+  "roll",
+  "drum",
+  "ibc",
+  "big_bag",
+  "sack",
+  "roll_container",
+  "piece",
+  "other",
+] as const;
+/** The sea terms come last: they are rare in road transport (D149). */
+export const INCOTERMS: readonly Incoterm[] = ["EXW", "FCA", "CPT", "CIP", "DAP", "DPU", "DDP", "FAS", "FOB", "CFR", "CIF"];
+/** The terms whose place is where the goods are delivered: it follows the delivery city (D149). */
+const DELIVERED_TERMS: readonly string[] = ["DAP", "DPU", "DDP"];
+/** The terms whose place is where the goods leave; the place of the others is a destination. */
+const ORIGIN_TERMS: readonly string[] = ["EXW", "FCA", "FAS", "FOB"];
 /** Incoterms 2020 is the only version stored (D140). */
 export const INCOTERM_VERSION = "2020";
 /**
@@ -140,6 +161,8 @@ export interface WindowDraft {
   earliest_time: string;
   latest_date: string;
   latest_time: string;
+  /** False: the latest date follows the earliest one (D149). Form state only, never sent. */
+  latest_by_hand: boolean;
 }
 
 export interface LineDraft {
@@ -220,6 +243,8 @@ export interface OrderForm {
   delivery_reference: string;
   incoterm_code: Incoterm | "";
   incoterm_place: string;
+  /** False: a delivered term's place follows the delivery city (D149). Form state only. */
+  incoterm_place_by_hand: boolean;
   goods_category: GoodsCategory | "";
   high_value_category: HighValueCategory | "";
   requirements: Record<Requirement, boolean>;
@@ -251,16 +276,68 @@ const num = (value: number | string | null | undefined): string => (value === nu
 /** "06:00:00" → "06:00" for a time input. */
 const clock = (value: string | null): string => (value ? value.slice(0, 5) : "");
 
-function windowDraft(value: OrderDetail["pickup"]): WindowDraft {
+function windowDraft(value: OrderDetail["pickup"], draft: boolean): WindowDraft {
   return {
     earliest_date: text(value.earliest_date),
     earliest_time: clock(value.earliest_time),
     latest_date: text(value.latest_date),
     latest_time: clock(value.latest_time),
+    // A draft's window of one day moves as one; a longer one was meant so. A confirmed order's
+    // latest date is agreed with the customer: it never moves by itself.
+    latest_by_hand: !draft || (value.latest_date !== null && value.latest_date !== value.earliest_date),
   };
 }
 
-const EMPTY_WINDOW: WindowDraft = { earliest_date: "", earliest_time: "", latest_date: "", latest_time: "" };
+const EMPTY_WINDOW: WindowDraft = { earliest_date: "", earliest_time: "", latest_date: "", latest_time: "", latest_by_hand: false };
+
+/** The latest date follows the earliest one until it is changed by hand (D149). */
+export function withWindowValue(window: WindowDraft, name: keyof Omit<WindowDraft, "latest_by_hand">, value: string): WindowDraft {
+  const next = { ...window, [name]: value };
+  if (name === "latest_date") next.latest_by_hand = true;
+  if (name === "earliest_date" && !window.latest_by_hand) next.latest_date = value;
+  return next;
+}
+
+/** The typed times as clock times; a range fills both. An unclear text stays as it was typed. */
+export function withTimesRead(window: WindowDraft): WindowDraft {
+  const range = parseClockRange(window.earliest_time) ?? parseClockRange(window.latest_time);
+  if (range) return { ...window, earliest_time: range[0], latest_time: range[1] };
+  return {
+    ...window,
+    earliest_time: parseClock(window.earliest_time) ?? window.earliest_time,
+    latest_time: parseClock(window.latest_time) ?? window.latest_time,
+  };
+}
+
+function followingPlace(code: Incoterm | "", delivery: PlaceChoice | null): string {
+  return DELIVERED_TERMS.includes(code) ? (delivery?.city ?? "") : "";
+}
+
+/** The form as compared for unsaved changes: the "by hand" marks alone are no change. */
+export function formSnapshot(form: OrderForm): string {
+  return JSON.stringify(form, (key, value: unknown) => (key.endsWith("_by_hand") ? undefined : value));
+}
+
+/** A new delivery term: a place that followed the delivery city follows it still, or goes. A place
+ * given by hand stays only while the term names a place at the same end of the transport. */
+export function withIncoterm(form: OrderForm, code: Incoterm | ""): OrderForm {
+  // A place belongs to a term (D140): no term, no place.
+  if (code === "") return { ...form, incoterm_code: code, incoterm_place: "", incoterm_place_by_hand: false };
+  const sameEnd = form.incoterm_code === "" || ORIGIN_TERMS.includes(form.incoterm_code) === ORIGIN_TERMS.includes(code);
+  if (form.incoterm_place_by_hand && sameEnd) return { ...form, incoterm_code: code };
+  return {
+    ...form,
+    incoterm_code: code,
+    incoterm_place: followingPlace(code, form.delivery_location),
+    incoterm_place_by_hand: false,
+  };
+}
+
+export function withDeliveryPlace(form: OrderForm, place: PlaceChoice | null): OrderForm {
+  const next = { ...form, delivery_location: place };
+  if (form.incoterm_place_by_hand || !DELIVERED_TERMS.includes(form.incoterm_code)) return next;
+  return { ...next, incoterm_place: followingPlace(form.incoterm_code, place) };
+}
 
 export function emptyLine(): LineDraft {
   return {
@@ -345,6 +422,7 @@ export function emptyForm(): OrderForm {
     delivery_reference: "",
     incoterm_code: "",
     incoterm_place: "",
+    incoterm_place_by_hand: false,
     goods_category: "",
     high_value_category: "",
     requirements: { ...NO_REQUIREMENTS },
@@ -381,8 +459,8 @@ export function formFromDetail(order: OrderDetail): OrderForm {
     consignee: names.consignee,
     pickup_location: names.pickup_location,
     delivery_location: names.delivery_location,
-    pickup: windowDraft(order.pickup),
-    delivery: windowDraft(order.delivery),
+    pickup: windowDraft(order.pickup, order.status === "draft"),
+    delivery: windowDraft(order.delivery, order.status === "draft"),
     delivery_time_type: order.delivery_time_type ?? "",
     customer_reference: text(order.customer_reference),
     po_number: text(order.po_number),
@@ -390,6 +468,9 @@ export function formFromDetail(order: OrderDetail): OrderForm {
     delivery_reference: text(order.delivery_reference),
     incoterm_code: order.incoterm_code ?? "",
     incoterm_place: text(order.incoterm_place),
+    incoterm_place_by_hand:
+      order.incoterm_place !== null &&
+      order.incoterm_place !== followingPlace(order.incoterm_code ?? "", names.delivery_location),
     goods_category: order.goods_category ?? "",
     high_value_category: order.high_value_category ?? "",
     requirements: Object.fromEntries(REQUIREMENTS.map((name) => [name, order[name]])) as Record<Requirement, boolean>,
@@ -534,12 +615,21 @@ export function readForm(form: OrderForm): FormReading {
     }
     return v;
   };
-  const window = (value: WindowDraft) => ({
-    earliest_date: str(value.earliest_date),
-    earliest_time: str(value.earliest_time),
-    latest_date: str(value.latest_date),
-    latest_time: str(value.latest_time),
-  });
+  const window = (typed: WindowDraft, path: string) => {
+    // Enter in a time field sends the form before the field has read its text.
+    const value = withTimesRead(typed);
+    const time = (name: "earliest_time" | "latest_time"): string | null => {
+      const v = value[name].trim();
+      if (v !== "" && parseClock(v) === null) invalid.push(`${path}.${name}`);
+      return str(v);
+    };
+    return {
+      earliest_date: str(value.earliest_date),
+      earliest_time: time("earliest_time"),
+      latest_date: str(value.latest_date),
+      latest_time: time("latest_time"),
+    };
+  };
 
   if (!form.customer) invalid.push("customer_id");
   const amount = dec(form.declared_amount, "declared_value");
@@ -548,6 +638,9 @@ export function readForm(form: OrderForm): FormReading {
   let declared: OrderInput["declared_value"] = null;
   if (amount !== null && currency !== "") declared = { amount, currency };
   else if ((amount !== null || currency !== "") && !invalid.includes("declared_value")) invalid.push("declared_value");
+
+  const pickup = window(form.pickup, "pickup");
+  const delivery = window(form.delivery, "delivery");
 
   const lines = form.lines.slice(0, sentLineCount(form)).map((line, i) => {
     const base = `lines[${String(i)}]`;
@@ -626,8 +719,8 @@ export function readForm(form: OrderForm): FormReading {
       consignee_customer_id: form.consignee?.id ?? null,
       pickup_location_id: form.pickup_location?.id ?? null,
       delivery_location_id: form.delivery_location?.id ?? null,
-      pickup: window(form.pickup),
-      delivery: window(form.delivery),
+      pickup,
+      delivery,
       delivery_time_type: form.delivery_time_type === "" ? null : form.delivery_time_type,
       customer_reference: str(form.customer_reference),
       po_number: str(form.po_number),

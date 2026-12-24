@@ -14,7 +14,7 @@ from domain.duplicates import (
     unseen,
 )
 
-BUSINESS_ID, NAME, ADDRESS = DuplicateReason
+BUSINESS_ID, VAT_ID, NAME, ADDRESS = DuplicateReason
 
 
 @pytest.mark.parametrize(
@@ -59,6 +59,49 @@ def test_the_reasons_of_a_match() -> None:
         assert match_reasons(other, old) == ()
     # empty fields on both sides are no match
     assert match_reasons(Party("Demo X"), Party("Demo Y")) == ()
+
+
+def _named(name: str, city: str | None = None) -> Party:
+    return Party(name, city=city)
+
+
+@pytest.mark.parametrize(
+    ("one", "other", "customer", "site"),
+    [
+        # the city at the end is ignored, also when only one row tells it
+        (_named("Demo Paper Oy"), _named("Demo Paper Oy Tampere", "Tampere"), True, True),
+        (_named("Demo Paper", "Tampere"), _named("Demo Paper Oy, TAMPERE"), True, True),
+        (_named("Demo Paper Tampere Oy", "Tampere"), _named("Demo Paper", "Tampere"), True, True),
+        (_named("Demo AS Mo i Rana", "Mo i Rana"), _named("Demo"), True, True),
+        # a chain: one customer, but a site in each city
+        (_named("Demo Paper Turku", "Turku"), _named("Demo Paper Kuopio", "Kuopio"), True, False),
+        (_named("Demo Paper", "Turku"), _named("Demo Paper Oy", "Kuopio"), True, False),
+        # an unknown city, a city in the middle and a name that is only a city stay
+        (_named("Demo Paper Turku"), _named("Demo Paper"), False, False),
+        (_named("Demo Turku Paper", "Turku"), _named("Demo Paper", "Turku"), False, False),
+        (_named("Turku", "Turku"), _named("Demo", "Turku"), False, False),
+    ],
+)
+def test_the_city_at_the_end_of_a_name(
+    one: Party, other: Party, customer: bool, site: bool
+) -> None:
+    for new, old in ((one, other), (other, one)):
+        assert match_reasons(new, old) == ((NAME,) if customer else ())
+        assert match_reasons(new, old, sites=True) == ((NAME,) if site else ())
+
+
+def test_the_vat_id_and_the_finnish_business_id() -> None:
+    def party(name: str, country: str = "FI", **kw: str) -> Party:
+        return Party(name, country=country, **kw)
+
+    vat = party("Demo X", vat_id="FI12345678")
+    assert match_reasons(vat, party("Demo Y", vat_id="FI 12345678")) == (VAT_ID,)
+    business = party("Demo Y", business_id="1234567-8")
+    assert match_reasons(vat, business) == match_reasons(business, vat) == (BUSINESS_ID,)
+    # another country's business ID may have the same digits
+    assert match_reasons(vat, party("Demo Y", "SE", business_id="1234567-8")) == ()
+    assert match_reasons(party("Demo X", "SE", vat_id="SE12345678"), business) == ()
+    assert match_reasons(party("Demo X", vat_id="FI"), party("Demo Y")) == ()
 
 
 def test_the_surest_matches_come_first_and_the_postal_code_raises() -> None:

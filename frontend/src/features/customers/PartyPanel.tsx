@@ -15,6 +15,7 @@ export function PartyPanel({
   onClose,
   onUse,
   onRestore,
+  useError,
   children,
 }: DuplicateActions & {
   title: string;
@@ -72,6 +73,7 @@ export function PartyPanel({
                 busy={form.busy}
                 onUse={onUse}
                 onRestore={onRestore}
+                useError={useError}
                 onSaveAnyway={(accepted) => void form.submit(accepted)}
               />
             )}
@@ -80,6 +82,16 @@ export function PartyPanel({
         </form>
       )}
     </EditPanel>
+  );
+}
+
+/** The short form of the order's side panel shows the rest of the fields on request (D149). */
+export function ShowAllButton({ onClick }: { onClick: () => void }) {
+  const { t } = useTranslation();
+  return (
+    <button type="button" className="party-show-all" onClick={onClick}>
+      {t("customers.form.showAll")}
+    </button>
   );
 }
 

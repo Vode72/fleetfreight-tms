@@ -40,7 +40,8 @@ export function usePartyForm<V extends object, D>({
   fromDetail: (detail: D) => V;
   /** Sends the form; an answer of field errors stops a value that is no number before sending. */
   save: (values: V, saved: V | null, accepted: string[]) => Promise<Answer | FieldErrors>;
-  onSaved: () => void;
+  /** Gets the saved row as the API answered it. */
+  onSaved: (row: D) => void;
 }) {
   const [values, setValues] = useState<V>(empty);
   const [detail, setDetail] = useState<D | null>(null);
@@ -89,7 +90,7 @@ export function usePartyForm<V extends object, D>({
         setErrors(answer as FieldErrors);
         setFormError("registers.errors.checkFields");
       } else if (answer.data !== undefined) {
-        onSaved();
+        onSaved(answer.data as D);
         return;
       } else {
         const found = duplicateProblem(answer.response.status, answer.error);

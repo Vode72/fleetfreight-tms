@@ -11,17 +11,19 @@ import { ConfirmPanel } from "../registers/EditPanel";
 import { formatDecimal, formatInteger, formatRange } from "../registers/format";
 import "../registers/registers.css";
 import { formatDate, formatWindow } from "./format";
-import { FormContext } from "./FormFields";
-import { fieldLabel, findingDetail, findingLabel } from "./labels";
+import { FormContext, RequiredMark } from "./FormFields";
+import { fieldLabel, findingDetail, findingLabel, packageTypeLabel } from "./labels";
+import { NewPartyPanel, type NewParty } from "./NewPartyPanel";
 import { OrderActions, type ActionInput, type ActionName } from "./OrderActions";
 import { OrderFormSections } from "./OrderForm";
-import { emptyForm, fieldElementId, formFromDetail, isMegaHeight, LOAD_UNIT_REQUIREMENTS, readForm, type OrderForm } from "./orderForm";
+import { formSnapshot, emptyForm, fieldElementId, formFromDetail, isMegaHeight, LOAD_UNIT_REQUIREMENTS, readForm, type OrderForm } from "./orderForm";
 import { OrderHistory } from "./OrderHistory";
 import { OrderMarks, StatusBadge } from "./OrderMarks";
 import "./orders.css";
 import { pathLabel, ProblemNotice } from "./ProblemNotice";
 import { problemOf, type Problem } from "./problems";
 import { useLoad } from "./useLoad";
+import { useRequiredFields } from "./useRequiredFields";
 
 type OrderDetail = components["schemas"]["OrderDetail"];
 type NamedRef = components["schemas"]["NamedRef"];
@@ -138,7 +140,7 @@ function OrderScreen({ initial, onReload }: { initial: OrderDetail | null; onRel
   const [order, setOrder] = useState<OrderDetail | null>(initial);
   const startEditing = initial === null || (canWrite && initial.actions.can_edit && searchParams.get("edit") === "1");
   const [form, setForm] = useState<OrderForm | null>(() => (startEditing ? (initial ? formFromDetail(initial) : emptyForm()) : null));
-  const [pristine, setPristine] = useState(() => (form ? JSON.stringify(form) : ""));
+  const [pristine, setPristine] = useState(() => (form ? formSnapshot(form) : ""));
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<Problem | null>(null);
   const [invalid, setInvalid] = useState<string[]>([]);
@@ -148,10 +150,13 @@ function OrderScreen({ initial, onReload }: { initial: OrderDetail | null; onRel
   const [notice, setNotice] = useState<OrderNotice["notice"] | "saved" | "confirmed" | "cancelled" | "moved" | null>(
     () => (location.state as OrderNotice | null)?.notice ?? null,
   );
-  const dirty = form !== null && JSON.stringify(form) !== pristine;
+  const dirty = form !== null && formSnapshot(form) !== pristine;
   useLeaveWarning(dirty);
 
   const editing = form !== null;
+  const required = useRequiredFields(form);
+  // The panel is outside the order's form: a form inside a form is not valid HTML.
+  const [creating, setCreating] = useState<NewParty | null>(null);
   const findings = refused ?? order?.findings ?? [];
 
   const fail = (status: number, body: unknown) => {
@@ -187,7 +192,7 @@ function OrderScreen({ initial, onReload }: { initial: OrderDetail | null; onRel
     if (!order) return;
     const next = formFromDetail(order);
     setForm(next);
-    setPristine(JSON.stringify(next));
+    setPristine(formSnapshot(next));
     setProblem(null);
     setNotice(null);
   };
@@ -337,8 +342,14 @@ function OrderScreen({ initial, onReload }: { initial: OrderDetail | null; onRel
       <FindingsPanel order={order} findings={findings} editing={editing} />
       {problem && <ProblemNotice problem={problem} onReload={order ? onReload : undefined} />}
       {editing ? (
-        <FormContext.Provider value={{ editable: order?.actions.editable_fields ?? null, findings, invalid, busy }}>
+        <FormContext.Provider value={{ editable: order?.actions.editable_fields ?? null, findings, invalid, busy, required }}>
           {editBar}
+          {required.size > 0 && (
+            <p className="order-hint">
+              <RequiredMark /> {t("orders.form.requiredLegend")}
+              {(order === null || order.status === "draft") && ` ${t("orders.form.requiredDraft")}`}
+            </p>
+          )}
           {order?.actions.editable_fields && <p className="order-hint">{t("orders.form.limitedEditing")}</p>}
           <form
             className="order-form"
@@ -350,12 +361,21 @@ function OrderScreen({ initial, onReload }: { initial: OrderDetail | null; onRel
           >
             <OrderFormSections
               form={form}
+              onCreate={setCreating}
               departmentLocked={order?.actions.can_move_department ?? false}
               setForm={(update) => {
                 setForm((f) => (f ? update(f) : f));
               }}
             />
           </form>
+          {creating && (
+            <NewPartyPanel
+              request={creating}
+              onClose={() => {
+                setCreating(null);
+              }}
+            />
+          )}
           {order && (
             <Section id="order-saved-totals" title={t("orders.form.savedTotals")}>
               <p className="order-hint">{t("orders.form.savedTotalsHint")}</p>
@@ -800,8 +820,8 @@ function GoodsSection({ order }: { order: OrderDetail }) {
       label("quantity"),
       line.quantity === null
         ? f.none
-        : `${f.integer(line.quantity)}${line.package_type ? ` ${line.package_type}` : ""}${
-            line.inner_quantity !== null ? ` (${f.integer(line.inner_quantity)} ${line.inner_package_type ?? ""})`.trimEnd() : ""
+        : `${f.integer(line.quantity)}${line.package_type ? ` ${packageTypeLabel(t, line.package_type)}` : ""}${
+            line.inner_quantity !== null ? ` (${f.integer(line.inner_quantity)} ${line.inner_package_type ? packageTypeLabel(t, line.inner_package_type) : ""})`.trimEnd() : ""
           }`,
     ],
     [label("pallet_type"), line.pallet_type ? t(`orders.palletType.${line.pallet_type}`) : f.none],

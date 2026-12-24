@@ -34,6 +34,7 @@ def _site(customer: uuid.UUID | str, name: str = "Demo New Site", **kw: Any) -> 
         "name": name,
         "country": "FI",
         "timezone": "Europe/Helsinki",
+        "city": "Lahti",
         **kw,
     }
 
@@ -76,7 +77,7 @@ def _site_row(engine: Engine, customer: uuid.UUID, name: str = "Demo Site", **kw
 def test_viewers_read_and_do_not_write(
     client: TestClient, add_user: Callable[..., User], test_engine: Engine
 ) -> None:
-    customer = _customer(test_engine)
+    customer = _customer(test_engine, credit_limit_cents=500_000)
     site = _site_row(test_engine, customer)
     _sign_in(client, add_user, Role.VIEWER)
     for method, path, body in (
@@ -91,7 +92,13 @@ def test_viewers_read_and_do_not_write(
     ):
         assert client.request(method, path, json=body).status_code == 403, path
     assert [c["name"] for c in _ok(client.get("/customers"))["items"]] == ["Demo A Oy"]
-    assert _ok(client.get(f"/customers/{customer}"))["name"] == "Demo A Oy"
+    row = _ok(client.get(f"/customers/{customer}"))
+    # the limit is hidden, and the answer tells it from "no limit"
+    assert (row["name"], row["credit_limit"], row["credit_limit_visible"]) == (
+        "Demo A Oy",
+        None,
+        False,
+    )
     assert _ok(client.get(f"/customer-sites/{site}"))["customer"]["name"] == "Demo A Oy"
 
 
@@ -101,7 +108,8 @@ def test_what_a_planner_may_not_change(
     customer = _customer(test_engine, credit_limit_cents=500_000)
     own = _customer(test_engine, "Demo Freight Oy", type="own_company")
     path = f"/customers/{customer}"
-    assert _ok(client.get(path))["credit_limit"] == "5000.00"
+    row = _ok(client.get(path))
+    assert (row["credit_limit"], row["credit_limit_visible"]) == ("5000.00", True)
     # the same limit sent back is no change
     assert (
         _ok(client.patch(path, json={"credit_limit": "5000", "city": "Turku"}))["city"] == "Turku"
@@ -262,7 +270,9 @@ def test_archive_and_restore_a_customer(
         _refused(client.post("/customer-sites", json=_site(customer)), 422) == "customer_inactive"
     )
     other = _site_row(test_engine, _customer(test_engine, "Demo B Oy"), "Demo B Site")
-    moved = client.patch(f"/customer-sites/{other}", json={"customer_id": str(customer)})
+    moved = client.patch(
+        f"/customer-sites/{other}", json={"customer_id": str(customer), "city": "Turku"}
+    )
     assert _refused(moved, 422) == "customer_inactive"
     _ok(client.post(f"/customer-sites/{site}/archive"))
     refused = client.post(f"/customer-sites/{site}/unarchive")
@@ -307,14 +317,14 @@ def test_a_new_customer_with_its_site_in_one_save(
     assert saves == 1
 
 
-def test_the_site_needs_an_address_and_a_time_zone(client: TestClient, planner: User) -> None:
+def test_the_site_needs_a_city_and_a_time_zone(client: TestClient, planner: User) -> None:
     body = _new(country="PT", create_site=True)
     assert _fields(client.post("/customers", json=body)) == {
-        "street": "required",
         "city": "required",
         "site_timezone": "required",
     }
-    body |= {"street": "Demo Street 1", "city": "Lisboa", "site_timezone": "Europe/Nowhere"}
+    # a missing street is only a warning in the form
+    body |= {"city": "Lisboa", "site_timezone": "Europe/Nowhere"}
     assert _fields(client.post("/customers", json=body)) == {"site_timezone": "time_zone"}
     body |= {"site_timezone": "Europe/Lisbon", "site_name": "Demo Yard"}
     assert _ok(client.post("/customers", json=body), 201)["site"]["name"] == "Demo Yard"
@@ -369,6 +379,42 @@ def test_a_likely_duplicate_warns_once_and_can_be_saved(
     _ok(client.post("/customer-sites", json=again | {"accepted_duplicates": accepted_ids}), 201)
 
 
+def test_an_edit_warns_when_what_is_compared_changes(
+    client: TestClient, planner: User, test_engine: Engine
+) -> None:
+    old = _customer(test_engine, "Demo Paper Oy", business_id="1234567-8", **ADDRESS)
+    row = _customer(test_engine, "Demo B Oy")
+    path = f"/customers/{row}"
+    changes: tuple[tuple[dict[str, str], list[str]], ...] = (
+        ({"name": "Demo Paper Oy Tampere", "city": "Tampere"}, ["name"]),
+        ({"street": "Demo Street 1", "city": "Jyväskylä"}, ["address"]),
+        ({"business_id": "12345678"}, ["business_id"]),
+        ({"vat_id": "FI12345678"}, ["business_id"]),
+    )
+    for change, reasons in changes:
+        problem = _refused(client.patch(path, json=change), 409)
+        assert problem["code"] == "possible_duplicates", change
+        assert [(c["id"], c["reasons"]) for c in problem["customers"]] == [(str(old), reasons)]
+    accepted: dict[str, Any] = {"vat_id": "FI12345678", "accepted_duplicates": [str(old)]}
+    assert _ok(client.patch(path, json=accepted))["vat_id"] == "FI12345678"
+    # nothing compared changes: no warning, and the row never matches itself
+    _ok(client.patch(path, json={"vat_id": "FI12345678", "po_required": True}))
+    assert client.patch(path, json={"accepted_duplicates": None}).status_code == 422
+    assert {entry[1] for entry in _log(test_engine, "customer", str(row))} == {
+        "vat_id",
+        "po_required",
+    }
+
+    site = _site_row(test_engine, old, "Demo Paper Turku", city="Turku")
+    other = _ok(client.post("/customer-sites", json=_site(row, "Demo Paper Kuopio")), 201)
+    other_path = f"/customer-sites/{other['id']}"
+    _ok(client.patch(other_path, json={"city": "Kuopio"}))
+    problem = _refused(client.patch(other_path, json={"name": "Demo Paper", "city": "Turku"}), 409)
+    assert [(s["id"], s["reasons"]) for s in problem["sites"]] == [(str(site), ["name"])]
+    accepted = {"name": "Demo Paper", "city": "Turku", "accepted_duplicates": [str(site)]}
+    assert _ok(client.patch(other_path, json=accepted))["city"] == "Turku"
+
+
 def test_exactly_the_same_name_is_refused_also_when_accepted(
     client: TestClient, planner: User, test_engine: Engine
 ) -> None:
@@ -419,6 +465,26 @@ def test_add_and_edit_a_site_with_the_change_log(
     assert _refused(client.patch(path, json={"city": "Oulu"}), 409) == "row_archived"
 
 
+def test_the_city_is_required_on_a_new_site_and_on_an_edit(
+    client: TestClient, planner: User, test_engine: Engine
+) -> None:
+    customer = _customer(test_engine)
+    for city in (None, "  "):
+        new = client.post("/customer-sites", json=_site(customer, city=city))
+        assert _fields(new) == {"city": "required"}
+    body = _site(customer)
+    del body["city"]
+    assert _fields(client.post("/customer-sites", json=body)) == {"city": "required"}
+    # an old row without one is read and archived as before, and gets it on the next edit
+    path = f"/customer-sites/{_site_row(test_engine, customer)}"
+    assert _ok(client.get(path))["city"] is None
+    _ok(client.post(f"{path}/archive"))
+    _ok(client.post(f"{path}/unarchive"))
+    edit = {"booking_required": True}
+    assert _fields(client.patch(path, json=edit)) == {"city": "required"}
+    assert _ok(client.patch(path, json=edit | {"city": "Turku"}))["address"] is None
+
+
 def test_the_opening_hours_survive_an_edit(
     client: TestClient, planner: User, test_engine: Engine
 ) -> None:
@@ -433,9 +499,20 @@ def test_nul_in_a_search_is_refused(client: TestClient, planner: User) -> None:
         assert client.get(path, params={"search": "a\x00"}).status_code == 422, path
 
 
-def test_the_time_zone_suggestion(client: TestClient, planner: User, test_engine: Engine) -> None:
+def test_the_time_zone_suggestion(
+    client: TestClient, planner: User, clean_reference: None, test_engine: Engine
+) -> None:
     def suggest(country: str) -> Any:
         return _ok(client.get("/lookups/time-zone", params={"country": country}))["timezone"]
 
+    # without a row in the register: the country's only zone, or none when it has several
     assert (suggest("NO"), suggest("DE")) == ("Europe/Oslo", None)
+    with test_engine.begin() as conn:
+        conn.execute(
+            text(
+                "INSERT INTO countries (code, name_en, name_fi, time_zone, currency, eu_member)"
+                " VALUES ('DE', 'Germany', 'Saksa', 'Europe/Berlin', 'EUR', true)"
+            )
+        )
+    assert (suggest("NO"), suggest("DE")) == ("Europe/Oslo", "Europe/Berlin")
     assert client.get("/lookups/time-zone", params={"country": "no"}).status_code == 422

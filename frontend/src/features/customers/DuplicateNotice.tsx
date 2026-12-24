@@ -8,15 +8,19 @@ import { shownIds, type DuplicateProblem } from "./usePartyForm";
 type DuplicateItem = components["schemas"]["DuplicateItem"];
 export type PartyKind = "customers" | "sites";
 
+export type UseError = "failed" | "customerArchived";
+
 export interface DuplicateActions {
   /** Leave the form and open the existing row. */
   onUse: (kind: PartyKind, row: DuplicateItem) => void;
   /** Leave the form and ask to restore the archived row. */
   onRestore: (kind: PartyKind, row: DuplicateItem) => void;
+  /** Why the existing row could not be taken into use. */
+  useError?: UseError | null;
 }
 
 /**
- * The rows a new customer or site looks like (D148). A likely duplicate warns and can be saved
+ * The rows a new or changed customer or site looks like (D148). A likely duplicate warns and can be saved
  * anyway; exactly the same name cannot. An archived customer is restored by an admin only.
  */
 export function DuplicateNotice({
@@ -24,6 +28,7 @@ export function DuplicateNotice({
   busy,
   onUse,
   onRestore,
+  useError = null,
   onSaveAnyway,
 }: DuplicateActions & { problem: DuplicateProblem; busy: boolean; onSaveAnyway: (accepted: string[]) => void }) {
   const { t } = useTranslation();
@@ -42,6 +47,11 @@ export function DuplicateNotice({
       <DuplicateRows kind="customers" rows={problem.customers} onUse={onUse} onRestore={onRestore} />
       <DuplicateRows kind="sites" rows={problem.sites} onUse={onUse} onRestore={onRestore} />
       <p>{t(taken ? "customers.duplicates.nameTakenHint" : "customers.duplicates.possibleHint")}</p>
+      {useError && (
+        <p className="register-error">
+          {t(useError === "failed" ? "registers.errors.loadFailed" : "customers.duplicates.customerArchived")}
+        </p>
+      )}
       {!taken && (
         <button
           type="button"

@@ -7,6 +7,10 @@
   border: 0;
 }
 
+.party-show-all {
+  justify-self: start;
+}
+
 .picker-value {
   display: flex;
   flex-wrap: wrap;
@@ -85,6 +89,7 @@
   }
 
   .duplicates button,
+  .party-show-all,
   .picker-value button,
   .picker-results button {
     min-height: var(--touch-target);

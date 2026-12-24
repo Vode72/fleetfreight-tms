@@ -63,6 +63,7 @@ from db.orders import (
     move_order_department,
     payer_suggestion,
     replace_order,
+    required_fields_for,
 )
 from db.session import get_session
 from domain.audit import AuditEntityType
@@ -93,6 +94,7 @@ from domain.load_metrics import (
     total_quantity,
 )
 from domain.money import cents_to_decimal, decimal_to_cents
+from domain.order_required import DangerousGoodChoice, OrderChoices
 from domain.order_states import (
     ALL_FIELDS,
     DEPARTMENT_FIELD,
@@ -737,6 +739,27 @@ def create(body: s.OrderIn, ctx: EditorDep, session: SessionDep) -> s.OrderDetai
     with _writing(session):
         order = create_order(session, _to_data(body), changed_by=ctx.user.id, today=_today())
     return _detail(session, _read(session, order.id))
+
+
+@router.post("/orders/required-fields", response_model=s.RequiredFields)
+def read_required_fields(
+    body: s.RequiredFieldsRequest, _: EditorDep, session: SessionDep
+) -> s.RequiredFields:
+    """What the confirmation requires with these choices (D149). Reads only; POST because the
+    choices have rows."""
+    choices = OrderChoices(
+        order_type=body.order_type,
+        load_type=body.load_type,
+        delivery_time_type=body.delivery_time_type,
+        pallet_types=[line.pallet_type for line in body.lines],
+        dangerous_goods=[
+            DangerousGoodChoice(dg.limited_quantity, dg.excepted_quantity)
+            for dg in body.dangerous_goods
+        ],
+    )
+    values = _plain(body.model_dump(exclude={"lines", "dangerous_goods"}))
+    with _writing(session):
+        return s.RequiredFields(fields=required_fields_for(session, values, choices))
 
 
 @router.get("/orders/{order_id}", response_model=s.OrderDetail, responses=_RESPONSES)

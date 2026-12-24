@@ -116,6 +116,30 @@ class PalletType(StrEnum):
     OTHER = "OTHER"
 
 
+class PackageType(StrEnum):
+    """What a goods line is packed in (D143, D149), chosen from a list; the text itself is stored.
+    A line may still have a free text from before the list. An ADR row's package type is a
+    free text: it follows the dangerous goods document."""
+
+    PALLET = "pallet"
+    BOX = "box"
+    WOODEN_BOX = "wooden_box"
+    BUNDLE = "bundle"
+    ROLL = "roll"
+    DRUM = "drum"
+    IBC = "ibc"
+    BIG_BAG = "big_bag"
+    SACK = "sack"
+    ROLL_CONTAINER = "roll_container"
+    # An unpacked piece, e.g. a machine.
+    PIECE = "piece"
+    OTHER = "other"
+
+
+def is_package_type(value: str) -> bool:
+    return value in {p.value for p in PackageType}
+
+
 class PackingGroup(StrEnum):
     """ADR packing group (D44)."""
 
