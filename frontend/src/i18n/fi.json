@@ -956,7 +956,8 @@
       "archived_department": "Osasto on arkistoitu: valitse toinen osasto",
       "line_ldm_missing": "LDM puuttuu: rivillä on vain tilavuus, eikä rivi ole mukana LDM-summassa. Anna LDM tai määrä ja mitat",
       "package_type_unknown": "Kollilaji ei ole listalla",
-      "line_package_unspecific": "Lavatyyppi on Muu ja kollilaji muu: tarkista, että kuvaus kertoo, millaisesta kollista on kyse"
+      "line_package_unspecific": "Lavatyyppi on Muu ja kollilaji muu: tarkista, että kuvaus kertoo, millaisesta kollista on kyse",
+      "pickup_in_past": "Noutopäivä on menneisyydessä"
     },
     "findingDetail": {
       "payerPartyMissing": "{{term}}: orderilta puuttuu {{party}}",

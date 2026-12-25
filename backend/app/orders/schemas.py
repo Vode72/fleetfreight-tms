@@ -589,6 +589,21 @@ class PlaceSummary(BaseModel):
     country: str | None
 
 
+class SearchHit(BaseModel):
+    """What a search found in an order, when the list row does not show it (D138): the order's
+    field, and its text (a party's name)."""
+
+    field: Literal[
+        "customer_reference",
+        "po_number",
+        "pickup_reference",
+        "delivery_reference",
+        "shipper_customer_id",
+        "consignee_customer_id",
+    ]
+    value: str
+
+
 class OrderListItem(BaseModel):
     id: UUID
     order_code: str | None
@@ -617,6 +632,8 @@ class OrderListItem(BaseModel):
     has_temperature: bool
     has_active_hold: bool
     updated_at: datetime
+    # Only in a search: the best match, when the code and the orderer's name do not match.
+    match: SearchHit | None
 
 
 class OrderPage(BaseModel):

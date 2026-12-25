@@ -956,7 +956,8 @@
       "archived_department": "The department is archived: choose another one",
       "line_ldm_missing": "LDM is missing: the line has only a volume and is not in the LDM total. Enter the LDM, or the quantity and dimensions",
       "package_type_unknown": "The package type is not on the list",
-      "line_package_unspecific": "Pallet type is Other and package type is other: check that the description tells what the package is"
+      "line_package_unspecific": "Pallet type is Other and package type is other: check that the description tells what the package is",
+      "pickup_in_past": "The pickup date is in the past"
     },
     "findingDetail": {
       "payerPartyMissing": "{{term}}: the order has no {{party}}",

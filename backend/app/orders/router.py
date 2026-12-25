@@ -22,13 +22,13 @@ from zoneinfo import ZoneInfo
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
 from pydantic import AfterValidator
-from sqlalchemy import and_, case, func, or_, select
+from sqlalchemy import and_, case, func, null, or_, select
 from sqlalchemy.exc import DataError, IntegrityError
 from sqlalchemy.orm import Session, aliased
 
 from app.auth.deps import AuthContext, current_context, require_role
 from app.orders import schemas as s
-from app.search import match_rank, matches
+from app.search import best_match, match_rank, matches
 from db.models import (
     AuditLog,
     Contact,
@@ -147,8 +147,12 @@ _RESPONSES: dict[int | str, dict[str, Any]] = {
 }
 
 
+def _now() -> datetime:
+    return datetime.now(UTC)
+
+
 def _today() -> date:
-    return datetime.now(ZoneInfo(COMPANY_TIMEZONE)).date()
+    return _now().astimezone(ZoneInfo(COMPANY_TIMEZONE)).date()
 
 
 def _finding(f: Finding) -> dict[str, Any]:
@@ -381,7 +385,8 @@ def _detail(session: Session, order: Order) -> s.OrderDetail:
             suggest_load_type(metrics.ldm, metrics.actual_weight_kg),
         ),
         findings=[
-            s.Finding(**_finding(f)) for f in findings_for(session, order, data, today=_today())
+            s.Finding(**_finding(f))
+            for f in findings_for(session, order, data, today=_today(), now=_now())
         ],
         holds=[
             s.HoldOut(
@@ -576,8 +581,9 @@ def list_orders(
 ) -> s.OrderPage:
     """Orders with their derived totals (D130). Without a status filter, invoiced, cancelled and
     rejected orders are hidden unless `include_closed`; a delivered order shows (it waits for
-    invoicing, D138). A search covers them too: the open orders come first, then the closed ones,
-    and in both the best match first. The pickup filter reads the pickup's Earliest date. The
+    invoicing, D138). A search covers them too: the open orders come first, then the delivered
+    ones, then the closed ones, and in each the best match first; `match` tells what was found
+    when the row does not show it. The pickup filter reads the pickup's Earliest date. The
     direction is derived from the countries of the places (D141): an order without both places
     has none."""
     pickup = aliased(Location)
@@ -627,23 +633,44 @@ def list_orders(
             shipper.name,
             consignee.name,
         )
-        closed = case((Order.status.in_([v.value for v in TERMINAL_STATES]), 1), else_=0)
+        closed = Order.status.in_([v.value for v in TERMINAL_STATES])
+        group = case((closed, 2), (Order.status == OrderStatus.DELIVERED.value, 1), else_=0)
         query = (
             query.outerjoin(shipper, shipper.id == Order.shipper_customer_id)
             .outerjoin(consignee, consignee.id == Order.consignee_customer_id)
             .where(matches(patterns, *searched))
             .order_by(
-                closed,
+                group,
                 match_rank(patterns, *searched),
-                # The earliest pickup first among the open orders, the latest one among the closed.
-                case((closed == 1, Order.pickup_earliest_date)).desc().nulls_last(),
+                # Among equals the earliest pickup first (a delivered order has waited the longest
+                # for its invoice), but the latest one among the closed.
+                case((closed, Order.pickup_earliest_date)).desc().nulls_last(),
             )
         )
     total = _count(session, query)
-    rows = session.execute(
-        query.order_by(
-            Order.pickup_earliest_date.asc().nulls_last(), Order.created_at.desc(), Order.id
+    if patterns is None:
+        hit_field: Any = null()
+    else:
+        # The row shows the code and the orderer already; the names are those of `SearchHit`.
+        hit_field = best_match(
+            patterns,
+            {
+                "customer_reference": Order.customer_reference,
+                "po_number": Order.po_number,
+                "pickup_reference": Order.pickup_reference,
+                "delivery_reference": Order.delivery_reference,
+                "shipper_customer_id": shipper.name,
+                "consignee_customer_id": consignee.name,
+            },
+            unless=(Order.order_code, Customer.name),
         )
+    rows = session.execute(
+        query.add_columns(
+            hit_field,
+            shipper.name if patterns is not None else null(),
+            consignee.name if patterns is not None else null(),
+        )
+        .order_by(Order.pickup_earliest_date.asc().nulls_last(), Order.created_at.desc(), Order.id)
         .limit(limit)
         .offset(offset)
     ).all()
@@ -663,7 +690,8 @@ def list_orders(
     )
     held = _held_orders(session, [row[0] for row in rows])
     items = []
-    for order, customer_name, pickup_place, delivery_place, department in rows:
+    for row in rows:
+        order, customer_name, pickup_place, delivery_place, department, *hit = row
         data = OrderData(fields={}, lines=[_line_values(line) for line in lines.get(order.id, [])])
         loads = line_loads(data)
         metrics = compute_metrics(loads)
@@ -698,9 +726,20 @@ def list_orders(
                 has_temperature=order.id in thermo,
                 has_active_hold=order.id in held,
                 updated_at=order.updated_at,
+                match=_search_hit(order, *hit),
             )
         )
     return s.OrderPage(items=items, total=total, limit=limit, offset=offset)
+
+
+def _search_hit(
+    order: Order, field: str | None, shipper: str | None, consignee: str | None
+) -> s.SearchHit | None:
+    if field is None:
+        return None
+    parties = {"shipper_customer_id": shipper, "consignee_customer_id": consignee}
+    value = parties[field] if field in parties else getattr(order, field)
+    return s.SearchHit.model_validate({"field": field, "value": value})
 
 
 def _by_order(rows: Any) -> dict[UUID, list[OrderLine]]:
@@ -836,7 +875,7 @@ def confirm(
             order,
             changed_by=ctx.user.id,
             today=_today(),
-            now=datetime.now(UTC),
+            now=_now(),
             shown=(
                 None
                 if body.shown_warnings is None

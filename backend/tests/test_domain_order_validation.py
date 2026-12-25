@@ -1,6 +1,6 @@
 import uuid
 from dataclasses import replace
-from datetime import date, time
+from datetime import UTC, date, datetime, time, timedelta
 from decimal import Decimal
 from zoneinfo import ZoneInfo
 
@@ -8,7 +8,7 @@ import pytest
 
 from domain.holds import EffectiveHold, Hold, HoldCategory, HoldOrigin, HoldType
 from domain.load_metrics import LineLoad
-from domain.order_states import OrderStatus
+from domain.order_states import PRE_ORDER_STATES, OrderStatus
 from domain.order_validation import (
     SEVERITY,
     DangerousGoodInput,
@@ -912,3 +912,28 @@ def test_every_order_type_needs_a_department() -> None:
     for order_type in OrderType:
         order = demo_order(order_type=order_type, department_set=False)
         assert C.MISSING_DEPARTMENT in codes(confirm(order)), order_type
+
+
+def test_a_pickup_day_that_has_passed_at_the_pickup_place_warns() -> None:
+    # The window's last day is the 11th in Helsinki, which ends at 22:00 UTC.
+    def findings(now: datetime, **changes: object) -> list[Finding]:
+        return validate_for_confirmation(demo_order(**changes), today=TODAY, now=now)
+
+    warning = Finding(C.PICKUP_IN_PAST, "pickup")
+    day_end = datetime(2026, 12, 11, 22, tzinfo=UTC)
+    before, after = day_end - timedelta(minutes=1), day_end
+    assert warning.severity is Severity.WARNING
+    assert findings(before) == []
+    assert findings(after) == [warning]
+    # the place's own time decides: in Berlin the day lasts an hour longer
+    assert findings(after, pickup_place=Place(True, BER)) == []
+    # a window of several days is over after its last day
+    assert findings(after, pickup=Window(b(11), b(12))) == []
+    for status in OrderStatus:
+        expected = [warning] if status in PRE_ORDER_STATES else []
+        assert findings(after, status=status) == expected, status
+    # nothing to compare: no warning, and never a guess from a naive time
+    assert warning not in findings(after, pickup=Window(b(11), None))
+    assert warning not in findings(after, pickup_place=Place())
+    with pytest.raises(ValueError):
+        findings(after.replace(tzinfo=None))

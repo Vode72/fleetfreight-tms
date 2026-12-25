@@ -315,6 +315,8 @@ function useCells() {
       ),
       status: (item: OrderListItem) => <StatusBadge status={item.status} />,
       customer: (item: OrderListItem) => item.customer_name,
+      match: (item: OrderListItem) =>
+        item.match && <span className="order-match">{`${t(`orders.detail.field.${item.match.field}`)}: ${item.match.value}`}</span>,
       department: (item: OrderListItem) => (
         <span className="order-stop">
           <span>
@@ -391,6 +393,7 @@ function OrderRows({ items, onCopy }: { items: OrderListItem[]; onCopy?: (item: 
             <h3>
               {cell.code(item)} {cell.status(item)}
             </h3>
+            {cell.match(item)}
             <dl>
               {columns
                 .filter((c) => c.id !== "status")
@@ -428,6 +431,7 @@ function OrderRows({ items, onCopy }: { items: OrderListItem[]; onCopy?: (item: 
               <th scope="row">
                 <span className="order-code-cell">
                   {cell.code(item)}
+                  {cell.match(item)}
                   {copyButton(item)}
                 </span>
               </th>

@@ -42,6 +42,7 @@ export function listItem(overrides: Partial<OrderListItem> = {}): OrderListItem 
     has_dangerous_goods: false,
     has_temperature: false,
     has_active_hold: false,
+    match: null,
     updated_at: "2026-12-12T10:00:00Z",
     ...overrides,
   };
