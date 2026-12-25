@@ -11,6 +11,9 @@ Yhdistää aiemmat prototyypit Freight Planner ja FleetFlow Planner.
 Lue päätösrekisteri ennen tietomalliin, logiikkaan tai arkkitehtuuriin koskevaa työtä. Jos pyyntö on
 ristiriidassa hyväksytyn päätöksen kanssa, sano se ääneen äläkä ohita päätöstä hiljaa.
 
+**Työjärjestys:** `docs/tiekartta.md` (mitä tehdään seuraavaksi ja mikä odottaa päätöstä). Ideat: `docs/ideapankki.md`.
+Hyväksymättömät ehdotukset: `docs/ehdotukset/`. Repo on ainoa lähde: Tonin ei tarvitse kopioida suunnitelmia keskustelusta toiseen.
+
 ---
 
 ## Pino (D11, D12)
@@ -131,6 +134,14 @@ Uusi migraatio: `cd backend && uv run alembic revision -m "describe the change"`
 | `ff-reviewer` | Jokainen PR ennen yhdistämistä |
 | `ff-security` | Autentikointi, oikeudet, syötteet ja jokainen uusi endpoint |
 | `ff-auditor` | Vaiheiden välissä: koko koodikannan ristiriidat ja päällekkäisyydet |
+
+### Komento `/seuraava` (`.claude/commands/`)
+
+Ottaa tiekartan seuraavan työn: lähteet → suunnitelma ja kysymykset kerralla → **Tonin hyväksyntä** → koodi ja testit
+→ tiekartan päivitys samassa PR:ssä → `/toimita`. Tietty työ: `/seuraava 2C-2b`.
+
+**Ideat:** kun Toni sanoo "Idea: …", lisää rivi `docs/ideapankki.md`:hen tilaan Uusi ja jatka keskeneräistä työtä.
+Tietomallia muuttava idea nostetaan heti Tonin päätettäväksi, muut odottavat.
 
 ### Komento `/toimita` (`.claude/commands/`)
 
