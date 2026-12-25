@@ -44,6 +44,7 @@ class ContactRole(StrEnum):
     INVOICING = "invoicing"
     OPERATIONS = "operations"
     SITE = "site"
+    CUSTOMS = "customs"
     OTHER = "other"
 
 

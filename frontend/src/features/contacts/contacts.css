@@ -1,0 +1,82 @@
+/* Contact persons (D150). Colours only from theme tokens (D9, D10). */
+
+.contacts {
+  margin-top: var(--space-4);
+  padding-top: var(--space-4);
+  border-top: 1px solid var(--border);
+  outline: none;
+}
+
+.edit-body > .contacts:first-child {
+  margin-top: 0;
+  padding-top: 0;
+  border-top: 0;
+}
+
+.contacts > h3 {
+  margin: 0 0 var(--space-3);
+  font-size: var(--font-size-md);
+  font-weight: 600;
+}
+
+.contact-list {
+  display: grid;
+  gap: var(--space-3);
+  margin: 0 0 var(--space-3);
+  padding: 0;
+  list-style: none;
+}
+
+.contact-list > li {
+  display: grid;
+  gap: var(--space-2);
+  padding: var(--space-3);
+  font-size: var(--font-size-sm);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+}
+
+.contact-list > li[data-archived] {
+  color: var(--text-muted-strong);
+}
+
+.contact-list p {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.contact-details {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-4);
+}
+
+.contact-details > * {
+  overflow-wrap: anywhere;
+}
+
+.contact-tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-4);
+}
+
+.contact-tools .edit-check {
+  align-self: center;
+}
+
+.contact-note {
+  margin: 0;
+  font-size: var(--font-size-sm);
+}
+
+@media (max-width: 640px) {
+  .contact-details a,
+  .contact-tools button {
+    display: inline-flex;
+    align-items: center;
+    min-height: var(--touch-target);
+  }
+}

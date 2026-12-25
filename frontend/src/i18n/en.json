@@ -159,6 +159,7 @@
       "trucks": "Trucks",
       "loadUnits": "Load units",
       "terminals": "Terminals",
+      "carriers": "Carriers",
       "departments": "Departments"
     },
     "search": "Search",
@@ -166,7 +167,8 @@
       "trucks": "Registration",
       "loadUnits": "Registration or truck",
       "terminals": "Name or city",
-      "departments": "Name"
+      "departments": "Name",
+      "carriers": "Name"
     },
     "includeArchived": "Show archived",
     "filters": {
@@ -213,7 +215,8 @@
       "coldStorage": "Cold storage",
       "temperature": "Temperature (°C)",
       "reeferPlugs": "Reefer plugs",
-      "location": "Location"
+      "location": "Location",
+      "agreement": "Agreement"
     },
     "features": {
       "lowFifthWheel": "Low fifth wheel",
@@ -360,7 +363,9 @@
       "archiveDepartmentText": "The department leaves the choices and is no longer suggested. Confirmed orders keep it. An unconfirmed order in it needs another department before it can be confirmed. You can restore the department later.",
       "restoreDepartmentText": "The department returns to the choices, last in the list.",
       "archiveCustomerText": "The customer leaves the choices. Orders keep it. The customer's sites stay in use; archive them separately if needed.",
-      "restoreCustomerText": "The customer returns to the lists and choices."
+      "restoreCustomerText": "The customer returns to the lists and choices.",
+      "archiveContactText": "The contact leaves the choices and is no longer primary. No other one is chosen in its place. Old orders keep the name. You can restore it later.",
+      "restoreContactText": "The contact returns to the choices. It is not primary: choose it separately if needed."
     },
     "errors": {
       "required": "Required",
@@ -417,7 +422,10 @@
       "eori": "A country prefix and 1–15 characters",
       "dockAndTailLift": "The place has a loading dock, so no tail lift is needed.",
       "invoiceIsOwnCompany": "The own company cannot be the paying company of a customer.",
-      "billingAddress": "Give a billing address (or post office box) and a city, or leave all billing address fields empty."
+      "billingAddress": "Give a billing address (or post office box) and a city, or leave all billing address fields empty.",
+      "phone": "Digits, spaces and hyphens, e.g. +999 100 0101",
+      "email": "Check the address, e.g. name@company.example.com",
+      "subjectArchived": "The contacts of an archived row cannot be edited. Restore the row first."
     },
     "modelCode": {
       "FB": "FB – Thermo Box",
@@ -436,6 +444,11 @@
       "diesel": "Diesel",
       "electric": "Electric",
       "hybrid": "Hybrid"
+    },
+    "agreement": {
+      "own": "Own",
+      "contract": "Contract",
+      "spot": "Spot"
     }
   },
   "parkings": {
@@ -866,7 +879,8 @@
           "dangerous_goods": "ADR line",
           "temperature_requirements": "temperature requirement"
         },
-        "reason": "reason: {{reason}}"
+        "reason": "reason: {{reason}}",
+        "hiddenAuthor": "User not visible"
       },
       "megaWithHeight": "Mega, internal height at least {{height}} m",
       "paysFor": "pays for: {{name}}"
@@ -1077,7 +1091,8 @@
       "oldPackageType": "{{value}} (old value)",
       "requiredDraft": "A draft can be saved without them.",
       "dgPackageType": "Packaging",
-      "saveAndConfirm": "Save and confirm"
+      "saveAndConfirm": "Save and confirm",
+      "newContact": "New contact"
     },
     "actions": {
       "label": "Order actions",
@@ -1299,5 +1314,48 @@
       },
       "customerArchived": "The site's customer is archived. An administrator can restore it on the Customers page."
     }
+  },
+  "contacts": {
+    "title": "Contacts",
+    "add": "Add contact",
+    "edit": "Edit contact",
+    "openRow": "Contacts: {{label}}",
+    "empty": "No contacts.",
+    "loadFailed": "The contacts could not be loaded.",
+    "fields": {
+      "name": "Name",
+      "title": "Job title",
+      "role": "Role",
+      "phone": "Phone",
+      "email": "Email",
+      "language": "Language"
+    },
+    "nameHint": "A function is fine too when the address is shared, e.g. Dispatch.",
+    "languageHint": "The contact's preferred language.",
+    "phoneHint": "With the country code, e.g. +999 100 0101.",
+    "role": {
+      "orders": "Orders",
+      "invoicing": "Invoicing",
+      "operations": "Dispatch",
+      "site": "Loading and unloading",
+      "customs": "Customs",
+      "other": "Other"
+    },
+    "primary": "Primary",
+    "primaryChoice": "Primary contact for this role",
+    "replaces": "Replaces {{name}} as the primary contact.",
+    "makePrimary": "Make primary",
+    "makePrimaryRow": "Make primary: {{label}}",
+    "detailsLabel": "Phone and email",
+    "hidden": "Not visible",
+    "missing": {
+      "phone": "phone",
+      "email": "email",
+      "language": "language"
+    },
+    "missingRow": "Missing: {{fields}}",
+    "missingForm": "Missing: {{fields}}. You can still save and add the rest later.",
+    "savedAtOnce": "Changes to contacts are saved at once.",
+    "leavesRole": "No longer the primary contact for {{role}}. Choose a new one if needed."
   }
 }

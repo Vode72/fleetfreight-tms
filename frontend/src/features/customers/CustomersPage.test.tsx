@@ -144,6 +144,29 @@ describe("customers page", () => {
     expect(screen.queryByRole("button", { name: "Archive Demo Freight Oy" })).toBeNull();
   });
 
+  it("shows the contacts on a saved customer and site, not on a new one (D150)", async () => {
+    const backend = setUp();
+    const user = userEvent.setup();
+    await renderApp("/customers", { backend });
+    await user.click(await button(form.addCustomer));
+    expect(within(await screen.findByRole("dialog")).queryByText(en.contacts.title)).toBeNull();
+    await user.keyboard("{Escape}");
+    await user.click(await button("Edit Demo Paper Oy"));
+    const contacts = await screen.findByRole("region", { name: en.contacts.title });
+    // Enter on the section's check box does not save the customer
+    (await within(contacts).findByRole("checkbox", { name: en.registers.includeArchived })).focus();
+    await user.keyboard("{Enter}");
+    expect(backend.callsTo("PATCH", `/customers/${PAPER}`)).toHaveLength(0);
+    await user.keyboard("{Escape}");
+    await user.click(await screen.findByRole("tab", { name: en.customers.tabs.sites }));
+    await user.click(await button(`Edit ${SITE_DETAIL.name}`));
+    await screen.findByRole("region", { name: en.contacts.title });
+    expect(backend.calls.filter((c) => c.path.startsWith("/contacts?")).map((c) => c.path)).toEqual([
+      `/contacts?customer_id=${PAPER}&include_archived=false`,
+      `/contacts?location_id=${SITE}&include_archived=false`,
+    ]);
+  });
+
   it("lets a viewer read the details only", async () => {
     const backend = setUp(USERS.viewer);
     const user = userEvent.setup();

@@ -169,7 +169,7 @@ describe("register editing", () => {
     await within(dialog).findByLabelText(/^Registration/);
 
     await fill(en.registers.columns.registration, "demo-9");
-    await userEvent.selectOptions(screen.getByLabelText(/^Carrier/), CARRIER);
+    await userEvent.selectOptions(screen.getByLabelText(/^Carrier\b/), CARRIER);
     await userEvent.selectOptions(screen.getByLabelText(/^Home base/), HOME);
     await fill(en.registers.columns.length, "6,20");
     await fill(en.registers.form.kerbWeight, "7800");
@@ -477,7 +477,7 @@ describe("load unit form", () => {
     const dialog = await openAdd(backend);
 
     await fill(en.registers.columns.registration, "DEMO-FD-9");
-    await userEvent.selectOptions(within(dialog).getByLabelText(/^Carrier/), CARRIER);
+    await userEvent.selectOptions(within(dialog).getByLabelText(/^Carrier\b/), CARRIER);
     await userEvent.selectOptions(within(dialog).getByLabelText(/^Body/), "reefer");
     await userEvent.selectOptions(within(dialog).getByLabelText(/^Model code/), "FD");
     // D76: FD has two zones, one per evaporator unit, and a partition.
@@ -531,7 +531,7 @@ describe("load unit form", () => {
     const dialog = await openAdd(backend);
 
     await userEvent.selectOptions(within(dialog).getByLabelText(/^Type/), "fixed_body");
-    await userEvent.selectOptions(within(dialog).getByLabelText(/^Carrier/), CARRIER);
+    await userEvent.selectOptions(within(dialog).getByLabelText(/^Carrier\b/), CARRIER);
     const truck = within(dialog).getByLabelText(/^Truck/);
     expect(within(truck).getByRole("option", { name: "DEMO-R-1" })).toBeInTheDocument();
     expect(within(truck).queryByRole("option", { name: "DEMO-R-2" })).not.toBeInTheDocument();

@@ -1800,6 +1800,16 @@ CONTACTS: tuple[_ContactSpec, ...] = (
         "orders@demo-norge.example.com",
         "en",
     ),
+    # A shared address: the name is a function (D150).
+    _ContactSpec(
+        "Demo Norge AS",
+        "customer",
+        "Demo Customs Desk",
+        ContactRole.CUSTOMS,
+        "+999 100 0402",
+        "customs@demo-norge.example.com",
+        "en",
+    ),
     _ContactSpec(
         "Demo Trans GmbH",
         "carrier",
@@ -4212,6 +4222,15 @@ def _seed_contacts(
             )
         )
         if exists is None:
+            # A contact renamed or replaced in the application keeps its place (D150).
+            taken = session.scalar(
+                select(Contact.id).where(
+                    column == subject_ids[f"{spec.kind}_id"],
+                    Contact.role == spec.role.value,
+                    Contact.is_primary.is_(True),
+                    Contact.archived_at.is_(None),
+                )
+            )
             session.add(
                 Contact(
                     **subject_ids,
@@ -4221,7 +4240,7 @@ def _seed_contacts(
                     phone=validate_phone(spec.phone) if spec.phone else None,
                     email=validate_email(spec.email) if spec.email else None,
                     language=validate_language(spec.language) if spec.language else None,
-                    is_primary=spec.is_primary,
+                    is_primary=spec.is_primary and taken is None,
                 )
             )
             created["contacts"] += 1

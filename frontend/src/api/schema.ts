@@ -559,6 +559,109 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/contacts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Contacts
+         * @description The contacts of one customer, carrier or place by role, the primary ones first and the
+         *     archived ones last.
+         */
+        get: operations["list_contacts_contacts_get"];
+        put?: never;
+        /** Create Contact */
+        post: operations["create_contact_contacts_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/contacts/{contact_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /**
+         * Update Contact
+         * @description Change a contact. `is_primary: true` takes the mark from the role's old primary contact.
+         */
+        patch: operations["update_contact_contacts__contact_id__patch"];
+        trace?: never;
+    };
+    "/contacts/{contact_id}/archive": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Archive Contact
+         * @description Archive a contact; it stops being primary and no other one is chosen in its place.
+         */
+        post: operations["archive_contact_contacts__contact_id__archive_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/contacts/{contact_id}/unarchive": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Unarchive Contact
+         * @description Restore a contact. It is not primary: the user chooses.
+         */
+        post: operations["unarchive_contact_contacts__contact_id__unarchive_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/carriers": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Carriers
+         * @description The own carrier first, then the subcontractors by name. The own carrier has the name and
+         *     country of the own company (D73).
+         */
+        get: operations["list_carriers_carriers_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/load-units/{unit_id}": {
         parameters: {
             query?: never;
@@ -782,7 +885,8 @@ export interface paths {
         /**
          * History
          * @description The order's change log (D129), one group per save, newest first: the order itself and its
-         *     lines, dangerous goods and temperature requirement, removed rows included.
+         *     lines, dangerous goods and temperature requirement, removed rows included. A viewer does not
+         *     get the email address of who made a change (D150).
          */
         get: operations["history_orders__order_id__history_get"];
         put?: never;
@@ -843,8 +947,9 @@ export interface paths {
         };
         /**
          * Lookup Contacts
-         * @description The customer's active contacts (D123), the primary ones first; in a search the best name
-         *     matches first (D138).
+         * @description The customer's active contacts (D123), those for orders first and the primary ones first in
+         *     them; in a search the best name matches first (D138). A viewer does not get phone numbers
+         *     and email addresses (D150).
          */
         get: operations["lookup_contacts_lookups_contacts_get"];
         put?: never;
@@ -986,6 +1091,44 @@ export interface components {
             /** Reason */
             reason: string;
         };
+        /**
+         * CarrierAgreement
+         * @description How a subcontractor works for us. The own carrier has none (NULL).
+         * @enum {string}
+         */
+        CarrierAgreement: "contract" | "spot";
+        /** CarrierItem */
+        CarrierItem: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Name */
+            name: string;
+            type: components["schemas"]["CarrierType"];
+            agreement: components["schemas"]["CarrierAgreement"] | null;
+            /** Country */
+            country: string;
+            /** Archived At */
+            archived_at: string | null;
+        };
+        /** CarrierPage */
+        CarrierPage: {
+            /** Total */
+            total: number;
+            /** Limit */
+            limit: number;
+            /** Offset */
+            offset: number;
+            /** Items */
+            items: components["schemas"]["CarrierItem"][];
+        };
+        /**
+         * CarrierType
+         * @enum {string}
+         */
+        CarrierType: "own" | "subcontractor";
         /** CertificateLevel */
         CertificateLevel: {
             scheme: components["schemas"]["ParkingCertificationScheme"];
@@ -1045,6 +1188,73 @@ export interface components {
             /** Shown Warnings */
             shown_warnings?: components["schemas"]["ShownWarning"][] | null;
         };
+        /**
+         * ContactCreate
+         * @description Exactly one subject.
+         */
+        ContactCreate: {
+            /** Name */
+            name: string;
+            /** Title */
+            title?: string | null;
+            role: components["schemas"]["ContactRole"];
+            /** Phone */
+            phone?: string | null;
+            /** Email */
+            email?: string | null;
+            /** Language */
+            language?: string | null;
+            /**
+             * Is Primary
+             * @default false
+             */
+            is_primary: boolean;
+            /** Customer Id */
+            customer_id?: string | null;
+            /** Carrier Id */
+            carrier_id?: string | null;
+            /** Location Id */
+            location_id?: string | null;
+        };
+        /** ContactItem */
+        ContactItem: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Name */
+            name: string;
+            /** Title */
+            title: string | null;
+            role: components["schemas"]["ContactRole"];
+            /** Phone */
+            phone: string | null;
+            /** Email */
+            email: string | null;
+            /** Contact Details Visible */
+            contact_details_visible: boolean;
+            /** Language */
+            language: string | null;
+            /** Is Primary */
+            is_primary: boolean;
+            /** Archived At */
+            archived_at: string | null;
+        };
+        /**
+         * ContactList
+         * @description All the contacts of one subject, with what the form needs.
+         */
+        ContactList: {
+            /** Items */
+            items: components["schemas"]["ContactItem"][];
+            /** Can Edit */
+            can_edit: boolean;
+            /** Suggested Language */
+            suggested_language: string | null;
+            /** Languages */
+            languages: string[];
+        };
         /** ContactLookup */
         ContactLookup: {
             /**
@@ -1061,17 +1271,38 @@ export interface components {
             phone: string | null;
             /** Email */
             email: string | null;
+            /** Contact Details Visible */
+            contact_details_visible: boolean;
             /** Language */
             language: string | null;
             /** Is Primary */
             is_primary: boolean;
         };
         /**
+         * ContactPatch
+         * @description Any subset of ContactFields; the merged row is validated as a whole.
+         */
+        ContactPatch: {
+            /** Name */
+            name?: string | null;
+            /** Title */
+            title?: string | null;
+            role?: components["schemas"]["ContactRole"] | null;
+            /** Phone */
+            phone?: string | null;
+            /** Email */
+            email?: string | null;
+            /** Language */
+            language?: string | null;
+            /** Is Primary */
+            is_primary?: boolean | null;
+        };
+        /**
          * ContactRole
          * @description What a contact person is contacted about (D123).
          * @enum {string}
          */
-        ContactRole: "orders" | "invoicing" | "operations" | "site" | "other";
+        ContactRole: "orders" | "invoicing" | "operations" | "site" | "customs" | "other";
         /**
          * CopyRequest
          * @description What the copy is asked for (D138); everything may be left out.
@@ -1778,6 +2009,8 @@ export interface components {
             changed_by: string | null;
             /** Changed By Email */
             changed_by_email: string | null;
+            /** Changed By Visible */
+            changed_by_visible: boolean;
             /** Entries */
             entries: components["schemas"]["HistoryEntry"][];
         };
@@ -5336,6 +5569,204 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["TimeZoneSuggestion"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_contacts_contacts_get: {
+        parameters: {
+            query?: {
+                customer_id?: string | null;
+                carrier_id?: string | null;
+                location_id?: string | null;
+                include_archived?: boolean;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ContactList"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    create_contact_contacts_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ContactCreate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ContactItem"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    update_contact_contacts__contact_id__patch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                contact_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ContactPatch"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ContactItem"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    archive_contact_contacts__contact_id__archive_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                contact_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ArchiveState"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    unarchive_contact_contacts__contact_id__unarchive_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                contact_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ArchiveState"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_carriers_carriers_get: {
+        parameters: {
+            query?: {
+                search?: string | null;
+                include_archived?: boolean;
+                limit?: number;
+                offset?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CarrierPage"];
                 };
             };
             /** @description Validation Error */

@@ -159,6 +159,7 @@
       "trucks": "Vetoautot",
       "loadUnits": "Kuormatilat",
       "terminals": "Terminaalit",
+      "carriers": "Kuljetusliikkeet",
       "departments": "Osastot"
     },
     "search": "Hae",
@@ -166,7 +167,8 @@
       "trucks": "Rekisterinumero",
       "loadUnits": "Rekisterinumero tai auto",
       "terminals": "Nimi tai kaupunki",
-      "departments": "Nimi"
+      "departments": "Nimi",
+      "carriers": "Nimi"
     },
     "includeArchived": "Näytä arkistoidut",
     "filters": {
@@ -213,7 +215,8 @@
       "coldStorage": "Kylmävarasto",
       "temperature": "Lämpötila (°C)",
       "reeferPlugs": "Lämpökonepistokkeet",
-      "location": "Sijainti"
+      "location": "Sijainti",
+      "agreement": "Sopimus"
     },
     "features": {
       "lowFifthWheel": "Matala vetopöytä",
@@ -360,7 +363,9 @@
       "archiveDepartmentText": "Osasto poistuu valinnoista eikä sitä enää ehdoteta. Vahvistetut orderit säilyttävät sen. Vahvistamattomalle orderille, jolla osasto on, pitää valita toinen osasto ennen vahvistusta. Voit palauttaa osaston myöhemmin.",
       "restoreDepartmentText": "Osasto palaa valintoihin listan viimeiseksi.",
       "archiveCustomerText": "Asiakas poistuu valinnoista. Orderit säilyttävät sen. Asiakkaan toimipaikat jäävät käyttöön; arkistoi ne tarvittaessa erikseen.",
-      "restoreCustomerText": "Asiakas palaa listoihin ja valintoihin."
+      "restoreCustomerText": "Asiakas palaa listoihin ja valintoihin.",
+      "archiveContactText": "Yhteyshenkilö poistuu valinnoista eikä ole enää ensisijainen. Tilalle ei valita toista. Vanhat orderit säilyttävät nimen. Voit palauttaa yhteyshenkilön myöhemmin.",
+      "restoreContactText": "Yhteyshenkilö palaa valintoihin. Se ei ole ensisijainen; valitse se tarvittaessa erikseen."
     },
     "errors": {
       "required": "Pakollinen",
@@ -417,7 +422,10 @@
       "eori": "Maatunnus ja 1–15 merkkiä",
       "dockAndTailLift": "Paikassa on lastauslaituri, joten perälautaa ei tarvita.",
       "invoiceIsOwnCompany": "Oma yritys ei voi olla asiakkaan maksava yhtiö.",
-      "billingAddress": "Anna laskutusosoite (tai postilokero) ja kaupunki, tai jätä kaikki laskutusosoitteen kentät tyhjiksi."
+      "billingAddress": "Anna laskutusosoite (tai postilokero) ja kaupunki, tai jätä kaikki laskutusosoitteen kentät tyhjiksi.",
+      "phone": "Numeroita, välejä ja yhdysmerkkejä, esim. +999 100 0101",
+      "email": "Tarkista osoite, esim. nimi@yritys.example.com",
+      "subjectArchived": "Arkistoidun rivin yhteyshenkilöitä ei voi muokata. Palauta rivi ensin."
     },
     "modelCode": {
       "FB": "FB – lämpökori",
@@ -436,6 +444,11 @@
       "diesel": "Diesel",
       "electric": "Sähkö",
       "hybrid": "Hybridi"
+    },
+    "agreement": {
+      "own": "Oma",
+      "contract": "Sopimusliike",
+      "spot": "Spot"
     }
   },
   "parkings": {
@@ -866,7 +879,8 @@
           "dangerous_goods": "ADR-rivi",
           "temperature_requirements": "lämpötilavaatimus"
         },
-        "reason": "syy: {{reason}}"
+        "reason": "syy: {{reason}}",
+        "hiddenAuthor": "Tekijä ei näkyvissä"
       },
       "megaWithHeight": "Mega, sisäkorkeus vähintään {{height}} m",
       "paysFor": "osapuolen {{name}} puolesta"
@@ -1077,7 +1091,8 @@
       "oldPackageType": "{{value}} (vanha arvo)",
       "requiredDraft": "Luonnoksen voi tallentaa ilman.",
       "dgPackageType": "Pakkaustapa",
-      "saveAndConfirm": "Tallenna ja vahvista"
+      "saveAndConfirm": "Tallenna ja vahvista",
+      "newContact": "Uusi yhteyshenkilö"
     },
     "actions": {
       "label": "Orderin toiminnot",
@@ -1299,5 +1314,48 @@
       },
       "customerArchived": "Toimipaikan asiakas on arkistoitu. Ylläpitäjä voi palauttaa sen Asiakkaat-sivulla."
     }
+  },
+  "contacts": {
+    "title": "Yhteyshenkilöt",
+    "add": "Lisää yhteyshenkilö",
+    "edit": "Muokkaa yhteyshenkilöä",
+    "openRow": "Yhteyshenkilöt: {{label}}",
+    "empty": "Ei yhteyshenkilöitä.",
+    "loadFailed": "Yhteyshenkilöitä ei voitu ladata.",
+    "fields": {
+      "name": "Nimi",
+      "title": "Tehtävänimike",
+      "role": "Rooli",
+      "phone": "Puhelin",
+      "email": "Sähköposti",
+      "language": "Kieli"
+    },
+    "nameHint": "Myös toiminto käy, kun osoite on yhteinen, esim. Ajojärjestely.",
+    "languageHint": "Yhteyshenkilön asiointikieli.",
+    "phoneHint": "Maatunnuksen kanssa, esim. +999 100 0101.",
+    "role": {
+      "orders": "Tilaukset",
+      "invoicing": "Laskutus",
+      "operations": "Ajojärjestely",
+      "site": "Lastaus ja purku",
+      "customs": "Tulli",
+      "other": "Muu"
+    },
+    "primary": "Ensisijainen",
+    "primaryChoice": "Roolin ensisijainen yhteyshenkilö",
+    "replaces": "{{name}} ei ole tallennuksen jälkeen enää ensisijainen.",
+    "makePrimary": "Valitse ensisijaiseksi",
+    "makePrimaryRow": "Valitse ensisijaiseksi: {{label}}",
+    "detailsLabel": "Puhelin ja sähköposti",
+    "hidden": "Ei näkyvissä",
+    "missing": {
+      "phone": "puhelin",
+      "email": "sähköposti",
+      "language": "kieli"
+    },
+    "missingRow": "Puuttuu: {{fields}}",
+    "missingForm": "Puuttuu: {{fields}}. Voit silti tallentaa ja täydentää myöhemmin.",
+    "savedAtOnce": "Yhteyshenkilöiden muutokset tallentuvat heti.",
+    "leavesRole": "Ei ole enää ensisijainen roolissa {{role}}. Valitse tilalle tarvittaessa uusi."
   }
 }

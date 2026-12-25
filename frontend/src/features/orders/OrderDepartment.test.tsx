@@ -280,6 +280,7 @@ describe("order page texts of 2C-1d", () => {
             changed_at: "2026-12-12T11:00:00Z",
             changed_by: USERS.planner.id,
             changed_by_email: USERS.planner.email,
+            changed_by_visible: true,
             entries: [
               { entity_type: "order", entity_id: ORDER_ID, action: "update", field: "department_id", old_value: THERMO.id, new_value: PRESSU.id, reason: "Demo reason" },
               { entity_type: "order", entity_id: ORDER_ID, action: "update", field: "department_source", old_value: "customer", new_value: "manual", reason: "Demo reason" },

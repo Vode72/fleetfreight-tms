@@ -62,9 +62,9 @@ DEPARTMENT_MIGRATION = (
     Path(__file__).parents[1]
     / "migrations/versions/c4d81f6e2b37_departments_and_the_paying_company.py"
 )
-DEPARTMENT_LOG_MIGRATION = (
+CONTACT_LOG_MIGRATION = (
     Path(__file__).parents[1]
-    / "migrations/versions/d5a92c7e4f18_change_log_of_departments_and_places.py"
+    / "migrations/versions/e6c13b8a5f27_contact_change_log_and_customs_role.py"
 )
 REFERENCE_MIGRATION = (
     Path(__file__).parents[1]
@@ -123,7 +123,7 @@ def _migration_text() -> str:
         MIN_HEIGHT_MIGRATION,
         INCOTERM_MIGRATION,
         DEPARTMENT_MIGRATION,
-        DEPARTMENT_LOG_MIGRATION,
+        CONTACT_LOG_MIGRATION,
     )
     text = "\n".join(m.read_text(encoding="utf-8") for m in migrations)
     return re.sub(r'"\s*"', "", text)

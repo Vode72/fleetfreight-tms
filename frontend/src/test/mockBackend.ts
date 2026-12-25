@@ -82,6 +82,7 @@ export function mockBackend(
         limit: 200,
         offset: 0,
       }),
+    "GET /contacts": () => json({ items: [], can_edit: true, suggested_language: "fi", languages: ["en", "fi", "sv"] }),
     "GET /health": () => json({ status: "ok", database: "ok" }),
   };
 

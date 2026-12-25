@@ -137,6 +137,13 @@ export interface ContactChoice {
   id: string;
   name: string;
   archived: boolean;
+  /** Told when the contact was just searched or added. */
+  role?: Schemas["ContactRole"];
+}
+
+/** "Demo Laine (Coordinator)". */
+export function contactName(row: { name: string; title: string | null }): string {
+  return row.title ? `${row.name} (${row.title})` : row.name;
 }
 
 /** A place with its flags (D120, D138) and time zone: windows are local times there (D80). */
