@@ -217,6 +217,24 @@ def test_the_order_lookup_lists_the_contacts_for_orders_first(
     assert names == ["Demo C Orders", "Demo B Orders", "Demo A Customs"]
 
 
+def test_the_customer_lookup_tells_the_primary_contact_for_orders(
+    client: TestClient, planner: User, test_engine: Engine
+) -> None:
+    customer = _customer(test_engine)
+    _add(client, customer, name="Demo A Invoicing", role="invoicing", is_primary=True)
+    _add(client, customer, name="Demo B Orders")
+
+    def offered() -> list[Any]:
+        return [c["orders_contact"] for c in _ok(client.get("/lookups/customers"))["items"]]
+
+    assert offered() == [None]  # only a primary one, and only the one for orders
+    primary = _add(client, customer, name="Demo C Orders", is_primary=True)
+    expected = {"id": primary["id"], "name": "Demo C Orders", "title": primary["title"]}
+    assert offered() == [expected]  # one row for the customer, no phone or email
+    _ok(client.post(f"/contacts/{primary['id']}/archive"))
+    assert offered() == [None]
+
+
 # --- roles
 
 

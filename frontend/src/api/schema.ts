@@ -908,6 +908,7 @@ export interface paths {
          * Lookup Customers
          * @description Active customers and the own company (an internal order, D54) by name, city, postal code
          *     or business ID (D138). The best name matches come first, then the other fields' matches.
+         *     The primary contact for orders comes along, so the form can fill it in at once (D150).
          */
         get: operations["lookup_customers_lookups_customers_get"];
         put?: never;
@@ -2542,11 +2543,6 @@ export interface components {
             /** Items */
             items: components["schemas"]["ContactLookup"][];
         };
-        /** LookupPage[CustomerLookup] */
-        LookupPage_CustomerLookup_: {
-            /** Items */
-            items: components["schemas"]["CustomerLookup"][];
-        };
         /** LookupPage[DepartmentLookup] */
         LookupPage_DepartmentLookup_: {
             /** Items */
@@ -2561,6 +2557,11 @@ export interface components {
         LookupPage_LocationLookup_: {
             /** Items */
             items: components["schemas"]["LocationLookup"][];
+        };
+        /** LookupPage[OrdererLookup] */
+        LookupPage_OrdererLookup_: {
+            /** Items */
+            items: components["schemas"]["OrdererLookup"][];
         };
         /** MeResponse */
         MeResponse: {
@@ -3220,6 +3221,41 @@ export interface components {
              * Format: date-time
              */
             expected_updated_at: string;
+        };
+        /** OrdererLookup */
+        OrdererLookup: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Name */
+            name: string;
+            type: components["schemas"]["CustomerType"];
+            /** Country */
+            country: string;
+            /** City */
+            city: string | null;
+            /** Is Occasional */
+            is_occasional: boolean;
+            /** Po Required */
+            po_required: boolean;
+            /** Customer Reference Required */
+            customer_reference_required: boolean;
+            default_delivery_time_type: components["schemas"]["TimeType"] | null;
+            orders_contact: components["schemas"]["OrdersContact"] | null;
+        };
+        /** OrdersContact */
+        OrdersContact: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Name */
+            name: string;
+            /** Title */
+            title: string | null;
         };
         /**
          * Ownership
@@ -6433,7 +6469,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["LookupPage_CustomerLookup_"];
+                    "application/json": components["schemas"]["LookupPage_OrdererLookup_"];
                 };
             };
             /** @description Validation Error */

@@ -1,13 +1,22 @@
 import type { components } from "../../api/schema";
-import type { CustomerChoice, PlaceChoice, TimeType } from "./orderForm";
+import { contactName, type ContactChoice, type CustomerChoice, type PlaceChoice, type TimeType } from "./orderForm";
 
 type Schemas = components["schemas"];
 
-/** A customer to choose, with the orderer's default delivery time type (D80). */
-export type CustomerOption = CustomerChoice & { place: string | null; default_delivery_time_type: TimeType | null };
+/** A customer to choose, with what it gives as the orderer: default delivery time type (D80), contact (D150). */
+export type CustomerOption = CustomerChoice & {
+  place: string | null;
+  default_delivery_time_type: TimeType | null;
+  orders_contact: ContactChoice | null;
+};
+
+/** The primary contact for orders as the order form keeps it. */
+export function ordersContact(row: Schemas["OrdersContact"]): ContactChoice {
+  return { id: row.id, name: contactName(row), archived: false, role: "orders" };
+}
 
 /** An active customer from a lookup, or one just saved, as the order form keeps it. */
-export function customerOption(row: Schemas["CustomerLookup"] | Schemas["CustomerDetail"]): CustomerOption {
+export function customerOption(row: Schemas["CustomerLookup"] | Schemas["OrdererLookup"] | Schemas["CustomerDetail"]): CustomerOption {
   return {
     id: row.id,
     name: row.name,
@@ -16,6 +25,7 @@ export function customerOption(row: Schemas["CustomerLookup"] | Schemas["Custome
     customer_reference_required: row.customer_reference_required,
     own_company: row.type === "own_company",
     default_delivery_time_type: row.default_delivery_time_type ?? null,
+    orders_contact: "orders_contact" in row && row.orders_contact ? ordersContact(row.orders_contact) : null,
     place: [row.city, row.country].filter(Boolean).join(", "),
   };
 }

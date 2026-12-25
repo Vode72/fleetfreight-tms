@@ -287,7 +287,10 @@ export function OrderFormSections({
             onChange={(c) => {
               setForm((f) => {
                 const same = c?.id === f.customer?.id;
-                const next: Form = { ...f, customer: c, contact: same ? f.contact : null };
+                // The old orderer's contact goes; the new one's primary contact for orders is filled
+                // in (D150), and can be changed or cleared.
+                const offered = c && "orders_contact" in c ? c.orders_contact : null;
+                const next: Form = { ...f, customer: c, contact: same ? f.contact : offered };
                 // A suggested payer follows the orderer: the server suggests it again on save, so
                 // the old one (and its flags as hints) no longer applies (D138, D140).
                 if (!same && f.payer_source !== "manual") next.payer = null;

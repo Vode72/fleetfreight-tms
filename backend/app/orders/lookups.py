@@ -35,22 +35,43 @@ LookupLimit = Annotated[int, Query(ge=1, le=50)]
 EARLIER_CONSIGNEES = 5
 
 
-@router.get("/customers", response_model=s.LookupPage[s.CustomerLookup])
+@router.get("/customers", response_model=s.LookupPage[s.OrdererLookup])
 def lookup_customers(
     _: ReaderDep, session: SessionDep, search: SearchQuery = None, limit: LookupLimit = 20
-) -> s.LookupPage[s.CustomerLookup]:
+) -> s.LookupPage[s.OrdererLookup]:
     """Active customers and the own company (an internal order, D54) by name, city, postal code
-    or business ID (D138). The best name matches come first, then the other fields' matches."""
-    query = select(Customer).where(Customer.archived_at.is_(None))
+    or business ID (D138). The best name matches come first, then the other fields' matches.
+    The primary contact for orders comes along, so the form can fill it in at once (D150)."""
+    query = (
+        select(Customer, Contact)
+        .outerjoin(
+            Contact,
+            (Contact.customer_id == Customer.id)
+            & (Contact.role == ContactRole.ORDERS.value)
+            & Contact.is_primary
+            & Contact.archived_at.is_(None),
+        )
+        .where(Customer.archived_at.is_(None))
+    )
     patterns = search_patterns(search)
     if patterns is not None:
         others = (Customer.city, Customer.postal_code, Customer.business_id)
         query = query.where(matches(patterns, Customer.name, *others)).order_by(
             match_rank(patterns, Customer.name), match_rank(patterns, *others)
         )
-    rows = session.scalars(query.order_by(Customer.name, Customer.id).limit(limit))
+    rows = session.execute(query.order_by(Customer.name, Customer.id).limit(limit)).tuples()
     return s.LookupPage(
-        items=[s.CustomerLookup.model_validate(row, from_attributes=True) for row in rows]
+        items=[
+            s.OrdererLookup(
+                **s.CustomerLookup.model_validate(customer, from_attributes=True).model_dump(),
+                orders_contact=s.OrdersContact(
+                    id=contact.id, name=contact.name, title=contact.title
+                )
+                if contact
+                else None,
+            )
+            for customer, contact in rows
+        ]
     )
 
 
