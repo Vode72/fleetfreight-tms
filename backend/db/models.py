@@ -3627,6 +3627,10 @@ class Leg(Base):
             initially="DEFERRED",
         ),
         CheckConstraint("from_node_id <> to_node_id", name="ck_legs_two_nodes"),
+        CheckConstraint(
+            "departed_at IS NULL OR arrived_at IS NULL OR departed_at <= arrived_at",
+            name="ck_legs_actual_times",
+        ),
         CheckConstraint(in_list("mode", TravelMode), name="ck_legs_mode"),
         CheckConstraint(in_list("purpose", LegPurpose), name="ck_legs_purpose"),
         # D63: rail carries load units without a truck.
@@ -3690,6 +3694,10 @@ class Leg(Base):
     planned_km: Mapped[Decimal | None] = mapped_column(Numeric(7, 1))
     planned_km_source: Mapped[str | None] = mapped_column(String(10))
     actual_km: Mapped[Decimal | None] = mapped_column(Numeric(7, 1))
+    # This movement's own departure and arrival. A Node's actual times cannot tell which of the
+    # legs meeting there is driven: at a driver swap one tractor leaves and another waits (D18).
+    departed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    arrived_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     # Driving only, without breaks; 0 on a ferry or a train.
     driving_minutes: Mapped[int | None] = mapped_column(Integer)
     # D61: the dolly is coupled to a leg.

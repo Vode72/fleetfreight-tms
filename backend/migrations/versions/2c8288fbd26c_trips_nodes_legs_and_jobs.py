@@ -11,9 +11,12 @@ Schema:
   orders they serve
 
 Triggers (rule 9): only a draft trip is deleted, a trip keeps its code, and a visited Node or a
-departed leg is neither deleted nor rerouted nor taken off its trip.
+driven leg is neither deleted nor rerouted nor taken off its Job or trip. A leg is realised by its
+own departure or arrival, not its Nodes': several legs may meet at one Node (a driver swap, D18).
+Until the arrival its destination may change: a stop is added on the way (a workshop).
 
-The downgrade is refused while a trip beyond a draft, a confirmed Job or a realised Node exists.
+The downgrade is refused while a trip beyond a draft, a confirmed Job or a realised Node or leg
+exists.
 
 Revision ID: 2c8288fbd26c
 Revises: e6c13b8a5f27
@@ -113,19 +116,40 @@ _TRIGGERS = (
         """,
     ),
     (
+        "nodes_realised_guard",
+        "nodes",
+        "BEFORE UPDATE",
+        "ROW",
+        """
+        BEGIN
+            IF (OLD.actual_arrival_at IS NOT NULL OR OLD.actual_departure_at IS NOT NULL)
+                AND (NEW.node_type <> OLD.node_type
+                    OR (OLD.location_id IS NOT NULL
+                        AND NEW.location_id IS DISTINCT FROM OLD.location_id))
+            THEN
+                RAISE EXCEPTION 'node % is realised: its type and place stay', OLD.id
+                    USING ERRCODE = 'restrict_violation';
+            END IF;
+            RETURN NEW;
+        END;
+        """,
+    ),
+    (
         "legs_realised_guard",
         "legs",
         "BEFORE UPDATE OR DELETE",
         "ROW",
         """
         BEGIN
-            IF (TG_OP = 'DELETE' OR NEW.from_node_id <> OLD.from_node_id
-                    OR NEW.to_node_id <> OLD.to_node_id OR NEW.mode <> OLD.mode)
-                AND (OLD.actual_km IS NOT NULL OR EXISTS (
-                    SELECT 1 FROM nodes
-                    WHERE id = OLD.from_node_id AND actual_departure_at IS NOT NULL))
+            IF (OLD.departed_at IS NOT NULL OR OLD.arrived_at IS NOT NULL
+                    OR OLD.actual_km IS NOT NULL)
+                AND (TG_OP = 'DELETE' OR NEW.from_node_id <> OLD.from_node_id
+                    OR NEW.mode <> OLD.mode
+                    OR (NEW.to_node_id <> OLD.to_node_id
+                        AND (OLD.arrived_at IS NOT NULL OR OLD.actual_km IS NOT NULL))
+                    OR (OLD.job_id IS NOT NULL AND NEW.job_id IS DISTINCT FROM OLD.job_id))
             THEN
-                RAISE EXCEPTION 'leg % is realised: it is neither deleted nor rerouted', OLD.id
+                RAISE EXCEPTION 'leg % is realised: it keeps its route and its Job', OLD.id
                     USING ERRCODE = 'restrict_violation';
             END IF;
             RETURN CASE WHEN TG_OP = 'DELETE' THEN OLD ELSE NEW END;
@@ -142,9 +166,9 @@ _TRIGGERS = (
             IF (TG_OP = 'DELETE' OR NEW.leg_id <> OLD.leg_id OR NEW.trip_id <> OLD.trip_id
                     OR NEW.load_unit_attached <> OLD.load_unit_attached)
                 AND EXISTS (
-                    SELECT 1 FROM legs JOIN nodes ON nodes.id = legs.from_node_id
-                    WHERE legs.id = OLD.leg_id AND (nodes.actual_departure_at IS NOT NULL
-                        OR legs.actual_km IS NOT NULL))
+                    SELECT 1 FROM legs WHERE id = OLD.leg_id
+                        AND (departed_at IS NOT NULL OR arrived_at IS NOT NULL
+                            OR actual_km IS NOT NULL))
             THEN
                 RAISE EXCEPTION 'leg % is realised and stays on trip %', OLD.leg_id, OLD.trip_id
                     USING ERRCODE = 'restrict_violation';
@@ -152,6 +176,21 @@ _TRIGGERS = (
             RETURN CASE WHEN TG_OP = 'DELETE' THEN OLD ELSE NEW END;
         END;
         """,
+    ),
+    *(
+        (
+            f"{table}_no_truncate",
+            table,
+            "BEFORE TRUNCATE",
+            "STATEMENT",
+            f"""
+            BEGIN
+                RAISE EXCEPTION '{table} is not truncated: realised rows are never removed'
+                    USING ERRCODE = 'restrict_violation';
+            END;
+            """,
+        )
+        for table in ("nodes", "legs", "leg_trips")
     ),
 )
 
@@ -187,6 +226,11 @@ def _refuse_downgrade_with_data() -> None:
             IF EXISTS (SELECT 1 FROM nodes WHERE actual_arrival_at IS NOT NULL
                 OR actual_departure_at IS NOT NULL) THEN
                 RAISE EXCEPTION 'downgrade refused: realised nodes exist'
+                    USING ERRCODE = 'restrict_violation';
+            END IF;
+            IF EXISTS (SELECT 1 FROM legs WHERE departed_at IS NOT NULL
+                OR arrived_at IS NOT NULL OR actual_km IS NOT NULL) THEN
+                RAISE EXCEPTION 'downgrade refused: realised legs exist'
                     USING ERRCODE = 'restrict_violation';
             END IF;
         END
@@ -415,6 +459,8 @@ def upgrade() -> None:
         sa.Column("planned_km", sa.Numeric(precision=7, scale=1), nullable=True),
         sa.Column("planned_km_source", sa.String(length=10), nullable=True),
         sa.Column("actual_km", sa.Numeric(precision=7, scale=1), nullable=True),
+        sa.Column("departed_at", sa.DateTime(timezone=True), nullable=True),
+        sa.Column("arrived_at", sa.DateTime(timezone=True), nullable=True),
         sa.Column("driving_minutes", sa.Integer(), nullable=True),
         sa.Column("dolly_id", sa.UUID(), nullable=True),
         sa.Column("via_location_id", sa.UUID(), nullable=True),
@@ -460,6 +506,10 @@ def upgrade() -> None:
         sa.CheckConstraint(
             "(planned_km IS NULL) = (planned_km_source IS NULL) AND (planned_km IS NULL OR planned_km >= 0) AND (actual_km IS NULL OR actual_km >= 0)",
             name="ck_legs_km",
+        ),
+        sa.CheckConstraint(
+            "departed_at IS NULL OR arrived_at IS NULL OR departed_at <= arrived_at",
+            name="ck_legs_actual_times",
         ),
         sa.CheckConstraint("from_node_id <> to_node_id", name="ck_legs_two_nodes"),
         sa.ForeignKeyConstraint(

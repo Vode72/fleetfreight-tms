@@ -75,6 +75,7 @@ Ylin rivi, jonka tila ei ole Tehty, on seuraava työ. Tilat: Jonossa · Työn al
 
 | # | Asia | Milloin tarvitaan |
 |---|---|---|
+| D50, D54 | Tripin ainoa order perutaan, kun trippi on jo käynnissä tyhjänä: korvataanko se sisäisellä siirto-orderilla vai jääkö peruttu order kulujen kohteeksi (`vaihe-2.md`) | Ennen 2C-2b:tä |
 | D102 | Peruutusmaksun laskutus | Ennen tilakoneita |
 | D101 | Karttanäkymä Ordereille ja Tripeille | Ennen vaihetta 4 |
 | D115 | Käyttöliittymätarkennukset yhtenä päätöksenä (ideapankin D115-merkinnät) | Ennen vaihetta 4 |

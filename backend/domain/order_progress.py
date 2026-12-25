@@ -10,6 +10,9 @@ is derived from all the order's trips and handling events, not copied from one t
   not stop an order that is not loaded yet from being cancelled (D50);
 - delivered: the final delivery is recorded (the last IOD); unloading at a terminal is not.
 
+Places are compared as given: a caller that uses sub-locations passes the place both trips share.
+An order that travels in two parts at once is split into two orders first (D22).
+
 A reversed event (rule 9) moves the order back the same way.
 """
 

@@ -161,8 +161,9 @@ def test_the_code_exists_from_the_first_confirmation_d146(test_engine: Engine) -
     _refused(test_engine, "is not deleted", "DELETE FROM trips WHERE id = :i", i=trip)
 
 
-def test_trips_are_never_truncated(test_engine: Engine) -> None:
-    _refused(test_engine, "not truncated", "TRUNCATE trips CASCADE")
+def test_trip_tables_are_never_truncated(test_engine: Engine) -> None:
+    for table in ("trips", "nodes", "legs", "leg_trips"):
+        _refused(test_engine, "not truncated", f"TRUNCATE {table} CASCADE")
 
 
 def test_a_trip_and_its_round_trip_share_the_load_unit(test_engine: Engine) -> None:
@@ -350,24 +351,87 @@ def test_a_combination_shares_the_leg_and_a_cross_dock_the_node(test_engine: Eng
     _violates("uq_order_nodes_node_id_sequence", handle, trailer_trip, "remain", 2)
 
 
-def test_realised_nodes_and_legs_stay_rule_9(test_engine: Engine) -> None:
+def test_a_driven_leg_stays_rule_9(test_engine: Engine) -> None:
     a, b, c = (_node(test_engine) for _ in range(3))
     trip = _insert(test_engine, "trips", status="draft")
-    done, ahead = _leg(test_engine, a, b), _leg(test_engine, b, c)
+    jobs = [_insert(test_engine, "jobs", status="open") for _ in range(2)]
+    done = _leg(test_engine, a, b, job_id=jobs[0], job_sequence=1)
+    # driver 2 waits at the same Node: this leg is not driven yet (D18)
+    ahead = _leg(test_engine, b, c, job_id=jobs[1], job_sequence=1)
     _join(test_engine, done, trip, 1)
     _join(test_engine, ahead, trip, 2)
     with test_engine.begin() as conn:
-        conn.execute(text("UPDATE nodes SET actual_departure_at = now() WHERE id = :i"), {"i": a})
+        # only the arrival was reported, and tractor 1 has already left the Node
+        conn.execute(text("UPDATE legs SET arrived_at = now() WHERE id = :i"), {"i": done})
+        conn.execute(text("UPDATE nodes SET actual_departure_at = now() WHERE id = :i"), {"i": b})
     stays = "is realised"
-    _refused(test_engine, stays, "DELETE FROM nodes WHERE id = :i", i=a)
     _refused(test_engine, stays, "DELETE FROM leg_trips WHERE leg_id = :i", i=done)
     _refused(test_engine, stays, "DELETE FROM legs WHERE id = :i", i=done)
-    _refused(test_engine, stays, "UPDATE legs SET to_node_id = :c WHERE id = :i", i=done, c=c)
+    for change in (
+        "to_node_id = :c",
+        "from_node_id = :c",
+        "mode = 'ferry'",
+        "job_id = :j",
+        "job_id = NULL, job_sequence = NULL",
+    ):
+        params = {k: v for k, v in {"c": c, "j": jobs[1]}.items() if f":{k}" in change}
+        _refused(test_engine, stays, f"UPDATE legs SET {change} WHERE id = :i", i=done, **params)
+    _refused(
+        test_engine,
+        stays,
+        "UPDATE leg_trips SET load_unit_attached = false WHERE leg_id = :i",
+        i=done,
+    )
     with test_engine.begin() as conn:
         # its km may still come in, and the leg ahead may be replanned
         conn.execute(text("UPDATE legs SET actual_km = 81.2 WHERE id = :i"), {"i": done})
         conn.execute(text("DELETE FROM leg_trips WHERE leg_id = :i"), {"i": ahead})
         conn.execute(text("DELETE FROM legs WHERE id = :i"), {"i": ahead})
+    _violates(
+        "ck_legs_actual_times",
+        _leg,
+        test_engine,
+        b,
+        c,
+        departed_at=NOW,
+        arrived_at=NOW.replace(hour=7),
+    )
+
+
+def test_a_stop_is_added_to_a_leg_under_way(test_engine: Engine) -> None:
+    a, workshop, b = (_node(test_engine) for _ in range(3))
+    leg = _leg(test_engine, a, b, departed_at=NOW)
+    with test_engine.begin() as conn:
+        conn.execute(
+            text("UPDATE legs SET to_node_id = :w WHERE id = :i"), {"w": workshop, "i": leg}
+        )
+    _leg(test_engine, workshop, b)
+    _refused(
+        test_engine, "is realised", "UPDATE legs SET from_node_id = :b WHERE id = :i", i=leg, b=b
+    )
+
+
+def test_a_leg_driven_without_a_job_gets_it_afterwards(test_engine: Engine) -> None:
+    leg = _leg(test_engine, _node(test_engine), _node(test_engine), departed_at=NOW)
+    job = _insert(test_engine, "jobs", status="open")
+    with test_engine.begin() as conn:
+        conn.execute(
+            text("UPDATE legs SET job_id = :j, job_sequence = 1 WHERE id = :i"),
+            {"j": job, "i": leg},
+        )
+
+
+def test_a_visited_node_keeps_its_place_and_type(test_engine: Engine) -> None:
+    here, there = _location(test_engine, "Demo Here"), _location(test_engine, "Demo There")
+    node = _node(test_engine, here, actual_arrival_at=NOW)
+    stays = "is realised"
+    _refused(test_engine, stays, "DELETE FROM nodes WHERE id = :i", i=node)
+    _refused(test_engine, stays, "UPDATE nodes SET location_id = :l WHERE id = :i", i=node, l=there)
+    _refused(test_engine, stays, "UPDATE nodes SET node_type = 'unloading' WHERE id = :i", i=node)
+    with test_engine.begin() as conn:
+        conn.execute(
+            text("UPDATE nodes SET actual_departure_at = now() WHERE id = :i"), {"i": node}
+        )
 
 
 # --- the code series

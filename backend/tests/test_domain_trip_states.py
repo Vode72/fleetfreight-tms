@@ -84,14 +84,14 @@ def test_every_job_transition(current: JobStatus, target: JobStatus) -> None:
 
 def test_planning_needs_an_order_a_whole_chain_and_a_load_unit() -> None:
     assert planning_blocks(
-        orders=0, legs=0, chain_ok=True, has_load_unit=False, tractor_transfer=False
+        orders=0, legs=0, chain_ok=True, load_ok=True, has_load_unit=False, tractor_transfer=False
     ) == (PlanningBlock.NO_ORDER, PlanningBlock.NO_LEGS, PlanningBlock.LOAD_UNIT_MISSING)
     assert planning_blocks(
-        orders=1, legs=2, chain_ok=False, has_load_unit=True, tractor_transfer=False
-    ) == (PlanningBlock.BROKEN_CHAIN,)
+        orders=1, legs=2, chain_ok=False, load_ok=False, has_load_unit=True, tractor_transfer=False
+    ) == (PlanningBlock.BROKEN_CHAIN, PlanningBlock.BROKEN_LOAD)
     # only a tractor transfer goes without a load unit
     assert not planning_blocks(
-        orders=1, legs=1, chain_ok=True, has_load_unit=False, tractor_transfer=True
+        orders=1, legs=1, chain_ok=True, load_ok=True, has_load_unit=False, tractor_transfer=True
     )
     assert trip_states.plan(T.DRAFT, ()) is T.PLANNED
     with pytest.raises(PlanningBlocked):

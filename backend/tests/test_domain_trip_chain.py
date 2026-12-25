@@ -82,6 +82,46 @@ def test_broken_chains_are_named_by_their_leg() -> None:
     assert [p.code for p in job_chain_problems([_leg("a>b"), _leg("c>d")])] == [C.TRUCK_GAP]
 
 
+def test_solo_drives_of_two_jobs_join_and_must_lead_to_the_load_unit() -> None:
+    def codes(*legs: ChainLeg) -> list[tuple[ChainProblemCode, Hashable]]:
+        return [(p.code, p.leg_id) for p in trip_chain_problems(legs)]
+
+    def solo(ends: str, job: str | None) -> ChainLeg:
+        return _leg(ends, job=job, attached=False)
+
+    # the tractor changes on the way to the load unit, or only one solo leg has its Job yet
+    assert codes(solo("a>b", "J1"), solo("b>c", "J2"), _leg("c>d", job="J2")) == []
+    assert codes(solo("a>b", None), solo("b>c", "J2"), _leg("c>d", job="J2")) == []
+    # a driver swap: tractor 1 leaves home, tractor 2 comes from elsewhere
+    swap = [_leg("a>b"), solo("b>home", "J1"), solo("base>b", "J2"), _leg("b>c", job="J2")]
+    assert codes(*swap) == []
+    # tractor 2 may already be on its way during the crossing
+    crossing = [EXPORT[4], EXPORT[3]]
+    assert codes(*EXPORT[:3], *crossing, *EXPORT[5:]) == []
+    # no Job yet, or cancelled Jobs: still two tractors
+    assert codes(_leg("a>b"), solo("b>home", None), solo("base>b", None), _leg("b>c")) == []
+    # driving away from the load unit does not fetch it
+    assert codes(solo("c>a", "J1"), _leg("c>d")) == [(C.SOLO_NOT_CONNECTED, "c>a")]
+    assert codes(_leg("c>d"), solo("x>d", "J1")) == [(C.SOLO_NOT_CONNECTED, "x>d")]
+
+
+def test_a_tractor_transfer_is_one_line_over_its_jobs() -> None:
+    legs = [_leg("a>b", attached=False), _leg("x>y", job="J2", attached=False)]
+    assert [(p.code, p.leg_id) for p in trip_chain_problems(legs)] == [(C.TRUCK_GAP, "x>y")]
+
+
+def test_the_order_of_a_tractor_transfer_is_handled_along_the_tractors_line() -> None:
+    legs = [_leg("a>b", attached=False), _leg("b>c", attached=False)]
+    result = orders_on_board(legs, [Handling("O", "a", LOAD), Handling("O", "c", UNLOAD)])
+    assert result.problems == ()
+
+
+def test_an_order_for_a_wash_is_loaded_and_unloaded_at_the_wash() -> None:
+    legs = [_leg("yard>wash"), _leg("wash>yard")]
+    result = orders_on_board(legs, [Handling("O", "wash", LOAD), Handling("O", "wash", UNLOAD)])
+    assert result.problems == () and not any(result.by_leg.values())
+
+
 def test_a_tractor_transfer_has_no_load_unit_at_all() -> None:
     legs = [_leg("a>b", attached=False), _leg("b>c", attached=False)]
     assert is_tractor_transfer(legs) and trip_chain_problems(legs) == []

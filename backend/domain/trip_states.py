@@ -42,6 +42,8 @@ class PlanningBlock(StrEnum):
     NO_ORDER = "no_order"  # every trip has an order (D54)
     NO_LEGS = "no_legs"
     BROKEN_CHAIN = "broken_chain"
+    # an order is unloaded without being loaded, or never unloaded (trip_chain.orders_on_board)
+    BROKEN_LOAD = "broken_load"
     LOAD_UNIT_MISSING = "load_unit_missing"  # allowed only in a draft and a tractor transfer (D52)
 
 
@@ -107,7 +109,13 @@ def assigns_trip_code(current: TripStatus, target: TripStatus) -> bool:
 
 
 def planning_blocks(
-    *, orders: int, legs: int, chain_ok: bool, has_load_unit: bool, tractor_transfer: bool
+    *,
+    orders: int,
+    legs: int,
+    chain_ok: bool,
+    load_ok: bool,
+    has_load_unit: bool,
+    tractor_transfer: bool,
 ) -> tuple[PlanningBlock, ...]:
     """What stops draft -> planned. A tractor transfer is a trip whose every leg is driven
     without a load unit; only it may be planned without one (chapter 3, `trips`)."""
@@ -118,6 +126,8 @@ def planning_blocks(
         blocks.append(PlanningBlock.NO_LEGS)
     elif not chain_ok:
         blocks.append(PlanningBlock.BROKEN_CHAIN)
+    if orders and legs and not load_ok:
+        blocks.append(PlanningBlock.BROKEN_LOAD)
     if not has_load_unit and not (tractor_transfer and legs > 0):
         blocks.append(PlanningBlock.LOAD_UNIT_MISSING)
     return tuple(blocks)

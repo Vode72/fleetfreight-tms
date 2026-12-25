@@ -3,14 +3,14 @@
 A trip follows its load unit (D14), but its legs are not always one line: when a trailer comes
 off a ferry and tractor 2 drives to the port to fetch it, that solo leg belongs to the same trip
 (D17). So continuity is checked twice: the legs with the load unit form one line, and each Job's
-legs form their own (a Job may span several trips). Every solo stretch of a trip must touch the
-load unit's line.
+legs form their own (a Job may span several trips). Every solo stretch of a trip must end where the
+load unit is fetched or start where it was left.
 """
 
 from collections.abc import Hashable, Iterable, Sequence
 from dataclasses import dataclass
 from enum import StrEnum
-from itertools import groupby, pairwise
+from itertools import pairwise
 
 from domain.trip_vocabulary import OrderAction, TravelMode
 
@@ -70,18 +70,36 @@ def trip_chain_problems(legs: Sequence[ChainLeg]) -> list[ChainProblem]:
         if leg.mode is not TravelMode.ROAD and not leg.load_unit_attached and leg.job_id is None:
             problems.append(ChainProblem(ChainProblemCode.NOTHING_CARRIED, leg.leg_id))
 
-    unit_nodes = {node for leg in with_unit for node in (leg.from_node, leg.to_node)}
-    solo_runs = [
-        list(run)
-        for (attached, _job), run in groupby(legs, key=lambda x: (x.load_unit_attached, x.job_id))
-        if not attached
-    ]
-    for run in solo_runs:
-        problems.extend(_gaps(run, ChainProblemCode.TRUCK_GAP))
-        # A tractor transfer (no load unit at all) has nothing to connect to.
-        if unit_nodes and not {run[0].from_node, run[-1].to_node} & unit_nodes:
-            problems.append(ChainProblem(ChainProblemCode.SOLO_NOT_CONNECTED, run[0].leg_id))
+    if not with_unit:  # a tractor transfer: the tractor itself makes one line
+        return problems + _gaps(legs, ChainProblemCode.TRUCK_GAP)
+    for run in _solo_runs(legs):
+        problems.extend(_gaps([leg for _, leg in run], ChainProblemCode.TRUCK_GAP))
+        (first, start), (last, end) = run[0], run[-1]
+        leaves = any(x.load_unit_attached and x.to_node == start.from_node for x in legs[:first])
+        fetches = any(x.load_unit_attached and x.from_node == end.to_node for x in legs[last + 1 :])
+        if not leaves and not fetches:
+            problems.append(ChainProblem(ChainProblemCode.SOLO_NOT_CONNECTED, start.leg_id))
     return problems
+
+
+def _solo_runs(legs: Sequence[ChainLeg]) -> list[list[tuple[int, ChainLeg]]]:
+    """Consecutive legs without the load unit, with their index. Two tractors' drives follow each
+    other as one run when they meet, and are two runs when the next one starts elsewhere; only a
+    gap within one Job is an error, because legs without a Job may belong to different tractors."""
+    runs: list[list[tuple[int, ChainLeg]]] = []
+    for index, leg in enumerate(legs):
+        if leg.load_unit_attached:
+            continue
+        if runs:
+            last_index, last = runs[-1][-1]
+            if last_index == index - 1 and (
+                last.to_node == leg.from_node
+                or (last.job_id is not None and last.job_id == leg.job_id)
+            ):
+                runs[-1].append((index, leg))
+                continue
+        runs.append([(index, leg)])
+    return runs
 
 
 def is_tractor_transfer(legs: Sequence[ChainLeg]) -> bool:
@@ -123,7 +141,8 @@ class OnBoard:
 
 def orders_on_board(legs: Sequence[ChainLeg], handlings: Iterable[Handling]) -> OnBoard:
     """Walk the load unit's line and apply every Node's handlings before leaving it."""
-    line = [leg for leg in legs if leg.load_unit_attached]
+    # a tractor transfer has no load unit: its order is handled along the tractor's own line
+    line = legs if is_tractor_transfer(legs) else [x for x in legs if x.load_unit_attached]
     at_node: dict[Hashable, list[Handling]] = {}
     for handling in handlings:
         at_node.setdefault(handling.node_id, []).append(handling)
