@@ -2320,3 +2320,21 @@ def test_a_demo_order_without_an_active_department_is_left_as_a_draft(test_engin
         " FROM orders WHERE customer_reference = 'DEMO-REF-1007'",
     ) == [("draft", None, None, None, None)]
     assert _run(test_engine) == {}
+
+
+def test_a_replaced_primary_contact_keeps_its_place(test_engine: Engine) -> None:
+    """D150: a seeded contact renamed in the application is seeded again, but not as primary."""
+    _run(test_engine)
+    with test_engine.begin() as conn:
+        conn.execute(
+            text("UPDATE contacts SET name = 'Demo Renamed' WHERE name = 'Demo Contact Laine'")
+        )
+    _run(test_engine)
+    with test_engine.connect() as conn:
+        rows = conn.execute(
+            text(
+                "SELECT name, is_primary FROM contacts"
+                " WHERE name IN ('Demo Renamed', 'Demo Contact Laine') ORDER BY name"
+            )
+        ).all()
+    assert [tuple(r) for r in rows] == [("Demo Contact Laine", False), ("Demo Renamed", True)]

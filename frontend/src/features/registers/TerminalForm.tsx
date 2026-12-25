@@ -320,8 +320,12 @@ export function TerminalForm({
                 }}
               />
             ))}
+            {terminalId && (
+              <div className="edit-wide">
+                <ContactsSection subject={{ location_id: terminalId }} />
+              </div>
+            )}
           </div>
-          {terminalId && <ContactsSection subject={{ location_id: terminalId }} />}
           <FormFooter error={formError} busy={busy} onCancel={onClose} />
         </form>
       )}

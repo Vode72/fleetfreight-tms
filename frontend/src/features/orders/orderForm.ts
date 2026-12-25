@@ -137,6 +137,8 @@ export interface ContactChoice {
   id: string;
   name: string;
   archived: boolean;
+  /** Told when the contact was just searched or added. */
+  role?: Schemas["ContactRole"];
 }
 
 /** "Demo Laine (Coordinator)". */

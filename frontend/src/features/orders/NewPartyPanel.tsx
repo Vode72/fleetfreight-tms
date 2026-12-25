@@ -90,7 +90,7 @@ export function NewPartyPanel({ request, onClose }: { request: NewParty; onClose
         customerId={request.customerId}
         name={request.name}
         onSaved={(row) => {
-          request.onChosen({ id: row.id, name: contactName(row), archived: false });
+          request.onChosen({ id: row.id, name: contactName(row), archived: false, role: row.role });
           onClose();
         }}
         onClose={onClose}

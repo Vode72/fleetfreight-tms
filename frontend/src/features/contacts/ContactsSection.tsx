@@ -38,8 +38,6 @@ export function ContactsSection({ subject }: { subject: ContactSubject }) {
         setLoadFailed(data === null);
         if (!data) return;
         setList(data);
-        // The button that was pressed may be gone with its row.
-        if (refreshKey > 0 && document.activeElement === document.body) sectionRef.current?.focus();
       })
       .catch(() => {
         if (!controller.signal.aborted) setLoadFailed(true);
@@ -48,6 +46,12 @@ export function ContactsSection({ subject }: { subject: ContactSubject }) {
       controller.abort();
     };
   }, [subjectKey, includeArchived, refreshKey]);
+
+  // After a change the button that was pressed may be gone with its row: the focus stays here.
+  const changed = refreshKey > 0;
+  useEffect(() => {
+    if (changed && document.activeElement === document.body) sectionRef.current?.focus();
+  }, [changed, list]);
 
   const refresh = () => {
     setOpen(null);
@@ -67,7 +71,11 @@ export function ContactsSection({ subject }: { subject: ContactSubject }) {
         body: { is_primary: true },
       });
       if (result.data) refresh();
-      else setError(saveFailure(result.response.status, result.error).message);
+      else {
+        setError(saveFailure(result.response.status, result.error).message);
+        // Someone else may have changed the row meanwhile.
+        setRefreshKey((n) => n + 1);
+      }
     } catch {
       setError("registers.errors.saveFailed");
     }
@@ -75,7 +83,17 @@ export function ContactsSection({ subject }: { subject: ContactSubject }) {
   };
 
   return (
-    <section ref={sectionRef} className="contacts" aria-labelledby={titleId} tabIndex={-1}>
+    <section
+      ref={sectionRef}
+      className="contacts"
+      aria-labelledby={titleId}
+      tabIndex={-1}
+      onKeyDown={(event) => {
+        // Enter on the check box would save the form the section stands in.
+        const target = event.target as HTMLElement;
+        if (event.key === "Enter" && target.tagName === "INPUT" && sectionRef.current?.contains(target)) event.preventDefault();
+      }}
+    >
       <h3 id={titleId}>{t("contacts.title")}</h3>
       {loadFailed && (
         <p role="alert" className="register-error">

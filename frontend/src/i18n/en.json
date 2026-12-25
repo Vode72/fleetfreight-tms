@@ -425,7 +425,7 @@
       "billingAddress": "Give a billing address (or post office box) and a city, or leave all billing address fields empty.",
       "phone": "Digits, spaces and hyphens, e.g. +999 100 0101",
       "email": "Check the address, e.g. name@company.example.com",
-      "subjectArchived": "The contacts of an archived row are only read. Restore the row first."
+      "subjectArchived": "The contacts of an archived row cannot be edited. Restore the row first."
     },
     "modelCode": {
       "FB": "FB – Thermo Box",
@@ -1331,7 +1331,7 @@
       "language": "Language"
     },
     "nameHint": "A function is fine too when the address is shared, e.g. Dispatch.",
-    "languageHint": "Language of messages to this person.",
+    "languageHint": "The contact's preferred language.",
     "phoneHint": "With the country code, e.g. +999 100 0101.",
     "role": {
       "orders": "Orders",
@@ -1355,6 +1355,7 @@
     },
     "missingRow": "Missing: {{fields}}",
     "missingForm": "Missing: {{fields}}. You can still save and add the rest later.",
-    "savedAtOnce": "Changes to contacts are saved at once."
+    "savedAtOnce": "Changes to contacts are saved at once.",
+    "leavesRole": "No longer the primary contact for {{role}}. Choose a new one if needed."
   }
 }

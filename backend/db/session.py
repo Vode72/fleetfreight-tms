@@ -15,8 +15,12 @@ def make_engine(
 ) -> Engine:
     # pool_pre_ping drops dead connections instead of failing the next request. connect_timeout
     # bounds each connection attempt, so an unreachable database fails fast instead of stalling.
+    # hide_parameters keeps the values (names, phone numbers) out of error messages and logs.
     return create_engine(
-        url, pool_pre_ping=True, connect_args={"connect_timeout": connect_timeout_seconds}
+        url,
+        pool_pre_ping=True,
+        hide_parameters=True,
+        connect_args={"connect_timeout": connect_timeout_seconds},
     )
 
 

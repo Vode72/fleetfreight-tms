@@ -947,8 +947,9 @@ export interface paths {
         };
         /**
          * Lookup Contacts
-         * @description The customer's active contacts (D123), the primary ones first; in a search the best name
-         *     matches first (D138). A viewer does not get phone numbers and email addresses (D150).
+         * @description The customer's active contacts (D123), those for orders first and the primary ones first in
+         *     them; in a search the best name matches first (D138). A viewer does not get phone numbers
+         *     and email addresses (D150).
          */
         get: operations["lookup_contacts_lookups_contacts_get"];
         put?: never;

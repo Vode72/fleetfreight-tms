@@ -60,7 +60,7 @@ function searchContacts(customerId: string) {
       signal,
     });
     if (error) throw new Error("lookup failed");
-    return data.items.map((c) => ({ id: c.id, name: contactName(c), archived: false }));
+    return data.items.map((c) => ({ id: c.id, name: contactName(c), archived: false, role: c.role }));
   };
 }
 
@@ -313,6 +313,7 @@ export function OrderFormSections({
               minSearch={0}
               searchKey={form.customer.id}
               search={searchContacts(form.customer.id)}
+              describe={(c) => (c.role ? t(`contacts.role.${c.role}`) : null)}
               onChange={(c) => {
                 set({ contact: c });
               }}

@@ -34,8 +34,11 @@ _BY_COUNTRY = {
     "UA": "uk",
 }
 
+# Offered as well, though no country above suggests them.
+_OTHERS = ("bs", "is", "mk", "ru", "sq", "sr", "tr")
+
 # The languages a form offers, in alphabetical order of the code.
-MESSAGE_LANGUAGES: tuple[str, ...] = tuple(sorted(set(_BY_COUNTRY.values())))
+MESSAGE_LANGUAGES: tuple[str, ...] = tuple(sorted({*_BY_COUNTRY.values(), *_OTHERS}))
 
 
 def usual_language(country: str | None) -> str | None:

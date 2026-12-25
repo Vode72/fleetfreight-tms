@@ -101,6 +101,31 @@ describe("contacts (D150)", () => {
     expect(form).toHaveTextContent("Replaces Demo Contact 1 as the primary contact.");
   });
 
+  it("tells what a new role does to the primary mark", async () => {
+    const backend = setup([contact(1, { is_primary: true }), contact(2, { role: "orders", is_primary: true })]);
+    const panel = await openCarrier(backend);
+    await userEvent.click(await within(panel).findByRole("button", { name: "Edit Demo Contact 1" }));
+    const form = await screen.findByRole("dialog", { name: c.edit });
+    const primary = within(form).getByRole("checkbox", { name: c.primaryChoice });
+    const role = within(form).getByLabelText(new RegExp(c.fields.role));
+    expect(primary).toBeChecked();
+    await userEvent.selectOptions(role, "orders"); // has a primary contact already
+    expect(primary).not.toBeChecked();
+    expect(form).toHaveTextContent("No longer the primary contact for Dispatch.");
+    await userEvent.selectOptions(role, "customs"); // the first one there
+    expect(primary).toBeChecked();
+  });
+
+  it("reads the list again when a choice was refused", async () => {
+    const row = contact(1);
+    const backend = setup([row]);
+    backend.routes[`PATCH /contacts/${row.id}`] = () => json({ detail: "row_archived" }, 409);
+    const panel = await openCarrier(backend);
+    await userEvent.click(await within(panel).findByRole("button", { name: "Make primary: Demo Contact 1" }));
+    expect(await within(panel).findByRole("alert")).toHaveTextContent(en.registers.errors.rowArchived);
+    expect(backend.callsTo("GET", CARRIERS)).toHaveLength(2);
+  });
+
   it("sends only the changed fields and shows the server's field errors", async () => {
     const row = contact(1);
     const backend = setup([row]);
@@ -129,12 +154,18 @@ describe("contacts (D150)", () => {
       expect(backend.callsTo("GET", CARRIERS)).toHaveLength(2);
     });
     expect(sent(backend, "PATCH", `/contacts/${row.id}`)).toEqual({ is_primary: true });
+    // the archived row leaves the list, and the focus stays in the section
+    backend.routes["GET /contacts"] = () => json({ items: [], can_edit: true, suggested_language: "de", languages: ["de"] });
     await userEvent.click(within(panel).getByRole("button", { name: "Archive Demo Contact 1" }));
     const question = await screen.findByRole("alertdialog");
     expect(question).toHaveTextContent(en.registers.archive.archiveContactText);
     await userEvent.click(within(question).getByRole("button", { name: en.registers.archive.archive }));
     await waitFor(() => {
       expect(backend.callsTo("GET", CARRIERS)).toHaveLength(3);
+    });
+    expect(await within(panel).findByText(c.empty)).toBeInTheDocument();
+    await waitFor(() => {
+      expect(within(panel).getByRole("region", { name: c.title })).toHaveFocus();
     });
   });
 
@@ -146,6 +177,18 @@ describe("contacts (D150)", () => {
     expect(row).not.toHaveTextContent("Missing");
     expect(within(row).queryByRole("button")).not.toBeInTheDocument();
     expect(within(panel).queryByRole("button", { name: c.add })).not.toBeInTheDocument();
+  });
+
+  it("lets a viewer read a terminal's contacts", async () => {
+    const backend = setup([contact(1, { phone: null, email: null, contact_details_visible: false })], USERS.viewer, false);
+    const terminal = { id: TERMINAL, name: "Demo Terminal", city: null, country: "FI", loading_docks: 4, cold_storage: false, temperature_min: null, temperature_max: null, reefer_plug_count: null, has_coordinates: false, archived_at: null };
+    backend.routes["GET /terminals"] = () => json({ items: [terminal], total: 1, limit: 50, offset: 0 });
+    await renderApp("/registers", { backend });
+    await userEvent.click(await screen.findByRole("tab", { name: en.registers.tabs.terminals }));
+    expect(screen.queryByRole("button", { name: "Edit Demo Terminal" })).not.toBeInTheDocument();
+    await userEvent.click(await screen.findByRole("button", { name: "Contacts: Demo Terminal" }));
+    const panel = await screen.findByRole("dialog", { name: "Demo Terminal" });
+    expect(await within(panel).findByText("Demo Contact 1")).toBeInTheDocument();
   });
 
   it("saves a contact over the terminal form without saving the form", async () => {

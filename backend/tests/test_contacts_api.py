@@ -4,6 +4,7 @@ log without personal data; and the carrier list."""
 import json
 import uuid
 from collections.abc import Callable
+from concurrent.futures import ThreadPoolExecutor
 from typing import Any
 
 import pytest
@@ -151,6 +152,20 @@ def test_one_primary_contact_per_role(
     assert _primary(client, customer) == {"invoicing": "Demo Third"}
 
 
+def test_two_choices_at_once_leave_one_primary(
+    client: TestClient, planner: User, test_engine: Engine
+) -> None:
+    customer = _customer(test_engine)
+    rows = [_add(client, customer, name=f"Demo {n}") for n in range(4)]
+
+    def choose(row: dict[str, Any]) -> int:
+        return client.patch(f"/contacts/{row['id']}", json={"is_primary": True}).status_code
+
+    with ThreadPoolExecutor(4) as pool:
+        assert list(pool.map(choose, rows)) == [200] * 4
+    assert len([c for c in _list(client, customer)["items"] if c["is_primary"]]) == 1
+
+
 def test_archiving_removes_the_mark_and_chooses_no_new_one(
     client: TestClient, planner: User, test_engine: Engine
 ) -> None:
@@ -177,8 +192,29 @@ def test_an_order_keeps_an_archived_contact(
     contact = _add(client, world["customer"])
     order = _create(client, _example(world, contact_id=contact["id"]))
     _ok(client.post(f"/contacts/{contact['id']}/archive"))
-    name = _ok(client.get(f"/orders/{order['id']}"))["names"]["contact"]
-    assert name == {"id": contact["id"], "name": PERSON["name"], "archived": True}
+    row = _ok(client.get(f"/orders/{order['id']}"))
+    assert row["names"]["contact"] == {
+        "id": contact["id"],
+        "name": PERSON["name"],
+        "archived": True,
+    }
+    # A former contact is named in the order's history, which has only the id.
+    body = _example(world, expected_updated_at=row["updated_at"])
+    _ok(client.put(f"/orders/{order['id']}", json=body))
+    history = _ok(client.get(f"/orders/{order['id']}/history"))
+    assert history["names"][contact["id"]] == PERSON["name"]
+
+
+def test_the_order_lookup_lists_the_contacts_for_orders_first(
+    client: TestClient, planner: User, test_engine: Engine
+) -> None:
+    customer = _customer(test_engine)
+    _add(client, customer, name="Demo A Customs", role="customs", is_primary=True)
+    _add(client, customer, name="Demo B Orders")
+    _add(client, customer, name="Demo C Orders", is_primary=True)
+    found = _ok(client.get("/lookups/contacts", params={"customer_id": str(customer)}))
+    names = [c["name"] for c in found["items"]]
+    assert names == ["Demo C Orders", "Demo B Orders", "Demo A Customs"]
 
 
 # --- roles

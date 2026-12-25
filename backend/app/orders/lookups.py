@@ -74,8 +74,9 @@ def lookup_contacts(
     search: SearchQuery = None,
     limit: LookupLimit = 20,
 ) -> s.LookupPage[s.ContactLookup]:
-    """The customer's active contacts (D123), the primary ones first; in a search the best name
-    matches first (D138). A viewer does not get phone numbers and email addresses (D150)."""
+    """The customer's active contacts (D123), those for orders first and the primary ones first in
+    them; in a search the best name matches first (D138). A viewer does not get phone numbers
+    and email addresses (D150)."""
     visible = may_see_contact_details(Role(ctx.user.role))
     query = select(Contact).where(Contact.customer_id == customer_id, Contact.archived_at.is_(None))
     if role is not None:
@@ -86,7 +87,12 @@ def lookup_contacts(
             match_rank(patterns, Contact.name)
         )
     rows = session.scalars(
-        query.order_by(Contact.is_primary.desc(), Contact.name, Contact.id).limit(limit)
+        query.order_by(
+            Contact.role != ContactRole.ORDERS.value,
+            Contact.is_primary.desc(),
+            Contact.name,
+            Contact.id,
+        ).limit(limit)
     )
     return s.LookupPage(
         items=[

@@ -69,7 +69,10 @@ export function ContactForm({
   }, [errors]);
 
   const others = list.items.filter((c) => c.role === values.role && c.id !== contact?.id && !c.archived_at);
-  const isPrimary = primaryByHand ?? (contact ? contact.is_primary : values.role !== "" && others.length === 0);
+  // In a new role the contact is suggested as primary only when it is the first one there.
+  const sameRole = contact !== null && contact.role === values.role;
+  const isPrimary = primaryByHand ?? (sameRole ? contact.is_primary : values.role !== "" && others.length === 0);
+  const leavesRole = contact?.is_primary && !sameRole ? contact.role : null;
   const replaced = isPrimary ? others.find((c) => c.is_primary) : undefined;
   const missing = missingDetails({
     phone: orNull(values.phone),
@@ -155,6 +158,9 @@ export function ContactForm({
             <div className="edit-wide">
               <CheckField label={t("contacts.primaryChoice")} checked={isPrimary} onChange={setPrimaryByHand} />
               {replaced && <p className="edit-hint contact-note">{t("contacts.replaces", { name: replaced.name })}</p>}
+              {leavesRole && (
+                <p className="edit-hint contact-note">{t("contacts.leavesRole", { role: t(`contacts.role.${leavesRole}`) })}</p>
+              )}
             </div>
             {missing.length > 0 && (
               <p className="edit-hint contact-note edit-wide">

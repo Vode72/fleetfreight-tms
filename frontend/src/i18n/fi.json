@@ -425,7 +425,7 @@
       "billingAddress": "Anna laskutusosoite (tai postilokero) ja kaupunki, tai jätä kaikki laskutusosoitteen kentät tyhjiksi.",
       "phone": "Numeroita, välejä ja yhdysmerkkejä, esim. +999 100 0101",
       "email": "Tarkista osoite, esim. nimi@yritys.example.com",
-      "subjectArchived": "Arkistoidun rivin yhteyshenkilöitä vain luetaan. Palauta rivi ensin."
+      "subjectArchived": "Arkistoidun rivin yhteyshenkilöitä ei voi muokata. Palauta rivi ensin."
     },
     "modelCode": {
       "FB": "FB – lämpökori",
@@ -1331,7 +1331,7 @@
       "language": "Kieli"
     },
     "nameHint": "Myös toiminto käy, kun osoite on yhteinen, esim. Ajojärjestely.",
-    "languageHint": "Kieli, jolla viestit lähetetään.",
+    "languageHint": "Yhteyshenkilön asiointikieli.",
     "phoneHint": "Maatunnuksen kanssa, esim. +999 100 0101.",
     "role": {
       "orders": "Tilaukset",
@@ -1355,6 +1355,7 @@
     },
     "missingRow": "Puuttuu: {{fields}}",
     "missingForm": "Puuttuu: {{fields}}. Voit silti tallentaa ja täydentää myöhemmin.",
-    "savedAtOnce": "Yhteyshenkilöiden muutokset tallentuvat heti."
+    "savedAtOnce": "Yhteyshenkilöiden muutokset tallentuvat heti.",
+    "leavesRole": "Ei ole enää ensisijainen roolissa {{role}}. Valitse tilalle tarvittaessa uusi."
   }
 }
