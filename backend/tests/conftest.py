@@ -1,5 +1,6 @@
 import os
 from collections.abc import Callable, Iterator
+from datetime import UTC, datetime
 from pathlib import Path
 
 import pytest
@@ -191,3 +192,14 @@ def clean_reference(test_engine: Engine) -> Iterator[None]:
     with test_engine.begin() as conn:
         truncate(conn, REFERENCE_TABLES)
     yield
+
+
+# Before the pickup day of the order tests' example: an order's findings must not depend on the
+# day the tests run.
+ORDER_NOW = datetime(2026, 12, 12, 10, tzinfo=UTC)
+
+
+@pytest.fixture(autouse=True)
+def _order_clock(monkeypatch: pytest.MonkeyPatch) -> None:
+    started = datetime.now(UTC)
+    monkeypatch.setattr("app.orders.router._now", lambda: ORDER_NOW + (datetime.now(UTC) - started))

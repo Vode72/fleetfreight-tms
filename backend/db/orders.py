@@ -722,7 +722,9 @@ def _links(order: Order | None) -> dict[str, uuid.UUID | None]:
     return {name: getattr(order, name) if order else None for name in names}
 
 
-def findings_for(session: Session, order: Order, data: OrderData, *, today: date) -> list[Finding]:
+def findings_for(
+    session: Session, order: Order, data: OrderData, *, today: date, now: datetime
+) -> list[Finding]:
     """Everything to show on the order: the confirmation's findings (blocking and warnings).
 
     The payer suggestion's warnings apply only while the stored payer follows it (D136, D140).
@@ -743,6 +745,7 @@ def findings_for(session: Session, order: Order, data: OrderData, *, today: date
             payer_notes=notes,
         ),
         today=today,
+        now=now,
     )
 
 
@@ -1303,7 +1306,7 @@ def confirm_order(
     current = OrderStatus(order.status)
     target = transition(current, OrderStatus.OPEN)
     data = load_order_data(session, order)
-    findings = findings_for(session, order, data, today=today)
+    findings = findings_for(session, order, data, today=today, now=now)
     blocking = blocking_findings(findings)
     if blocking:
         raise SaveBlocked(blocking)

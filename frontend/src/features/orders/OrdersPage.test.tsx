@@ -348,6 +348,26 @@ describe("orders list", () => {
     expect(await screen.findByRole("table")).toBeInTheDocument();
   });
 
+  it.each([
+    ["desktop", []],
+    ["tablet", [TABLET_QUERY]],
+    ["phone", [PHONE_QUERY, TABLET_QUERY]],
+  ])("tells what the search found when the row does not show it, at the %s width (D138)", async (_, media) => {
+    setMedia(media);
+    const backend = mockBackend();
+    backend.routes["GET /orders"] = (call) =>
+      page(
+        [
+          listItem({ match: { field: "pickup_reference", value: "12345" } }),
+          listItem({ id: "00000000-0000-4000-8000-0000000000a9", match: { field: "consignee_customer_id", value: "Demo Papier GmbH" } }),
+        ],
+        call,
+      );
+    await renderApp("/orders?q=demo", { backend });
+    expect(await screen.findByText("Loading reference: 12345")).toBeInTheDocument();
+    expect(screen.getByText("Consignee: Demo Papier GmbH")).toBeInTheDocument();
+  });
+
   it("shows cards on a phone (D81)", async () => {
     setMedia([PHONE_QUERY, TABLET_QUERY]);
     const backend = mockBackend();

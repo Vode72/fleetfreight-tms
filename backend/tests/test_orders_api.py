@@ -4,6 +4,7 @@ history, the list and the lookups."""
 import threading
 import uuid
 from collections.abc import Callable
+from datetime import UTC, datetime
 from decimal import Decimal
 from typing import Any
 
@@ -1594,6 +1595,109 @@ def test_a_search_covers_closed_orders_after_the_open_ones(
     assert ids() == [inside, word, start, exact]
     page = client.get("/orders", params={"search": "kraft", "limit": 2, "offset": 3}).json()
     assert page["total"] == 7 and [i["id"] for i in page["items"]] == found[3:5]
+
+
+def test_delivered_orders_come_between_the_open_and_the_closed_in_a_search(
+    client: TestClient, planner: User, world: dict[str, uuid.UUID], test_engine: Engine
+) -> None:
+    def order(reference: str, day: str, state: str | None = None) -> str:
+        window = {"earliest_date": day, "latest_date": day}
+        body = _example(world, customer_reference=reference, pickup=window)
+        created = _confirm(client, _create(client, body)).json()
+        if state:
+            with test_engine.begin() as connection:
+                connection.execute(
+                    text("UPDATE orders SET status = :s WHERE id = :id"),
+                    {"s": state, "id": created["id"]},
+                )
+        return str(created["id"])
+
+    invoiced = order("KRAFT", "2026-12-01", "invoiced")
+    delivered_new = order("KRAFT-2", "2026-12-03", "delivered")
+    delivered_old = order("KRAFT-1", "2026-12-02", "delivered")
+    delivered_exact = order("KRAFT", "2026-12-04", "delivered")
+    waiting = order("AKRAFT", "2026-12-14")
+    page = client.get("/orders", params={"search": "kraft"}).json()
+    assert [i["id"] for i in page["items"]] == [
+        waiting,
+        delivered_exact,
+        delivered_old,
+        delivered_new,
+        invoiced,
+    ]
+
+
+def test_a_search_tells_what_it_found_when_the_row_does_not_show_it(
+    client: TestClient, planner: User, world: dict[str, uuid.UUID]
+) -> None:
+    body = _example(
+        world,
+        customer_reference="AB-77",
+        po_number="PO 77-1",
+        pickup_reference="77",
+        delivery_reference="DEMO_9",
+    )
+    draft = _create(client, body)
+
+    def match(search: str) -> Any:
+        items = client.get("/orders", params={"search": search}).json()["items"]
+        assert len(items) == 1
+        return items[0]["match"]
+
+    # the best match, not the first field; as written, not as searched
+    assert match("77") == {"field": "pickup_reference", "value": "77"}
+    assert match("77-") == {"field": "po_number", "value": "PO 77-1"}
+    assert match("ab-77") == {"field": "customer_reference", "value": "AB-77"}
+    assert match("o_9") == {"field": "delivery_reference", "value": "DEMO_9"}
+    assert match("papier") == {"field": "consignee_customer_id", "value": "Demo Papier GmbH"}
+    # the orderer's name is on the row, also when it is the shipper too
+    assert match("demo") is None and match("paper") is None
+    items = client.get("/orders").json()["items"]
+    assert [i["match"] for i in items] == [None]
+    # nor is the reference repeated when the order code matches as well
+    _put(client, draft, customer_reference="REF-000001", po_number=None)
+    assert match("000001") == {"field": "customer_reference", "value": "REF-000001"}
+    _confirm(client, client.get(f"/orders/{draft['id']}").json())
+    assert match("000001") is None
+
+
+def test_a_search_names_a_shipper_that_is_not_the_orderer(
+    client: TestClient, planner: User, world: dict[str, uuid.UUID], test_engine: Engine
+) -> None:
+    orderer = _customer(test_engine, "Demo Forwarding Oy")
+    _create(client, _example(world, customer_id=str(orderer)))
+    items = client.get("/orders", params={"search": "demo paper"}).json()["items"]
+    assert items[0]["match"] == {"field": "shipper_customer_id", "value": "Demo Paper Oy"}
+
+
+def test_a_past_pickup_day_warns_only_before_the_confirmation(
+    client: TestClient,
+    planner: User,
+    world: dict[str, uuid.UUID],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def warned(order: dict[str, Any]) -> bool:
+        return "pickup_in_past" in {f["code"] for f in order["findings"]}
+
+    draft = _create(client, _example(world))
+    other = _create(client, _example(world, customer_reference="DEMO-REF-1002"))
+    assert not warned(draft)
+    shown = [
+        {"code": f["code"], "path": f["path"], "detail": f["detail"]} for f in draft["findings"]
+    ]
+    confirmed = _confirm(client, other).json()
+
+    # midnight passes in Helsinki after the draft was opened (22:00 UTC)
+    monkeypatch.setattr("app.orders.router._now", lambda: datetime(2026, 12, 15, 22, 1, tzinfo=UTC))
+    body = {"expected_updated_at": draft["updated_at"], "shown_warnings": shown}
+    refused = client.post(f"/orders/{draft['id']}/confirm", json=body)
+    assert refused.status_code == 409
+    assert refused.json()["detail"]["code"] == "new_warnings"
+    current = client.get(f"/orders/{draft['id']}").json()
+    assert warned(current)
+    accepted = _confirm(client, current)
+    assert accepted.status_code == 200 and not warned(accepted.json())
+    assert not warned(client.get(f"/orders/{confirmed['id']}").json())
 
 
 def test_a_search_finds_the_shipper_and_the_consignee(

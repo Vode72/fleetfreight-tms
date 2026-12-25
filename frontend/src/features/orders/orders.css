@@ -311,6 +311,22 @@
   justify-items: start;
 }
 
+/* What a search found, when the row does not show it (D138). A long reference wraps. */
+.order-match {
+  display: block;
+  min-width: 8rem;
+  max-width: 14rem;
+  font-size: var(--font-size-sm);
+  font-weight: normal;
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+
+.register-card .order-match {
+  max-width: none;
+  margin-bottom: var(--space-2);
+}
+
 .order-copy-button {
   justify-self: start;
   min-height: 2rem;

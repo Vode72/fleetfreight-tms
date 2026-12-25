@@ -622,8 +622,9 @@ export interface paths {
          * List Orders
          * @description Orders with their derived totals (D130). Without a status filter, invoiced, cancelled and
          *     rejected orders are hidden unless `include_closed`; a delivered order shows (it waits for
-         *     invoicing, D138). A search covers them too: the open orders come first, then the closed ones,
-         *     and in both the best match first. The pickup filter reads the pickup's Earliest date. The
+         *     invoicing, D138). A search covers them too: the open orders come first, then the delivered
+         *     ones, then the closed ones, and in each the best match first; `match` tells what was found
+         *     when the row does not show it. The pickup filter reads the pickup's Earliest date. The
          *     direction is derived from the countries of the places (D141): an order without both places
          *     has none.
          */
@@ -2816,6 +2817,7 @@ export interface components {
              * Format: date-time
              */
             updated_at: string;
+            match: components["schemas"]["SearchHit"] | null;
         };
         /**
          * OrderNames
@@ -3343,6 +3345,20 @@ export interface components {
          * @enum {string}
          */
         Role: "admin" | "planner" | "viewer";
+        /**
+         * SearchHit
+         * @description What a search found in an order, when the list row does not show it (D138): the order's
+         *     field, and its text (a party's name).
+         */
+        SearchHit: {
+            /**
+             * Field
+             * @enum {string}
+             */
+            field: "customer_reference" | "po_number" | "pickup_reference" | "delivery_reference" | "shipper_customer_id" | "consignee_customer_id";
+            /** Value */
+            value: string;
+        };
         /**
          * Severity
          * @enum {string}

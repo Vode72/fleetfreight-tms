@@ -1,6 +1,6 @@
 # Vaihe 2: tietomalli
 
-Tila: **käynnissä** (2A, tietomalli v1, 2B-1, 2B-2, 2B-3a, 2B-3b ja 2B-3e valmiit; 2B-3c osat 1 ja 2 tehty, osa 3 kun 2C tarvitsee; D98 tehty, D97–D100 hyväksytty 22.12.2026 (D144–D147 lisätty); rekisterinäkymät ja muokkaus (osat 1 ja 2a) yhdistetty, PR #46 ja #49–#54; turvaparkkien karttahaku (D114 osa 1) työn alla; D102, D112 ja D114 Ehdotus; tietomallin tarkennukset ennen 2C:tä D116–D120 sekä D80-, D82- ja D97-tarkennus hyväksytty 4.12.2026; tarkennukset ennen 2C-1:tä D121–D129 hyväksytty 5.12.2026, 2B-täydennys tulossa; D82:n FIX-tarkennus (myöhästyminen RISK, eri päivä BLOCKED) 5.12.2026; orderin avausnäkymä D130 ja Order-tila Luonnos D131 hyväksytty 7.12.2026; BI:n vaatimat tietomallin tarkennukset D132–D134 hyväksytty 8.12.2026; 2C-1a tehty; 2C-1b orderien API ja lastaus- ja purkuviite D138 hyväksytty ja tehty 12.12.2026, tarkennus 17.12.2026; 2C-1d:n PR 1, PR 2a-1, PR 2a-2 ja PR 2b-1 tehty, D148 ja D149 hyväksytty 23.12.2026) · Päivitetty 23.12.2026
+Tila: **käynnissä** (2A, tietomalli v1, 2B-1, 2B-2, 2B-3a, 2B-3b ja 2B-3e valmiit; 2B-3c osat 1 ja 2 tehty, osa 3 kun 2C tarvitsee; D98 tehty, D97–D100 hyväksytty 22.12.2026 (D144–D147 lisätty); rekisterinäkymät ja muokkaus (osat 1 ja 2a) yhdistetty, PR #46 ja #49–#54; turvaparkkien karttahaku (D114 osa 1) työn alla; D102, D112 ja D114 Ehdotus; tietomallin tarkennukset ennen 2C:tä D116–D120 sekä D80-, D82- ja D97-tarkennus hyväksytty 4.12.2026; tarkennukset ennen 2C-1:tä D121–D129 hyväksytty 5.12.2026, 2B-täydennys tulossa; D82:n FIX-tarkennus (myöhästyminen RISK, eri päivä BLOCKED) 5.12.2026; orderin avausnäkymä D130 ja Order-tila Luonnos D131 hyväksytty 7.12.2026; BI:n vaatimat tietomallin tarkennukset D132–D134 hyväksytty 8.12.2026; 2C-1a tehty; 2C-1b orderien API ja lastaus- ja purkuviite D138 hyväksytty ja tehty 12.12.2026, tarkennus 17.12.2026; 2C-1d:n PR 1, PR 2a-1, PR 2a-2 ja PR 2b-1 tehty, D148 ja D149 hyväksytty 23.12.2026; 2C-1d valmis 24.12.2026) · Päivitetty 25.12.2026
 
 Tavoite: koko tietomalli v1 (`suunnitelma.md` luku 3) Alembic-revisioina, tilakoneet testeineen ja
 yhdistetty demodata, jonka päälle vaiheen 4 läpimenevä polku rakennetaan. Taulut luodaan luvun 3
@@ -191,7 +191,7 @@ Tehdään ennen 2C-1:tä, koska orderit viittaavat yhteyshenkilöihin ja asiakka
   - **Oma rahtivakuutus alihankinnassa:** tarkistetaan orderin kuljetuspäiville, koska oma kuljetusliike on alihankituissa ajoissa sopimusrahdinkuljettaja ja vastaa alihankkijoistaan (CMR 3 art., sanamuoto tarkistetaan sopimustekstistä ennen toteutusta). Puuttuva tai vanhentunut → RISK, ei estoa (sääntö 8)
   - **Vakuutusmäärä:** `limit_cents` pienempi kuin suurempi seuraavista: orderin ilmoitettu arvo tai CMR:n laskennallinen vastuu (23 art., 8,33 SDR/kg bruttopainosta; SDR-kurssi IMF:ltä, kotimaassa tiekuljetussopimuslaki Finlexistä, raja-arvot tarkistetaan säädöstekstistä) → RISK, ei estoa
   - **Luottolaskenta (D122):** laskuttamattomia ovat orderit tiloissa Avoin → Toimitettu, joita ei ole laskutettu (ei tarjoustiloja, Peruttua eikä Hylättyä), ja niiden lisäksi lasketaan avoimet laskut. Arvo on sovittu hinta lisineen ilman ALV:tä; hinnaton order on OPEN, ei nolla. Laskenta tehdään orderin vahvistuksessa. Vapautettu luottorajaesto tallentaa saldon vapautushetkellä, ja esto laukeaa uudelleen vasta, kun saldo nousee sen yli. Erääntyneet laskut estoperusteena vaiheessa 6
-  - **EORI:** etuliite rajataan domainissa EU-maihin, XI:hin ja GB:hen. Yhteyshenkilön rooli `customs` lisätään jo 2C-2:ssa. Osapuolikohtainen EORI (lähettäjä, vastaanottaja, tulliselvittäjä) tehdään tullisivun yhteydessä (D48)
+  - **EORI:** etuliite rajataan domainissa EU-maihin, XI:hin ja GB:hen. Yhteyshenkilön rooli `customs` lisätään yhteyshenkilöiden ylläpidon PR:ssä (aiemmin 2C-2; Toni 25.12.2026). Osapuolikohtainen EORI (lähettäjä, vastaanottaja, tulliselvittäjä) tehdään tullisivun yhteydessä (D48)
   - **Henkilötietojen anonymisointi (ennen vaihetta 8):** pakollinen `name` korvataan muodolla "Poistettu henkilö #id", muut henkilötiedot tyhjennetään, rivi säilyy viittausten takia
 - **Yhä avoinna:** laskutusosoite kokonaan tai ei ollenkaan (domain/API-validointi); verkkolaskuosoite vaiheen 6 listaan
 - **Toteutuksen tarkennukset:** siirretyn vastuuvakuutusjakson alku on kuljetusliikerivin luontipäivä (aiempaa alkua ei ollut tallennettu); kieli-, ALV- ja EORI-muodot ovat CHECK-ehtoja, joiden kuviot ovat `domain/parties.py`:ssä ja migraatiossa samoina; puhelin ja sähköposti tarkistetaan vain domainissa ja API:ssa, ei tietokannassa (Toni 7.12.2026); oman kuljetusliikkeen tunnusten CHECK on `ck_carriers_identity_source`; ensisijaisen yhteyshenkilön yksilöllisyys koskee vain arkistoimattomia rivejä; demodatan puhelinnumerot käyttävät käyttämätöntä maatunnusta +999
@@ -325,7 +325,7 @@ Toteutussuunnitelma hyväksytty 7.12.2026 (Toni). Edellyttää 2B-täydennystä 
   - **Incoterms maksajan perusteena (D140, Toni 20.12.2026):** `incoterm_code`, `incoterm_place` ja `incoterm_version` (2020) orderille, tallennettu rahtiehto poistettu (johdetaan Incotermistä); `payer_source` incoterm / order_rule / manual; Toimitusehto Perustiedoissa ja maksajaehdotuksen peruste havaintopaneelissa
   - **D140:n tarkennukset (Toni 21.12.2026):** rahtiehto johdetaan lopullisesta maksajasta (prepaid / collect / third_party); tarkista-löydös vain kolmannelle osapuolelle tilaajana; varoitus arkistoidusta ehdotetusta maksajasta; asiakkaan esto kertoo roolin ("Maksajalla luottorajaesto")
   - **PR #69:n avoimet kohdat (Toni 21.12.2026):** Tarkista maksaja aina kolmannelle osapuolelle tilaajana, myös Incotermillä; puuttuvalla osapuolella ei third partya eikä Tarkista-löydöstä (prepaid ja collect säilyvät); lomakkeen ennuste tunnistaa sisäisen orderin (`own_company`); arkistoitu maksaja varoittaa myös käsin valittuna
-- **2C-1d keikan avauksen täydennys (D141–D143, D99; Toni 22.12.2026):**
+- **2C-1d keikan avauksen täydennys (valmis 24.12.2026; D141–D143, D99; Toni 22.12.2026):**
   - **PR 1 (tämä osa tehty):**
     - **Migraatio `c4d81f6e2b37`:** `departments`; `users.department_id`; `customers.default_department_id` ja `invoice_customer_id`; `orders.department_id`, `department_source` ja `payer_party_customer_id`; `audit_log.reason`; ohjeiden näkyvyyden oletus `print`. Olemassa olevia rivejä ei muuteta
     - **Osasto (D141):** ehdotus tallennettaessa, pakollinen vahvistuksessa, "Siirrä osastolle" (`POST /orders/{id}/move-department`), oma osasto käyttäjävalikossa (`PATCH /auth/me/preferences`), lista `GET /lookups/departments`
@@ -351,8 +351,8 @@ Toteutussuunnitelma hyväksytty 7.12.2026 (Toni). Edellyttää 2B-täydennystä 
     - **Koordinaatit:** kun toimipaikan osoite muuttuu, lomake pyytää tarkistamaan ne
     - **Tuplavaroitus** (`domain/duplicates.py`): "Käytä tätä" avaa vanhan rivin, "Tallenna silti" hyväksyy vain näytetyt rivit. Täsmälleen sama nimi estyy; arkistoidun rivin admin voi palauttaa, planner ohjataan pyytämään adminia
     - **Asiakkaan arkistointi** ei arkistoi sen toimipaikkoja. Uutta toimipaikkaa arkistoidulle asiakkaalle ei voi lisätä eikä vanhaa palauttaa
-    - **Rajattu pois:** yhteyshenkilöiden ylläpito (D123) tehdään omana pienenä PR:nä 2C-1d:n jälkeen, viimeistään ennen 2C-2c:tä, jossa kuljetustilaus lähetetään yhteyshenkilölle. Samaan PR:ään paikan aukioloajat ja asiakkaan viitteet (`customer_references`); muokkaus säilyttää tallennetut aukioloajat
-    - **Katselmointien avoimet kohdat ratkaistu (Toni 23.12.2026, D148:n tarkennus):** ALV-tunnus, tuplat muokkauksessa, kaupunki nimen lopussa, toimipaikan pakollinen kaupunki ja luottorajan näkyvyys toteutettiin PR 2b-1:ssä. Maksuehdon ja sisäisten muistiinpanojen näkyvyys siirtyi vaiheeseen 8 (samassa kuin D138:n kohta 4) ja verkkolaskutiedot vaiheeseen 6
+    - **Rajattu pois:** yhteyshenkilöiden ylläpito (D123) tehdään omana pienenä PR:nä 2C-1d:n jälkeen, viimeistään ennen 2C-2c:tä, jossa kuljetustilaus lähetetään yhteyshenkilölle. Paikan aukioloajat ja asiakkaan viitteet (`customer_references`) tehdään omana PR:nä 2C-2b:n jälkeen, viimeistään ennen vaihetta 4 (Toni 25.12.2026); muokkaus säilyttää tallennetut aukioloajat
+    - **Katselmointien avoimet kohdat ratkaistu (Toni 23.12.2026, D148:n tarkennus):** ALV-tunnus, tuplat muokkauksessa, kaupunki nimen lopussa, toimipaikan pakollinen kaupunki ja luottorajan näkyvyys toteutettiin PR 2b-1:ssä. Maksuehdon ja sisäisten muistiinpanojen näkyvyys siirtyi vaiheeseen 8 (D138:n kohta 4 toteutetaan jo PR B:ssä) ja verkkolaskutiedot vaiheeseen 6
     - **Kuvat:** `docs/images/2c-1d-2a-2/` (Business Light ja Control Dark; tietokone, tabletti ja puhelin)
   - **PR 2b-1 lomakkeen nopeutus (tehty, D149):** ei migraatiota
     - **D148:n tarkennus:** tuplavaroitus vertaa ALV-tunnusta ja toimii myös muokkauksessa, kaupunki nimen lopussa ohitetaan, toimipaikan kaupunki on pakollinen ja luottoraja on piilossa viewerilta
@@ -374,6 +374,18 @@ Toteutussuunnitelma hyväksytty 7.12.2026 (Toni). Edellyttää 2B-täydennystä 
   - **Rajattu pois:**
     - **Ei nyt, ideapankkiin:** useampi kopio kerralla
     - **Ei nyt, ideapankkiin:** leveiden kollien lavametrit (kollit, jotka eivät mahdu rinnakkain, vievät koko leveyden; laskettu arvo on niillä liian pieni)
+- **2C-1d:n jälkeen (Toni 25.12.2026):**
+  - **PR A haku ja noutopäivä (tehty, tarkentaa D138:aa):** ei migraatiota
+    - **Hakutulos** kertoo, mihin haku osui, kun se ei näy rivillä (`match`, `app/search.py`); järjestys avoimet, toimitetut, suljetut
+    - **Varoitus** menneestä noutopäivästä noutopaikan ajassa, vain ennen vahvistusta (`pickup_in_past`)
+    - **Kuvat:** `docs/images/2c-1d-a/` (Business Light ja Control Dark; tietokone, tabletti ja puhelin)
+  - **PR B yhteyshenkilöiden ylläpito (D123; suunnitelma hyväksytty, ei aloitettu):**
+    - **Missä:** osio asiakkaan, toimipaikan ja terminaalin lomakkeella; suppea Kuljetusliikkeet-välilehti (lista ja yhteyshenkilöt); uusi yhteyshenkilö orderilomakkeelta sivupaneelissa (D149)
+    - **Toiminta:** yksi ensisijainen roolia kohti, uuden valinta poistaa merkinnän edelliseltä; arkistointi poistaa ensisijaisuuden. Puuttuva puhelin, sähköposti tai kieli huomautetaan, ei estetä
+    - **Oikeudet:** admin ja planner ylläpitävät, oman yrityksen yhteyshenkilöt vain admin. Viewer ei näe puhelinta, sähköpostia eikä muutoshistorian tekijän sähköpostia; puhelin ja sähköposti piiloon kaikissa vastauksissa, myös orderilla ja orderilomakkeen yhteyshenkilöhaussa
+    - **Muutosloki ilman henkilötietoja:** kentistä `name`, `title`, `phone` ja `email` kirjataan vain, että kenttä muuttui, kuka ja milloin, myös luonnissa. `audit_log`ia ei voi muuttaa eikä poistaa, joten vaiheen 8 anonymisointi ei pystyisi siivoamaan sitä. Muut kentät arvoineen. Tarkentaa D129:ää
+    - **Migraatio:** muutoslokin kohde `contact` ja yhteyshenkilön rooli `customs`
+    - **Nimeksi** kelpaa myös toiminto, esim. "Ajojärjestely", kun osoite on yhteinen; kerrotaan kentän ohjeessa
 - **Valmis kun:** demoesimerkin order voidaan luoda luonnoksena, vahvistaa tilauskoodilla `FF-000001`, monistaa ja perua, luonnos poistaa, ja jokainen muutos näkyy historiassa
 
 ### Tilakoneet (R3, D50, D53) · tulossa

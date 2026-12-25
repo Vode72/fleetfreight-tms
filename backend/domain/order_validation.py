@@ -27,7 +27,8 @@ text (T25), odour-spreading goods (D110), the same customer and reference alread
 active hold of the customer or the order (D117), an expired quote, a payer suggestion that needs
 checking (D136: fallback to the orderer, Incoterms leg), a dangerous goods line without packing
 group (not for the classes that have none, ADR 2.1.1.3) or tunnel code, and dangerous goods on
-a food order (D110, D136), and a loading reference the pickup place asks for or a reference
+a food order (D110, D136), a pickup whose last day has passed at the pickup place before the
+order is confirmed (D138), and a loading reference the pickup place asks for or a reference
 the customer asks for is missing (D138).
 
 D143 (goods orders): every line needs a weight, a description, a package type or a pallet type
@@ -43,7 +44,7 @@ import re
 import uuid
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
-from datetime import date
+from datetime import date, datetime
 from decimal import Decimal
 from enum import StrEnum
 from zoneinfo import ZoneInfo
@@ -163,6 +164,8 @@ class FindingCode(StrEnum):
     DG_CLASS_1_NOT_CARRIED = "dg_class_1_not_carried"
     # --- warnings
     LOAD_EXCEEDS_LOAD_TYPE = "load_exceeds_load_type"
+    # D138: the pickup window's last day is over at the pickup place, before the confirmation.
+    PICKUP_IN_PAST = "pickup_in_past"
     PICKUP_BOOKING_REQUIRED = "pickup_booking_required"
     DELIVERY_BOOKING_REQUIRED = "delivery_booking_required"
     FREE_TEXT_TEMPERATURE = "free_text_temperature"
@@ -203,6 +206,7 @@ class FindingCode(StrEnum):
 _WARNINGS = frozenset(
     {
         FindingCode.LOAD_EXCEEDS_LOAD_TYPE,
+        FindingCode.PICKUP_IN_PAST,
         FindingCode.PICKUP_BOOKING_REQUIRED,
         FindingCode.DELIVERY_BOOKING_REQUIRED,
         FindingCode.FREE_TEXT_TEMPERATURE,
@@ -730,16 +734,32 @@ def _free_text_findings(order: OrderInput) -> list[Finding]:
     return findings
 
 
+def _pickup_in_past(order: OrderInput, now: datetime) -> bool:
+    """The last day of the pickup window is over in the pickup place's own time. A window that is
+    still open is not in the past, and a confirmed order gets no warning as its day goes by."""
+    if now.tzinfo is None:
+        raise ValueError("now must be timezone-aware")
+    latest, tz = order.pickup.latest, order.pickup_place.timezone
+    return (
+        order.status in PRE_ORDER_STATES
+        and latest is not None
+        and tz is not None
+        and latest.day < now.astimezone(tz).date()
+    )
+
+
 def validate_for_confirmation(
     order: OrderInput,
     *,
     today: date,
+    now: datetime | None = None,
     limits: LoadTypeLimits | None = None,
     factors: LoadFactors | None = None,
 ) -> list[Finding]:
     """Everything to show before an order is confirmed: blocking findings stop it, warnings
     leave the decision to the dispatcher. `today` is the date at the user's location (the quote
-    validity is a date)."""
+    validity is a date). `now` is compared with the pickup day in the pickup place's time; without
+    it that warning is left out (a save looks at the blocking findings only)."""
     findings = validate_for_save(order)
     is_goods = order.order_type is OrderType.GOODS
 
@@ -830,6 +850,8 @@ def validate_for_confirmation(
             findings.append(
                 Finding(FindingCode.LOAD_EXCEEDS_LOAD_TYPE, "load_type", suggestion.value)
             )
+    if now is not None and _pickup_in_past(order, now):
+        findings.append(Finding(FindingCode.PICKUP_IN_PAST, "pickup"))
     if order.pickup_place.booking_required:
         findings.append(Finding(FindingCode.PICKUP_BOOKING_REQUIRED, "pickup"))
     if order.delivery_place.booking_required:
