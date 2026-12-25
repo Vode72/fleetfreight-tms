@@ -29,14 +29,17 @@ type OrderDetail = components["schemas"]["OrderDetail"];
 type NamedRef = components["schemas"]["NamedRef"];
 type PlaceRef = components["schemas"]["PlaceRef"];
 type Finding = components["schemas"]["Finding"];
+type OrderInput = components["schemas"]["OrderIn"];
 type OrderLine = components["schemas"]["OrderLineOut"];
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 /** What the page tells after an action that leaves it (router state). */
 export interface OrderNotice {
-  notice: "created" | "copied" | "copiedDraft" | "deleted";
+  notice: "created" | "copied" | "copiedDraft" | "deleted" | "confirmed" | "notConfirmed" | "confirmWarnings" | "confirmFailed";
   code?: string | null;
+  /** Why the confirmation of a new order failed. */
+  problem?: Problem;
 }
 
 function useCanWrite(): boolean {
@@ -73,9 +76,13 @@ export function OrderDetailPage() {
     [orderId, valid],
   );
   const { state, retry } = useLoad(isNew ? "new" : `${orderId}#${String(generation)}`, loader);
+  const navigate = useNavigate();
+  const { pathname, search } = useLocation();
   const reload = useCallback(() => {
+    // The notice was about the version read before.
+    void navigate(`${pathname}${search}`, { replace: true, state: null });
     setGeneration((g) => g + 1);
-  }, []);
+  }, [navigate, pathname, search]);
 
   return (
     <div className="order-detail">
@@ -142,14 +149,21 @@ function OrderScreen({ initial, onReload }: { initial: OrderDetail | null; onRel
   const [form, setForm] = useState<OrderForm | null>(() => (startEditing ? (initial ? formFromDetail(initial) : emptyForm()) : null));
   const [pristine, setPristine] = useState(() => (form ? formSnapshot(form) : ""));
   const [busy, setBusy] = useState(false);
-  const [problem, setProblem] = useState<Problem | null>(null);
+  const [problem, setProblem] = useState<Problem | null>(() => (location.state as OrderNotice | null)?.problem ?? null);
   const [invalid, setInvalid] = useState<string[]>([]);
   // The findings of a refused save or confirmation; else the saved order's.
   const [refused, setRefused] = useState<Finding[] | null>(null);
   const [discarding, setDiscarding] = useState<"view" | "list" | null>(null);
-  const [notice, setNotice] = useState<OrderNotice["notice"] | "saved" | "confirmed" | "cancelled" | "moved" | null>(
+  const [notice, setNotice] = useState<OrderNotice["notice"] | "saved" | "cancelled" | "moved" | null>(
     () => (location.state as OrderNotice | null)?.notice ?? null,
   );
+  // The saved order's warnings are on the screen for "Vahvista" (D138).
+  const [accepting, setAccepting] = useState(startEditing && notice === "confirmWarnings");
+  // What stopped the confirmation is in the findings panel, which may be far from the button.
+  const showFindings = notice === "notConfirmed" || notice === "confirmWarnings" || problem?.kind === "new_warnings";
+  useEffect(() => {
+    if (showFindings) document.getElementById("order-findings")?.focus();
+  }, [showFindings]);
   const dirty = form !== null && formSnapshot(form) !== pristine;
   useLeaveWarning(dirty);
 
@@ -159,9 +173,14 @@ function OrderScreen({ initial, onReload }: { initial: OrderDetail | null; onRel
   const [creating, setCreating] = useState<NewParty | null>(null);
   const findings = refused ?? order?.findings ?? [];
 
-  const fail = (status: number, body: unknown) => {
+  const fail = (status: number, body: unknown, saved: OrderDetail | null = order) => {
     const p = problemOf(status, body);
     setProblem(p);
+    if (p.kind === "new_warnings" && saved) {
+      // Shown in place of the old ones; the next press accepts these.
+      setOrder({ ...saved, findings: p.findings });
+      setAccepting(true);
+    }
     setRefused(p.kind === "validation_failed" ? p.findings : null);
   };
 
@@ -184,6 +203,7 @@ function OrderScreen({ initial, onReload }: { initial: OrderDetail | null; onRel
     setForm(null);
     setRefused(null);
     setInvalid([]);
+    setAccepting(false);
     setNotice(message);
     if (searchParams.has("edit")) setSearchParams({}, { replace: true });
   };
@@ -207,38 +227,106 @@ function OrderScreen({ initial, onReload }: { initial: OrderDetail | null; onRel
     setRefused(null);
     setInvalid([]);
     setProblem(null);
+    setAccepting(false);
     if (searchParams.has("edit")) setSearchParams({}, { replace: true });
   };
 
-  const save = async () => {
-    if (!form) return;
+  /** Sends the form as a new or a changed order. Null: not saved, and the problem is shown. */
+  const send = async (input: OrderInput): Promise<OrderDetail | null> => {
+    const result = order
+      ? await api.PUT("/orders/{order_id}", {
+          params: { path: { order_id: order.id } },
+          body: { ...input, expected_updated_at: order.updated_at },
+        })
+      : await api.POST("/orders", { body: input });
+    if (result.data) return result.data;
+    fail(result.response.status, result.error);
+    return null;
+  };
+
+  const readInput = (): OrderInput | null => {
+    if (!form) return null;
     const reading = readForm(form);
     setInvalid(reading.invalid);
-    const input = reading.input;
-    if (!input) {
-      setProblem({ kind: "invalid_input", fields: reading.invalid });
-      return;
-    }
+    if (!reading.input) setProblem({ kind: "invalid_input", fields: reading.invalid });
+    return reading.input;
+  };
+
+  const save = async () => {
+    const input = readInput();
+    if (!input) return;
     await run(async () => {
-      if (!order) {
-        const result = await api.POST("/orders", { body: input });
-        if (result.data) {
-          void navigate(`/orders/${result.data.id}`, { replace: true, state: { notice: "created" } satisfies OrderNotice });
-          return true;
+      const saved = await send(input);
+      if (!saved) return false;
+      if (order) showSaved(saved, "saved");
+      else void navigate(`/orders/${saved.id}`, { replace: true, state: { notice: "created" } satisfies OrderNotice });
+      return true;
+    });
+  };
+
+  /** Confirms the saved order. The server refuses a warning that is not among `shown` (D138). */
+  const requestConfirm = (saved: OrderDetail, shown: readonly Finding[]) =>
+    api.POST("/orders/{order_id}/confirm", {
+      params: { path: { order_id: saved.id } },
+      body: {
+        expected_updated_at: saved.updated_at,
+        shown_warnings: shown.filter((x) => x.severity === "warning").map(({ code, path, detail }) => ({ code, path, detail })),
+      },
+    });
+
+  const confirm = async (saved: OrderDetail, shown: readonly Finding[]): Promise<boolean> => {
+    const result = await requestConfirm(saved, shown);
+    if (result.data) {
+      showSaved(result.data, "confirmed");
+      return true;
+    }
+    fail(result.response.status, result.error, saved);
+    return false;
+  };
+
+  /**
+   * "Tallenna ja vahvista" (D138): saves first. Blocking findings leave a draft, warnings are
+   * shown before they are confirmed, and without findings the order is confirmed at once.
+   */
+  const saveAndConfirm = async () => {
+    const input = readInput();
+    if (!input) return;
+    await run(async () => {
+      const saved = await send(input);
+      if (!saved) return false;
+      const outcome = saved.findings.some((x) => x.severity === "blocking") ? "notConfirmed" : saved.findings.length > 0 ? "confirmWarnings" : null;
+      if (order) {
+        // The form goes on from the saved order, so a refused confirmation loses nothing.
+        const next = formFromDetail(saved);
+        setOrder(saved);
+        setForm(next);
+        setPristine(formSnapshot(next));
+        setRefused(null);
+        setNotice(outcome);
+        setAccepting(outcome === "confirmWarnings");
+        if (outcome) return false;
+        let done = false;
+        try {
+          done = await confirm(saved, []);
+        } finally {
+          if (!done) setNotice("confirmFailed");
         }
-        fail(result.response.status, result.error);
+        return done;
+      }
+      // The new order has an address now: whatever happens next, it is not created twice.
+      const open = (state: OrderNotice) => void navigate(`/orders/${saved.id}${state.notice === "confirmed" ? "" : "?edit=1"}`, { replace: true, state });
+      if (outcome) {
+        open({ notice: outcome });
         return false;
       }
-      const result = await api.PUT("/orders/{order_id}", {
-        params: { path: { order_id: order.id } },
-        body: { ...input, expected_updated_at: order.updated_at },
-      });
-      if (result.data) {
-        showSaved(result.data, "saved");
-        return true;
-      }
-      fail(result.response.status, result.error);
-      return false;
+      const refusal = await requestConfirm(saved, []).then(
+        (result): Problem | null => (result.data ? null : problemOf(result.response.status, result.error)),
+        (): Problem => ({ kind: "failed" }),
+      );
+      // New warnings are among the findings the page reads: they are shown like any others.
+      if (refusal?.kind === "new_warnings") open({ notice: "confirmWarnings" });
+      else open(refusal ? { notice: "confirmFailed", problem: refusal } : { notice: "confirmed" });
+      return refusal === null;
     });
   };
 
@@ -247,27 +335,8 @@ function OrderScreen({ initial, onReload }: { initial: OrderDetail | null; onRel
     const path = { order_id: order.id };
     return run(async () => {
       switch (action) {
-        case "confirm": {
-          const result = await api.POST("/orders/{order_id}/confirm", {
-            params: { path },
-            body: { expected_updated_at: order.updated_at },
-          });
-          if (result.data) {
-            showSaved(result.data, "confirmed");
-            return true;
-          }
-          fail(result.response.status, result.error);
-          return false;
-        }
-        case "copy": {
-          const result = await api.POST("/orders/{order_id}/copy", { params: { path } });
-          if (result.data) {
-            void navigate(`/orders/${result.data.id}?edit=1`, { state: { notice: order.order_code ? "copied" : "copiedDraft", code: order.order_code } satisfies OrderNotice });
-            return true;
-          }
-          fail(result.response.status, result.error);
-          return false;
-        }
+        case "confirm":
+          return confirm(order, findings);
         case "cancel": {
           const result = await api.POST("/orders/{order_id}/cancel", {
             params: { path },
@@ -307,31 +376,60 @@ function OrderScreen({ initial, onReload }: { initial: OrderDetail | null; onRel
     });
   };
 
-  const editBar = (
-    <div className="order-actions order-edit-bar" role="group" aria-label={t("orders.form.editActions")}>
-      <div className="order-actions-buttons">
-        <button type="button" className="edit-primary" disabled={busy} onClick={() => void save()}>
-          {order ? t("orders.form.save") : t("orders.form.saveDraft")}
-        </button>
-        <button
-          type="button"
-          disabled={busy}
-          onClick={() => {
-            const to = order ? "view" : "list";
-            if (dirty) setDiscarding(to);
-            else leaveEditing(to);
-          }}
-        >
-          {t("orders.form.cancelEdit")}
-        </button>
+  const draft = order ? order.actions.can_confirm : true;
+  const warningCount = findings.filter((x) => x.severity === "warning").length;
+  // "Vahvista" covers the warnings on the screen, of the order as it was saved: a changed form is
+  // saved and its warnings shown first.
+  const acceptsWarnings = accepting && draft && !dirty && warningCount > 0;
+
+  const editBar = (place: "top" | "bottom") => {
+    const noteId = `order-confirm-note-${place}`;
+    return (
+      <div className="order-actions order-edit-bar" role="group" aria-label={t("orders.form.editActions")}>
+        {acceptsWarnings && (
+          <p id={noteId} className="order-confirm-note">
+            {t("orders.actions.confirmWithWarnings", { count: warningCount })}
+          </p>
+        )}
+        <div className="order-actions-buttons">
+          {draft && (
+            <button
+              type="button"
+              className="edit-primary"
+              disabled={busy}
+              aria-describedby={acceptsWarnings ? noteId : undefined}
+              onClick={() => {
+                if (acceptsWarnings) void act("confirm");
+                else void saveAndConfirm();
+              }}
+            >
+              {t(acceptsWarnings ? "orders.actions.confirm" : "orders.form.saveAndConfirm")}
+            </button>
+          )}
+          <button type="button" className={draft ? undefined : "edit-primary"} disabled={busy} onClick={() => void save()}>
+            {order ? t("orders.form.save") : t("orders.form.saveDraft")}
+          </button>
+          <button
+            type="button"
+            disabled={busy}
+            onClick={() => {
+              const to = order ? "view" : "list";
+              if (dirty) setDiscarding(to);
+              else leaveEditing(to);
+            }}
+          >
+            {t("orders.form.cancelEdit")}
+          </button>
+        </div>
       </div>
-    </div>
-  );
+    );
+  };
 
   return (
     <>
       <OrderHeader order={order} title={t("orders.form.newTitle")} />
-      {notice && (
+      {/* "press Confirm" is not said while the button saves first (the form was changed) */}
+      {notice && (notice !== "confirmWarnings" || acceptsWarnings) && (notice !== "confirmFailed" || draft) && (
         <p role="status" className="order-notice">
           {t(`orders.notice.${notice}`, {
             // The order code is told to the customer, so the confirmation shows it.
@@ -343,7 +441,7 @@ function OrderScreen({ initial, onReload }: { initial: OrderDetail | null; onRel
       {problem && <ProblemNotice problem={problem} onReload={order ? onReload : undefined} />}
       {editing ? (
         <FormContext.Provider value={{ editable: order?.actions.editable_fields ?? null, findings, invalid, busy, required }}>
-          {editBar}
+          {editBar("top")}
           {required.size > 0 && (
             <p className="order-hint">
               <RequiredMark /> {t("orders.form.requiredLegend")}
@@ -382,7 +480,7 @@ function OrderScreen({ initial, onReload }: { initial: OrderDetail | null; onRel
               <GoodsTotals order={order} />
             </Section>
           )}
-          {editBar}
+          {editBar("bottom")}
         </FormContext.Provider>
       ) : (
         order && (
@@ -480,10 +578,12 @@ function Fields({ items }: { items: [label: string, value: ReactNode][] }) {
   );
 }
 
-function Section({ id, title, children }: { id: string; title: string; children: ReactNode }) {
+function Section({ id, title, children, focusable = false }: { id: string; title: string; children: ReactNode; focusable?: boolean }) {
   return (
     <section className="order-section" aria-labelledby={id}>
-      <h2 id={id}>{title}</h2>
+      <h2 id={id} tabIndex={focusable ? -1 : undefined}>
+        {title}
+      </h2>
       {children}
     </section>
   );
@@ -584,9 +684,6 @@ function ReadSections({ order }: { order: OrderDetail }) {
             ...(order.quote_valid_until ? [[label("quote_valid_until"), f.date(order.quote_valid_until)] as [string, ReactNode]] : []),
             ...(order.cancel_reason ? [[label("cancel_reason"), order.cancel_reason] as [string, ReactNode]] : []),
             ...(order.reject_reason ? [[label("reject_reason"), order.reject_reason] as [string, ReactNode]] : []),
-            [label("note_internal"), f.text(order.note_internal)],
-            [label("note_carrier"), f.text(order.note_carrier)],
-            [label("note_freight_exchange"), f.text(order.note_freight_exchange)],
           ]}
         />
       </Section>
@@ -627,6 +724,16 @@ function ReadSections({ order }: { order: OrderDetail }) {
 
       <Section id="order-goods" title={t("orders.detail.sections.goods")}>
         <GoodsSection order={order} />
+      </Section>
+
+      <Section id="order-notes" title={t("orders.detail.sections.notes")}>
+        <Fields
+          items={[
+            [label("note_internal"), f.text(order.note_internal)],
+            [label("note_carrier"), f.text(order.note_carrier)],
+            [label("note_freight_exchange"), f.text(order.note_freight_exchange)],
+          ]}
+        />
       </Section>
 
     </>
@@ -702,7 +809,7 @@ function FindingsPanel({ order, findings, editing }: { order: OrderDetail | null
       : t(`orders.detail.payerBasis.${s.basis ?? "orderer"}`);
 
   return (
-    <Section id="order-findings" title={t("orders.detail.sections.findings")}>
+    <Section id="order-findings" focusable title={t("orders.detail.sections.findings")}>
       {editing && <p className="order-hint">{t("orders.form.findingsOnSave")}</p>}
       {blocking.length === 0 && warnings.length === 0 && holds.length === 0 && (
         <p className="muted">{t("orders.detail.noFindings")}</p>

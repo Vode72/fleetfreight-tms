@@ -1,4 +1,5 @@
 import type { components } from "../../api/schema";
+import { formatDecimal } from "../registers/format";
 
 type Window = components["schemas"]["WindowOut"];
 
@@ -46,6 +47,11 @@ export function formatWindow(window: Window, language: string, now: Date = new D
   const to = point(latest_date, latest_time, language, now);
   if (from && to) return `${from} – ${to}`;
   return from ?? to;
+}
+
+/** Kilos for a list: "5 000" when they are whole, else with the decimals the API sent. */
+export function formatKilos(value: string | null, language: string): string | null {
+  return formatDecimal(value?.replace(/\.0+$/, ""), language);
 }
 
 /** A place as "Name, City, CC" from whichever parts are known. */

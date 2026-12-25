@@ -2,11 +2,12 @@ import { useId, useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import { ConfirmPanel, EditPanel } from "../registers/EditPanel";
+import { CopyPanel } from "./CopyPanel";
 import { MoveDepartmentPanel } from "./MoveDepartmentPanel";
 import type { OrderDetail } from "./orderForm";
 import type { Problem } from "./problems";
 
-export type ActionName = "confirm" | "copy" | "cancel" | "delete" | "move";
+export type ActionName = "confirm" | "cancel" | "delete" | "move";
 
 export interface ActionInput {
   /** The cancellation's or the move's. */
@@ -36,7 +37,7 @@ export function OrderActions({
   onAction: (action: ActionName, input?: ActionInput) => Promise<boolean>;
 }) {
   const { t } = useTranslation();
-  const [asking, setAsking] = useState<"cancel" | "delete" | "move" | null>(null);
+  const [asking, setAsking] = useState<"cancel" | "copy" | "delete" | "move" | null>(null);
   const [moveFailed, setMoveFailed] = useState(false);
   const { actions } = order;
   const blocking = order.findings.filter((f) => f.severity === "blocking").length;
@@ -74,7 +75,13 @@ export function OrderActions({
           </button>
         )}
         {actions.can_copy && (
-          <button type="button" disabled={busy} onClick={() => void onAction("copy")}>
+          <button
+            type="button"
+            disabled={busy}
+            onClick={() => {
+              setAsking("copy");
+            }}
+          >
             {t("orders.actions.copy")}
           </button>
         )}
@@ -113,6 +120,14 @@ export function OrderActions({
           </button>
         )}
       </div>
+      {asking === "copy" && (
+        <CopyPanel
+          source={order}
+          onClose={() => {
+            setAsking(null);
+          }}
+        />
+      )}
       {asking === "cancel" && (
         <CancelPanel
           busy={busy}

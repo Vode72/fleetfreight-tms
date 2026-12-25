@@ -1,6 +1,7 @@
 """The order vocabulary and the link between the domain values and the database (2C-1a)."""
 
 import re
+from datetime import date, time
 from enum import StrEnum
 from pathlib import Path
 
@@ -41,6 +42,7 @@ from domain.orders import (
     PayerSource,
     is_valid_adr_class,
     is_valid_un_number,
+    one_day_window,
 )
 from domain.time_types import TimeType
 
@@ -226,3 +228,14 @@ def test_snapshot_and_copy_field_lists_name_order_columns() -> None:
         NOT_COPIED_FIELDS
     )
     assert not {"customer_id", "load_type", "note_internal"} & NOT_COPIED_FIELDS
+
+
+def test_a_copys_window_is_the_one_day_given() -> None:
+    day = date(2026, 12, 28)
+    assert one_day_window("pickup", day, time(6), time(12)) == {
+        "pickup_earliest_date": day,
+        "pickup_earliest_time": time(6),
+        "pickup_latest_date": day,
+        "pickup_latest_time": time(12),
+    }
+    assert set(one_day_window("delivery", None).values()) == {None}

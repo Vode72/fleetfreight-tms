@@ -421,7 +421,11 @@ describe.each([
     await user.click(confirm);
     expect(await screen.findByRole("heading", { level: 1, name: "FF-000009" })).toBeInTheDocument();
     expect(screen.getByText(en.orders.notice.confirmed.replace("{{code}}", "FF-000009"))).toBeInTheDocument();
-    expect(body(backend, "POST", `/orders/${ORDER_ID}/confirm`)).toEqual({ expected_updated_at: "2026-12-12T10:00:00Z" });
+    expect(body(backend, "POST", `/orders/${ORDER_ID}/confirm`)).toEqual({
+      expected_updated_at: "2026-12-12T10:00:00Z",
+      // the server refuses a warning that was not on the screen
+      shown_warnings: [{ code: "pickup_booking_required", path: "pickup", detail: null }],
+    });
   });
 
   it("confirm is disabled while the server reports a blocking finding", async () => {
@@ -442,6 +446,7 @@ describe.each([
     const user = userEvent.setup();
 
     await user.click(await within(actionBar()).findByRole("button", { name: a.copy }));
+    await user.click(within(screen.getByRole("dialog")).getByRole("button", { name: en.orders.copy.submit }));
     expect(await screen.findByText(en.orders.notice.copied.replace("{{code}}", "FF-000001"))).toBeInTheDocument();
     expect(currentLocation()).toBe(`/orders/${NEW_ID}?edit=1`);
     expect(screen.getByLabelText(en.orders.detail.field.pickup_earliest_date)).toHaveValue("");
@@ -458,6 +463,7 @@ describe.each([
     const user = userEvent.setup();
 
     await user.click(await within(actionBar()).findByRole("button", { name: a.copy }));
+    await user.click(within(screen.getByRole("dialog")).getByRole("button", { name: en.orders.copy.submit }));
     expect(await screen.findByText(en.orders.notice.copiedDraft)).toBeInTheDocument();
   });
 

@@ -3,6 +3,8 @@
 Pure functions so they can be tested without the database (CLAUDE.md, rule 6).
 """
 
+from dataclasses import dataclass
+
 DEFAULT_LIMIT = 50
 MAX_LIMIT = 200
 MAX_SEARCH_LENGTH = 100
@@ -11,6 +13,35 @@ MAX_OFFSET = 100_000
 
 # Escape character for ILIKE patterns; pass as `escape=LIKE_ESCAPE` with `like_pattern`.
 LIKE_ESCAPE = "\\"
+
+
+# A word starts at the start of the text or after one of these.
+WORD_SEPARATORS = (" ", "-", "/", "(", ".", ",")
+
+
+@dataclass(frozen=True)
+class SearchPatterns:
+    """ILIKE patterns of one search, from the best match to the weakest (D138): the whole text,
+    its start, the start of a word in it, and anywhere in it. Use with `escape=LIKE_ESCAPE`."""
+
+    exact: str
+    start: str
+    word_start: tuple[str, ...]
+    contains: str
+
+
+def search_patterns(term: str | None) -> SearchPatterns | None:
+    """The patterns of a search, or None when there is nothing to search."""
+    contains = like_pattern(term)
+    if contains is None:
+        return None
+    literal = contains[1:-1]
+    return SearchPatterns(
+        exact=literal,
+        start=f"{literal}%",
+        word_start=tuple(f"%{separator}{literal}%" for separator in WORD_SEPARATORS),
+        contains=contains,
+    )
 
 
 def like_pattern(term: str | None) -> str | None:

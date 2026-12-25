@@ -529,7 +529,7 @@
     "archived": "archived",
     "filters": {
       "search": "Search",
-      "searchHint": "Order code, reference, PO, customer",
+      "searchHint": "Code, reference, PO or name",
       "status": "Status",
       "statusAll": "All open",
       "statusCount": "{{count}} selected",
@@ -554,7 +554,9 @@
       "department": "Department",
       "departmentUnknown": "Unknown department",
       "departmentNone": "No department",
-      "direction": "Direction"
+      "direction": "Direction",
+      "searchCoversClosed": "The search also covers invoiced, cancelled and rejected orders.",
+      "statusEvery": "All statuses"
     },
     "columns": {
       "code": "Order",
@@ -675,7 +677,8 @@
         "basics": "Basics",
         "pickupDelivery": "Pickup and delivery",
         "goods": "Goods",
-        "history": "History"
+        "history": "History",
+        "notes": "Notes"
       },
       "noFindings": "No findings.",
       "blocking": "Blocking",
@@ -952,7 +955,8 @@
       "consignee_missing": "Consignee is missing",
       "archived_department": "The department is archived: choose another one",
       "line_ldm_missing": "LDM is missing: the line has only a volume and is not in the LDM total. Enter the LDM, or the quantity and dimensions",
-      "package_type_unknown": "The package type is not on the list"
+      "package_type_unknown": "The package type is not on the list",
+      "line_package_unspecific": "Pallet type is Other and package type is other: check that the description tells what the package is"
     },
     "findingDetail": {
       "payerPartyMissing": "{{term}}: the order has no {{party}}",
@@ -1071,7 +1075,8 @@
       "ordererNoteFailed": "Could not load the orderer's note.",
       "oldPackageType": "{{value}} (old value)",
       "requiredDraft": "A draft can be saved without them.",
-      "dgPackageType": "Packaging"
+      "dgPackageType": "Packaging",
+      "saveAndConfirm": "Save and confirm"
     },
     "actions": {
       "label": "Order actions",
@@ -1101,13 +1106,16 @@
     },
     "notice": {
       "created": "Draft saved.",
-      "copied": "A new draft was copied from {{code}}. Fill in the windows and references and save it; delete it if you do not need it.",
+      "copied": "A new draft was copied from order {{code}}. Check the times, references, instructions and marks and save; delete the draft if you do not need it.",
       "deleted": "The draft was deleted.",
       "saved": "Changes saved.",
       "confirmed": "Order confirmed: {{code}}.",
       "cancelled": "Order cancelled.",
-      "copiedDraft": "A new draft was copied. Fill in the windows and references and save it; delete it if you do not need it.",
-      "moved": "Department changed."
+      "copiedDraft": "A new draft was copied. Check the times, references, instructions and marks and save; delete the draft if you do not need it.",
+      "moved": "Department changed.",
+      "notConfirmed": "The draft was saved but not confirmed. Fix the blocking findings.",
+      "confirmWarnings": "The draft was saved. Check the warnings and press Confirm.",
+      "confirmFailed": "The draft was saved but not confirmed."
     },
     "problem": {
       "stale": "The order has changed since you opened it. Reload it to see the latest version; your unsaved changes are lost.",
@@ -1135,13 +1143,30 @@
       "notFound": "The order no longer exists.",
       "failed": "The request failed. Try again.",
       "reload": "Reload",
-      "departmentUnchanged": "The order is already in this department."
+      "departmentUnchanged": "The order is already in this department.",
+      "newWarnings": "Not confirmed: the warnings have changed. Check them and confirm again."
     },
     "direction": {
       "export": "Export",
       "import": "Import",
       "domestic": "Domestic",
       "foreign": "Outside Finland"
+    },
+    "copy": {
+      "title": "Copy order {{code}}",
+      "titleDraft": "Copy draft",
+      "text": "The new draft takes its details from this order. The dates and the reference can be left empty and filled in later. A date given becomes both the earliest and the latest date.",
+      "pickupDate": "Pickup date",
+      "deliveryDate": "Delivery date",
+      "termin": "Termin needs a clock time when the delivery date is given.",
+      "previousTimes": "Use the previous times",
+      "withoutTimes": "Leave the times out",
+      "timesNeedDay": "the times are copied when the date is given",
+      "refused": "Not copied:",
+      "submit": "Copy",
+      "rowLabel": "Copy {{code}}",
+      "rowLabelDraft": "Copy draft, {{customer}}",
+      "severalDays": "the previous window was several days long: check the times"
     }
   },
   "departments": {

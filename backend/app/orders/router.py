@@ -22,12 +22,13 @@ from zoneinfo import ZoneInfo
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
 from pydantic import AfterValidator
-from sqlalchemy import and_, func, or_, select
+from sqlalchemy import and_, case, func, or_, select
 from sqlalchemy.exc import DataError, IntegrityError
 from sqlalchemy.orm import Session, aliased
 
 from app.auth.deps import AuthContext, current_context, require_role
 from app.orders import schemas as s
+from app.search import match_rank, matches
 from db.models import (
     AuditLog,
     Contact,
@@ -43,6 +44,7 @@ from db.models import (
 )
 from db.orders import (
     LINE_FIELDS,
+    NewWarnings,
     OrderData,
     OrderNotFound,
     ReferenceInvalid,
@@ -78,11 +80,10 @@ from domain.directions import DIRECTION_ENDS, HOME_COUNTRIES, OrderDirection, or
 from domain.holds import effective_holds_for_order
 from domain.listing import (
     DEFAULT_LIMIT,
-    LIKE_ESCAPE,
     MAX_LIMIT,
     MAX_OFFSET,
     MAX_SEARCH_LENGTH,
-    like_pattern,
+    search_patterns,
     validate_search,
 )
 from domain.load_metrics import (
@@ -110,7 +111,7 @@ from domain.order_states import (
     is_deletable,
 )
 from domain.order_validation import Finding
-from domain.orders import LoadType
+from domain.orders import LoadType, one_day_window
 from domain.parties import CustomerType
 from domain.payer import carries_freight_terms, freight_terms_for
 from domain.roles import Role
@@ -138,7 +139,8 @@ _RESPONSES: dict[int | str, dict[str, Any]] = {
     404: {"description": "order not found"},
     409: {
         "description": (
-            "stale, not_editable, not_deletable, deletion_blocked or forbidden_transition"
+            "stale, not_editable, not_deletable, deletion_blocked, forbidden_transition or"
+            " new_warnings (findings)"
         )
     },
     422: {"description": "validation_failed (findings), reason_required or a reference code"},
@@ -207,6 +209,12 @@ def _writing(session: Session) -> Iterator[None]:
         session.rollback()
         raise HTTPException(
             status.HTTP_422_UNPROCESSABLE_CONTENT, {"code": error.code, "field": error.field}
+        ) from error
+    except NewWarnings as error:
+        session.rollback()
+        raise HTTPException(
+            status.HTTP_409_CONFLICT,
+            {"code": NewWarnings.code, "findings": [_finding(f) for f in error.findings]},
         ) from error
     except SaveBlocked as error:
         session.rollback()
@@ -568,10 +576,15 @@ def list_orders(
 ) -> s.OrderPage:
     """Orders with their derived totals (D130). Without a status filter, invoiced, cancelled and
     rejected orders are hidden unless `include_closed`; a delivered order shows (it waits for
-    invoicing, D138). The pickup filter reads the pickup's Earliest date. The direction is derived
-    from the countries of the places (D141): an order without both places has none."""
+    invoicing, D138). A search covers them too: the open orders come first, then the closed ones,
+    and in both the best match first. The pickup filter reads the pickup's Earliest date. The
+    direction is derived from the countries of the places (D141): an order without both places
+    has none."""
     pickup = aliased(Location)
     delivery = aliased(Location)
+    shipper = aliased(Customer)
+    consignee = aliased(Customer)
+    patterns = search_patterns(search)
     query = (
         select(Order, Customer.name, pickup, delivery, Department)
         .join(Customer, Customer.id == Order.customer_id)
@@ -581,7 +594,7 @@ def list_orders(
     )
     if order_status:
         query = query.where(Order.status.in_([v.value for v in order_status]))
-    elif not include_closed:
+    elif not include_closed and patterns is None:
         query = query.where(Order.status.not_in([v.value for v in TERMINAL_STATES]))
     if customer_id is not None:
         query = query.where(Order.customer_id == customer_id)
@@ -603,21 +616,27 @@ def list_orders(
         query = query.where(Order.pickup_earliest_date >= pickup_from)
     if pickup_to is not None:
         query = query.where(Order.pickup_earliest_date <= pickup_to)
-    pattern = like_pattern(search)
-    if pattern is not None:
-        query = query.where(
-            or_(
-                *(
-                    column.ilike(pattern, escape=LIKE_ESCAPE)
-                    for column in (
-                        Order.order_code,
-                        Order.customer_reference,
-                        Order.po_number,
-                        Order.pickup_reference,
-                        Order.delivery_reference,
-                        Customer.name,
-                    )
-                )
+    if patterns is not None:
+        searched = (
+            Order.order_code,
+            Order.customer_reference,
+            Order.po_number,
+            Order.pickup_reference,
+            Order.delivery_reference,
+            Customer.name,
+            shipper.name,
+            consignee.name,
+        )
+        closed = case((Order.status.in_([v.value for v in TERMINAL_STATES]), 1), else_=0)
+        query = (
+            query.outerjoin(shipper, shipper.id == Order.shipper_customer_id)
+            .outerjoin(consignee, consignee.id == Order.consignee_customer_id)
+            .where(matches(patterns, *searched))
+            .order_by(
+                closed,
+                match_rank(patterns, *searched),
+                # The earliest pickup first among the open orders, the latest one among the closed.
+                case((closed == 1, Order.pickup_earliest_date)).desc().nulls_last(),
             )
         )
     total = _count(session, query)
@@ -808,10 +827,22 @@ def delete(
 def confirm(
     order_id: UUID, body: s.ConfirmRequest, ctx: EditorDep, session: SessionDep
 ) -> s.OrderDetail:
-    """Draft -> open with the next order code (D130, D131); blocking findings refuse it (422)."""
+    """Draft -> open with the next order code (D130, D131); blocking findings refuse it (422).
+    With `shown_warnings` a warning that is not among them refuses it too (409 `new_warnings`)."""
     with _writing(session):
         order = _locked(session, order_id, body.expected_updated_at)
-        confirm_order(session, order, changed_by=ctx.user.id, today=_today(), now=datetime.now(UTC))
+        confirm_order(
+            session,
+            order,
+            changed_by=ctx.user.id,
+            today=_today(),
+            now=datetime.now(UTC),
+            shown=(
+                None
+                if body.shown_warnings is None
+                else [(w.code, w.path, w.detail) for w in body.shown_warnings]
+            ),
+        )
     return _detail(session, _read(session, order_id))
 
 
@@ -821,11 +852,25 @@ def confirm(
     status_code=status.HTTP_201_CREATED,
     responses=_RESPONSES,
 )
-def copy(order_id: UUID, ctx: EditorDep, session: SessionDep) -> s.OrderDetail:
-    """A new draft from any order (D138): no windows, references, state or holds."""
+def copy(
+    order_id: UUID, ctx: EditorDep, session: SessionDep, body: s.CopyRequest | None = None
+) -> s.OrderDetail:
+    """A new draft from any order (D138): no windows, references, state or holds, except the days,
+    the times and the customer's reference given here."""
+    given = body or s.CopyRequest()
     with _writing(session):
         source = _read(session, order_id)
-        order = copy_order(session, source, changed_by=ctx.user.id, today=_today())
+        order = copy_order(
+            session,
+            source,
+            changed_by=ctx.user.id,
+            today=_today(),
+            given={
+                **one_day_window("pickup", **given.pickup.model_dump()),
+                **one_day_window("delivery", **given.delivery.model_dump()),
+                "customer_reference": given.customer_reference,
+            },
+        )
     return _detail(session, _read(session, order.id))
 
 

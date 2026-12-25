@@ -622,8 +622,10 @@ export interface paths {
          * List Orders
          * @description Orders with their derived totals (D130). Without a status filter, invoiced, cancelled and
          *     rejected orders are hidden unless `include_closed`; a delivered order shows (it waits for
-         *     invoicing, D138). The pickup filter reads the pickup's Earliest date. The direction is derived
-         *     from the countries of the places (D141): an order without both places has none.
+         *     invoicing, D138). A search covers them too: the open orders come first, then the closed ones,
+         *     and in both the best match first. The pickup filter reads the pickup's Earliest date. The
+         *     direction is derived from the countries of the places (D141): an order without both places
+         *     has none.
          */
         get: operations["list_orders_orders_get"];
         put?: never;
@@ -698,6 +700,7 @@ export interface paths {
         /**
          * Confirm
          * @description Draft -> open with the next order code (D130, D131); blocking findings refuse it (422).
+         *     With `shown_warnings` a warning that is not among them refuses it too (409 `new_warnings`).
          */
         post: operations["confirm_orders__order_id__confirm_post"];
         delete?: never;
@@ -717,7 +720,8 @@ export interface paths {
         put?: never;
         /**
          * Copy
-         * @description A new draft from any order (D138): no windows, references, state or holds.
+         * @description A new draft from any order (D138): no windows, references, state or holds, except the days,
+         *     the times and the customer's reference given here.
          */
         post: operations["copy_orders__order_id__copy_post"];
         delete?: never;
@@ -797,7 +801,8 @@ export interface paths {
         };
         /**
          * Lookup Customers
-         * @description Active customers and the own company (an internal order, D54) by name.
+         * @description Active customers and the own company (an internal order, D54) by name, city, postal code
+         *     or business ID (D138). The best name matches come first, then the other fields' matches.
          */
         get: operations["lookup_customers_lookups_customers_get"];
         put?: never;
@@ -837,7 +842,8 @@ export interface paths {
         };
         /**
          * Lookup Contacts
-         * @description The customer's active contacts (D123), the primary ones first.
+         * @description The customer's active contacts (D123), the primary ones first; in a search the best name
+         *     matches first (D138).
          */
         get: operations["lookup_contacts_lookups_contacts_get"];
         put?: never;
@@ -879,7 +885,8 @@ export interface paths {
         /**
          * Lookup Locations
          * @description Active places by name, city or postal code, with the flags the order form shows:
-         *     a time slot booking (D120) and the loading and unloading references (D138).
+         *     a time slot booking (D120) and the loading and unloading references (D138). The best name
+         *     matches come first, then the city's and the postal code's.
          */
         get: operations["lookup_locations_lookups_locations_get"];
         put?: never;
@@ -1034,6 +1041,8 @@ export interface components {
              * Format: date-time
              */
             expected_updated_at: string;
+            /** Shown Warnings */
+            shown_warnings?: components["schemas"]["ShownWarning"][] | null;
         };
         /** ContactLookup */
         ContactLookup: {
@@ -1062,6 +1071,30 @@ export interface components {
          * @enum {string}
          */
         ContactRole: "orders" | "invoicing" | "operations" | "site" | "other";
+        /**
+         * CopyRequest
+         * @description What the copy is asked for (D138); everything may be left out.
+         */
+        CopyRequest: {
+            /** @default {} */
+            pickup: components["schemas"]["CopyWindow"];
+            /** @default {} */
+            delivery: components["schemas"]["CopyWindow"];
+            /** Customer Reference */
+            customer_reference?: string | null;
+        };
+        /**
+         * CopyWindow
+         * @description One day of a copy (D138): it becomes both Earliest and Latest.
+         */
+        CopyWindow: {
+            /** Date */
+            date?: string | null;
+            /** Earliest Time */
+            earliest_time?: string | null;
+            /** Latest Time */
+            latest_time?: string | null;
+        };
         /**
          * CouplingType
          * @description How a trailer is coupled to what pulls it (D55: full trailers are modelled too).
@@ -3315,6 +3348,18 @@ export interface components {
          * @enum {string}
          */
         Severity: "blocking" | "warning";
+        /**
+         * ShownWarning
+         * @description A warning as the API gave it. Only compared, never stored.
+         */
+        ShownWarning: {
+            /** Code */
+            code: string;
+            /** Path */
+            path?: string | null;
+            /** Detail */
+            detail?: string | null;
+        };
         /** SiteCreate */
         SiteCreate: {
             /**
@@ -5507,7 +5552,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description stale, not_editable, not_deletable, deletion_blocked or forbidden_transition */
+            /** @description stale, not_editable, not_deletable, deletion_blocked, forbidden_transition or new_warnings (findings) */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -5583,7 +5628,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description stale, not_editable, not_deletable, deletion_blocked or forbidden_transition */
+            /** @description stale, not_editable, not_deletable, deletion_blocked, forbidden_transition or new_warnings (findings) */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -5630,7 +5675,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description stale, not_editable, not_deletable, deletion_blocked or forbidden_transition */
+            /** @description stale, not_editable, not_deletable, deletion_blocked, forbidden_transition or new_warnings (findings) */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -5673,7 +5718,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description stale, not_editable, not_deletable, deletion_blocked or forbidden_transition */
+            /** @description stale, not_editable, not_deletable, deletion_blocked, forbidden_transition or new_warnings (findings) */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -5720,7 +5765,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description stale, not_editable, not_deletable, deletion_blocked or forbidden_transition */
+            /** @description stale, not_editable, not_deletable, deletion_blocked, forbidden_transition or new_warnings (findings) */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -5745,7 +5790,11 @@ export interface operations {
             };
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["CopyRequest"] | null;
+            };
+        };
         responses: {
             /** @description Successful Response */
             201: {
@@ -5763,7 +5812,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description stale, not_editable, not_deletable, deletion_blocked or forbidden_transition */
+            /** @description stale, not_editable, not_deletable, deletion_blocked, forbidden_transition or new_warnings (findings) */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -5810,7 +5859,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description stale, not_editable, not_deletable, deletion_blocked or forbidden_transition */
+            /** @description stale, not_editable, not_deletable, deletion_blocked, forbidden_transition or new_warnings (findings) */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -5857,7 +5906,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description stale, not_editable, not_deletable, deletion_blocked or forbidden_transition */
+            /** @description stale, not_editable, not_deletable, deletion_blocked, forbidden_transition or new_warnings (findings) */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -5903,7 +5952,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description stale, not_editable, not_deletable, deletion_blocked or forbidden_transition */
+            /** @description stale, not_editable, not_deletable, deletion_blocked, forbidden_transition or new_warnings (findings) */
             409: {
                 headers: {
                     [name: string]: unknown;

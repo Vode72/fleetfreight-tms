@@ -74,7 +74,7 @@ describe("orders list", () => {
     expect(open).toHaveTextContent("12/15 06:00–12:00");
     expect(open).toHaveTextContent("Demo Papier Lager Site, DE");
     expect(open).toHaveTextContent("TERMIN");
-    expect(open).toHaveTextContent("20 / 5,000.00 / 8.0");
+    expect(open).toHaveTextContent("20 / 5,000 / 8.0");
     expect(within(draft).getByRole("link", { name: en.orders.draftCode })).toBeInTheDocument();
     expect(draft).toHaveTextContent(en.orders.status.draft);
     expect(draft).toHaveTextContent(en.orders.marks.adrLong);
@@ -88,6 +88,50 @@ describe("orders list", () => {
     expect(first.get("offset")).toBe("0");
     expect(first.has("status")).toBe(false);
     expect(first.has("pickup_from")).toBe(false);
+  });
+
+  it("shows a part of a kilo when there is one", async () => {
+    const backend = mockBackend({ user: USERS.viewer });
+    backend.routes["GET /orders"] = (call) => page([listItem({ weight_kg: "5000.50" })], call);
+    await renderApp("/orders", { backend });
+    expect(await screen.findByRole("table")).toHaveTextContent("20 / 5,000.50 / 8.0");
+    // a viewer copies nothing
+    expect(screen.queryByRole("button", { name: en.orders.copy.rowLabel.replace("{{code}}", "FF-000001") })).not.toBeInTheDocument();
+  });
+
+  it("says that a search covers the closed orders, instead of the checkbox (D138)", async () => {
+    const backend = mockBackend({ user: USERS.viewer });
+    backend.routes["GET /orders"] = (call) => page([listItem()], call);
+    await renderApp("/orders", { backend });
+    await screen.findByRole("table");
+    expect(screen.getByLabelText(en.orders.filters.includeClosed)).toBeInTheDocument();
+    expect(screen.queryByText(en.orders.filters.searchCoversClosed)).not.toBeInTheDocument();
+    await userEvent.type(screen.getByLabelText(en.orders.filters.search), "demo");
+    expect(await screen.findByText(en.orders.filters.searchCoversClosed)).toBeInTheDocument();
+    expect(screen.queryByLabelText(en.orders.filters.includeClosed)).not.toBeInTheDocument();
+    expect(screen.getByText(en.orders.filters.statusEvery)).toBeInTheDocument();
+    expect(lastOrderCall(backend).get("search")).toBe("demo");
+  });
+
+  it.each([["table", []], ["cards", [PHONE_QUERY, TABLET_QUERY]]])("copies an order from the list (%s)", async (_, media) => {
+    setMedia(media);
+    const backend = mockBackend({ user: USERS.planner });
+    backend.routes["GET /orders"] = (call) => page([listItem(), DRAFT], call);
+    backend.routes[`POST /orders/${ORDER_ID}/copy`] = () => json({ id: DRAFT.id }, 201);
+    await renderApp("/orders", { backend });
+    const user = userEvent.setup();
+
+    expect(await screen.findByRole("button", { name: en.orders.copy.rowLabelDraft.replace("{{customer}}", "Demo Paper Oy") })).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: en.orders.copy.rowLabel.replace("{{code}}", "FF-000001") }));
+    const dialog = screen.getByRole("dialog", { name: en.orders.copy.title.replace("{{code}}", "FF-000001") });
+    await user.click(within(dialog).getByRole("button", { name: en.orders.copy.submit }));
+    await waitFor(() => {
+      expect(currentLocation()).toBe(`/orders/${DRAFT.id}?edit=1`);
+    });
+    const [call] = backend.callsTo("POST", `/orders/${ORDER_ID}/copy`);
+    // everything may be left empty
+    expect(JSON.parse(call?.body ?? "")).toEqual({ pickup: {}, delivery: {}, customer_reference: null });
+    vi.unstubAllGlobals();
   });
 
   it("gives every status its D51 colour group", async () => {
