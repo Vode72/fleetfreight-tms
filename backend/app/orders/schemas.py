@@ -690,6 +690,17 @@ class CustomerLookup(BaseModel):
     default_delivery_time_type: TimeType | None
 
 
+class OrdersContact(BaseModel):
+    id: UUID
+    name: str
+    title: str | None
+
+
+class OrdererLookup(CustomerLookup):
+    # The primary contact for orders: the order form fills it in with the orderer (D150).
+    orders_contact: OrdersContact | None
+
+
 class DepartmentLookup(BaseModel):
     id: UUID
     name: str

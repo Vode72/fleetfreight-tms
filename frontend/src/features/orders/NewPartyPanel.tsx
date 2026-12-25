@@ -7,7 +7,7 @@ import type { DuplicateActions, PartyKind, UseError } from "../customers/Duplica
 import { SiteForm } from "../customers/SiteForm";
 import { NewContactPanel } from "../contacts/NewContactPanel";
 import { ArchiveDialog, type ArchiveTarget } from "../registers/ArchiveDialog";
-import { customerOption, placeOption, type CustomerOption } from "./choices";
+import { customerOption, ordersContact, placeOption, type CustomerOption } from "./choices";
 import { contactName, type ContactChoice, type NamedChoice, type PlaceChoice } from "./orderForm";
 
 /** What a lookup of the order form asks for: a new row, and what to do with the saved one. */
@@ -26,6 +26,15 @@ async function readCustomer(id: string) {
   const { data } = await api.GET("/customers/{customer_id}", { params: { path: { customer_id: id } } });
   if (!data) throw new Error("customer failed");
   return data;
+}
+
+/** An existing customer as a choice; without its contact when that cannot be read. */
+async function existingCustomer(row: components["schemas"]["CustomerDetail"]): Promise<CustomerOption> {
+  const { data } = await api
+    .GET("/lookups/contacts", { params: { query: { customer_id: row.id, role: "orders", limit: 1 } } })
+    .catch(() => ({ data: undefined }));
+  const first = data?.items[0]; // the primary one comes first
+  return { ...customerOption(row), orders_contact: first?.is_primary ? ordersContact(first) : null };
 }
 
 async function readSite(id: string) {
@@ -53,7 +62,7 @@ export function NewPartyPanel({ request, onClose }: { request: NewParty; onClose
     try {
       if (kind === "customers") {
         // Only a customer's own form finds customers.
-        if (request.kind === "customers") request.onChosen(customerOption(await readCustomer(id)));
+        if (request.kind === "customers") request.onChosen(await existingCustomer(await readCustomer(id)));
       } else {
         const site = await readSite(id);
         // The site of an existing customer: the customer is that one.
@@ -65,7 +74,7 @@ export function NewPartyPanel({ request, onClose }: { request: NewParty; onClose
             setUseError("customerArchived");
             return;
           }
-          request.onChosen(customerOption(customer));
+          request.onChosen(await existingCustomer(customer));
         }
         chooseSite(site);
       }

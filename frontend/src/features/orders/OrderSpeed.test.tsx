@@ -154,6 +154,81 @@ describe("a new customer or site from the order form", () => {
     expect(backend.callsTo("POST", "/orders")).toHaveLength(0);
   });
 
+  it("fills in the orderer's primary contact for orders, which can be changed and cleared (D150)", async () => {
+    const backend = setUp();
+    const contact = (n: number, name: string) => ({ id: `00000000-0000-4000-8000-00000000000${String(n)}`, name, title: null });
+    const laine = contact(1, "Demo Laine");
+    backend.routes["GET /lookups/customers"] = () =>
+      json({
+        items: [
+          { ...CUSTOMER, orders_contact: laine },
+          { ...CUSTOMER, id: CONSIGNEE_ID, name: "Demo Papier GmbH", orders_contact: contact(2, "Demo Weber") },
+          { ...CUSTOMER, id: CUSTOMER_ID, name: "Demo Paper Oy", orders_contact: null },
+        ],
+      });
+    backend.routes["GET /lookups/contacts"] = () => json({ items: [{ ...contact(3, "Demo Virtanen"), role: "invoicing", is_primary: false }] });
+    const user = await newOrder(backend);
+    const choose = async (label: string, button: string, name: RegExp, search = "Demo") => {
+      await user.click(screen.getByRole("button", { name: `${button} ${label}` }));
+      if (search) await user.type(screen.getByLabelText(label), search);
+      await user.click(await screen.findByRole("button", { name }));
+    };
+    await choose(field.customer_id, f.choose, /^Demo New Oy/);
+    expect(chosen(field.contact_id)).toHaveTextContent("Demo Laine");
+    // one chosen by hand stays when the same orderer is chosen again
+    await choose(field.contact_id, f.change, /^Demo Virtanen/, "");
+    await choose(field.customer_id, f.change, /^Demo New Oy/);
+    expect(chosen(field.contact_id)).toHaveTextContent("Demo Virtanen");
+    // and goes with its orderer, also when the new one has nobody to offer
+    await choose(field.customer_id, f.change, /^Demo Papier GmbH/);
+    expect(chosen(field.contact_id)).toHaveTextContent("Demo Weber");
+    await user.click(screen.getByRole("button", { name: `${f.clear} ${field.contact_id}` }));
+    await choose(field.customer_id, f.change, /^Demo Papier GmbH/);
+    expect(chosen(field.contact_id)).toHaveTextContent(f.notChosen);
+    await choose(field.customer_id, f.change, /^Demo New Oy/);
+    await choose(field.customer_id, f.change, /^Demo Paper Oy/);
+    expect(chosen(field.contact_id)).toHaveTextContent(f.notChosen);
+  });
+
+  it("fills in the contact of an existing orderer the duplicate warning found", async () => {
+    const backend = setUp();
+    const row = { id: NEW_CUSTOMER, name: "Demo New Oy", customer_name: null, editable: true, street: null, postal_code: null, city: "Turku", country: "FI", archived: false, reasons: ["name"] };
+    backend.routes["POST /customers"] = () => json({ detail: { code: "possible_duplicates", customers: [row], sites: [] } }, 409);
+    backend.routes["GET /lookups/contacts"] = () => json({ items: [{ id: NEW_SITE, name: "Demo Laine", title: null, role: "orders", is_primary: true }] });
+    const user = await newOrder(backend);
+    const panel = await openPanel(user, field.customer_id, "Demo New", f.newCustomer);
+    await user.click(within(panel).getByRole("button", { name: en.registers.form.save }));
+    await user.click(await within(panel).findByRole("button", { name: "Use Demo New Oy" }));
+    await waitFor(() => {
+      expect(chosen(field.contact_id)).toHaveTextContent("Demo Laine");
+    });
+  });
+
+  it("chooses the existing orderer of a found site also when its contacts cannot be read", async () => {
+    const backend = setUp();
+    const row = { id: NEW_SITE, name: SITE.name, customer_name: "Demo New Oy", editable: true, street: null, postal_code: null, city: "Turku", country: "FI", archived: false, reasons: ["name"] };
+    backend.routes["POST /customers"] = () => json({ detail: { code: "possible_duplicates", customers: [], sites: [row] } }, 409);
+    backend.routes[`GET /customer-sites/${NEW_SITE}`] = () => json(SITE);
+    backend.routes["GET /lookups/contacts"] = () => json({ detail: "error" }, 500);
+    const user = await newOrder(backend);
+    const panel = await openPanel(user, field.customer_id, "Demo New", f.newCustomer);
+    await user.click(within(panel).getByRole("button", { name: en.registers.form.save }));
+    await user.click(await within(panel).findByRole("button", { name: `Use ${SITE.name}` }));
+    await waitFor(() => {
+      expect(chosen(field.customer_id)).toHaveTextContent("Demo New Oy");
+    });
+    expect(chosen(field.contact_id)).toHaveTextContent(f.notChosen);
+  });
+
+  it("does not fill in the contact of a saved order by itself", async () => {
+    const backend = setUp();
+    backend.routes[`GET /orders/${ORDER_ID}`] = () => json(detail());
+    await renderApp(`/orders/${ORDER_ID}?edit=1`, { backend });
+    await screen.findByLabelText(field.customer_reference);
+    expect(chosen(field.contact_id)).toHaveTextContent(f.notChosen);
+    expect(backend.calls.filter((c) => c.path.startsWith("/lookups/contacts"))).toHaveLength(0);
+  });
+
   it("shows the rest of the fields on request, and closing leaves the search as it was", async () => {
     const user = await newOrder(setUp());
     const panel = await openPanel(user, field.customer_id, "Demo Ne", f.newCustomer);
