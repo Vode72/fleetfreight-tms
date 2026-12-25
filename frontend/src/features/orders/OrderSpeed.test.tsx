@@ -204,6 +204,22 @@ describe("a new customer or site from the order form", () => {
     });
   });
 
+  it("chooses the existing orderer of a found site also when its contacts cannot be read", async () => {
+    const backend = setUp();
+    const row = { id: NEW_SITE, name: SITE.name, customer_name: "Demo New Oy", editable: true, street: null, postal_code: null, city: "Turku", country: "FI", archived: false, reasons: ["name"] };
+    backend.routes["POST /customers"] = () => json({ detail: { code: "possible_duplicates", customers: [], sites: [row] } }, 409);
+    backend.routes[`GET /customer-sites/${NEW_SITE}`] = () => json(SITE);
+    backend.routes["GET /lookups/contacts"] = () => json({ detail: "error" }, 500);
+    const user = await newOrder(backend);
+    const panel = await openPanel(user, field.customer_id, "Demo New", f.newCustomer);
+    await user.click(within(panel).getByRole("button", { name: en.registers.form.save }));
+    await user.click(await within(panel).findByRole("button", { name: `Use ${SITE.name}` }));
+    await waitFor(() => {
+      expect(chosen(field.customer_id)).toHaveTextContent("Demo New Oy");
+    });
+    expect(chosen(field.contact_id)).toHaveTextContent(f.notChosen);
+  });
+
   it("does not fill in the contact of a saved order by itself", async () => {
     const backend = setUp();
     backend.routes[`GET /orders/${ORDER_ID}`] = () => json(detail());
