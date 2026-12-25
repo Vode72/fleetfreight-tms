@@ -31,7 +31,7 @@ from sqlalchemy.orm import Mapped, mapped_column
 
 from db.session import Base
 from domain.audit import AuditAction, AuditEntityType
-from domain.carrier_rates import CarrierAgreement
+from domain.carrier_rates import CarrierAgreement, CarrierMarker
 from domain.departments import DepartmentSource
 from domain.equipment import (
     LOAD_UNIT_ONLY_QUALIFICATIONS,
@@ -47,6 +47,9 @@ from domain.equipment import (
 )
 from domain.holds import HoldCategory, HoldSource, HoldType
 from domain.insurance import InsuranceType
+from domain.job_states import LOCKED_STATES as LOCKED_JOB_STATES
+from domain.job_states import JobStatus
+from domain.km_types import DriveType
 from domain.lines import (
     ADR_CLASSES,
     AdrAcceptance,
@@ -108,6 +111,21 @@ from domain.restrictions import (
 from domain.risks import DEMO_WAIT_NOTE, RISK_LEVELS, RiskSourceType, WaitDirection, WaitSourceType
 from domain.routing import OnwardMode
 from domain.time_types import TimeType
+from domain.trip_codes import TRIP_CODE_PATTERN
+from domain.trip_states import CODE_STATES as TRIP_CODE_STATES
+from domain.trip_states import NO_CODE_STATES as TRIP_NO_CODE_STATES
+from domain.trip_states import TripStatus
+from domain.trip_vocabulary import (
+    HandlingMode,
+    KmSource,
+    LegPurpose,
+    NodeActivity,
+    NodeType,
+    OrderAction,
+    RoundTripRole,
+    RoundTripStatus,
+    TravelMode,
+)
 
 
 def in_list(column: str, values: type[StrEnum]) -> str:
@@ -3310,3 +3328,497 @@ class Hold(Base):
     released_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     release_reason: Mapped[str | None] = mapped_column(Text)
     comment: Mapped[str | None] = mapped_column(Text)
+
+
+# --- Trips, Nodes, legs and Jobs (2C-2a-1; D13, D53-D55, D71, D78, D133, D134, D146, D151)
+
+
+class TripCodeCounter(Base):
+    """The running number of the trip code series (D146), like `order_code_counters`: reserved
+    with a row lock (`db/trip_codes.py`); a trigger keeps it from decreasing or going away."""
+
+    __tablename__ = "trip_code_counters"
+    __table_args__ = (
+        CheckConstraint("series ~ '^[A-Z]{2,10}$'", name="ck_trip_code_counters_series"),
+        CheckConstraint("next_number >= 1", name="ck_trip_code_counters_next_number"),
+    )
+
+    series: Mapped[str] = mapped_column(String(10), primary_key=True)
+    next_number: Mapped[int] = mapped_column(BigInteger, server_default=text("1"))
+    updated_at: Mapped[datetime] = _updated_at()
+
+
+class RoundTrip(Base):
+    """One load unit's round from its home terminal and back (D86, D134). Totals are computed
+    from its trips."""
+
+    __tablename__ = "round_trips"
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["home_terminal_id", "home_terminal_type"],
+            ["locations.id", "locations.type"],
+            ondelete="RESTRICT",
+            name="fk_round_trips_home_terminal",
+        ),
+        # The target of the trips' foreign key: a trip and its round trip share the load unit.
+        UniqueConstraint("id", "load_unit_id", name="uq_round_trips_id_load_unit_id"),
+        CheckConstraint("home_terminal_type = 'terminal'", name="ck_round_trips_home_terminal"),
+        CheckConstraint(in_list("status", RoundTripStatus), name="ck_round_trips_status"),
+        CheckConstraint("ended_on IS NULL OR started_on <= ended_on", name="ck_round_trips_period"),
+        CheckConstraint(
+            "status <> 'closed' OR ended_on IS NOT NULL", name="ck_round_trips_closed_end"
+        ),
+        Index("ix_round_trips_load_unit_id", "load_unit_id"),
+        Index("ix_round_trips_home_terminal_id", "home_terminal_id"),
+    )
+
+    id: Mapped[uuid.UUID] = _uuid_pk()
+    load_unit_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), _fk("load_units.id", "fk_round_trips_load_unit_id")
+    )
+    home_terminal_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True))
+    home_terminal_type: Mapped[str] = mapped_column(String(20), server_default=text("'terminal'"))
+    started_on: Mapped[date] = mapped_column(Date)
+    ended_on: Mapped[date | None] = mapped_column(Date)
+    status: Mapped[str] = mapped_column(String(10), server_default=RoundTripStatus.OPEN.value)
+    created_at: Mapped[datetime] = _created_at()
+    updated_at: Mapped[datetime] = _updated_at()
+
+
+_TRIP_CODE_SQL = _sql_list([s.value for s in TRIP_CODE_STATES])
+_TRIP_NO_CODE_SQL = _sql_list([s.value for s in TRIP_NO_CODE_STATES])
+
+
+class Trip(Base):
+    """A trip follows its load unit (D14, D55, D60). Its Nodes come through its legs
+    (`leg_trips`, D71); chain, states and code: domain.trip_chain, trip_states, trip_codes.
+
+    The person in charge, the free space and the equipment chains are derived, not stored (D52,
+    D119, D144). Versions and correction mode (D97) come in 2C-2a-3.
+    """
+
+    __tablename__ = "trips"
+    __table_args__ = (
+        UniqueConstraint("trip_code", name="uq_trips_trip_code"),
+        ForeignKeyConstraint(
+            ["round_trip_id", "load_unit_id"],
+            ["round_trips.id", "round_trips.load_unit_id"],
+            ondelete="RESTRICT",
+            name="fk_trips_round_trip_id",
+        ),
+        CheckConstraint(in_list("status", TripStatus), name="ck_trips_status"),
+        CheckConstraint(_matches("trip_code", TRIP_CODE_PATTERN), name="ck_trips_trip_code_format"),
+        # D146: from the first confirmation on. A cancelled trip has a code only if it was
+        # confirmed before.
+        CheckConstraint(
+            f"(status NOT IN ({_TRIP_CODE_SQL}) OR trip_code IS NOT NULL)"
+            f" AND (status NOT IN ({_TRIP_NO_CODE_SQL}) OR trip_code IS NULL)",
+            name="ck_trips_trip_code_state",
+        ),
+        CheckConstraint(
+            "(confirmed_at IS NULL) = (trip_code IS NULL)", name="ck_trips_confirmed_at"
+        ),
+        CheckConstraint(
+            "round_trip_id IS NULL OR load_unit_id IS NOT NULL", name="ck_trips_round_trip_unit"
+        ),
+        CheckConstraint(in_list("round_trip_role", RoundTripRole), name="ck_trips_round_trip_role"),
+        CheckConstraint(
+            "round_trip_role IS NULL OR round_trip_id IS NOT NULL",
+            name="ck_trips_round_trip_role_given",
+        ),
+        CheckConstraint(
+            "cancel_reason IS NULL OR (status = 'cancelled' AND btrim(cancel_reason) <> '')",
+            name="ck_trips_cancel_reason",
+        ),
+        CheckConstraint(
+            "(financially_closed_at IS NULL) = (financially_closed_by IS NULL)",
+            name="ck_trips_financially_closed",
+        ),
+        Index("ix_trips_status", "status"),
+        Index("ix_trips_load_unit_id", "load_unit_id"),
+        Index("ix_trips_round_trip_id", "round_trip_id"),
+    )
+
+    id: Mapped[uuid.UUID] = _uuid_pk()
+    trip_code: Mapped[str | None] = mapped_column(String(20))
+    status: Mapped[str] = mapped_column(String(20), server_default=TripStatus.DRAFT.value)
+    # NULL in a draft (D52) and on a tractor transfer (domain.trip_states.planning_blocks).
+    load_unit_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), _fk("load_units.id", "fk_trips_load_unit_id")
+    )
+    round_trip_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True))
+    round_trip_role: Mapped[str | None] = mapped_column(String(12))
+    # The first confirmation (D146).
+    confirmed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    confirmed_by: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), _fk("users.id", "fk_trips_confirmed_by")
+    )
+    cancel_reason: Mapped[str | None] = mapped_column(Text)
+    # D132: apart from the operational state; the system suggests, a person closes.
+    financially_closed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    financially_closed_by: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), _fk("users.id", "fk_trips_financially_closed_by")
+    )
+    created_by: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), _fk("users.id", "fk_trips_created_by")
+    )
+    updated_by: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), _fk("users.id", "fk_trips_updated_by")
+    )
+    created_at: Mapped[datetime] = _created_at()
+    updated_at: Mapped[datetime] = _updated_at()
+
+
+_LOCKED_JOB_SQL = _sql_list([s.value for s in LOCKED_JOB_STATES])
+
+
+class Job(Base):
+    """The work of one truck (D78); it reaches its trips through the legs, so it has no trip.
+
+    The `locked_*` columns are what a confirmed Job keeps (D98, D151): the carrier's marker, the
+    truck's registration and the contract rate; the agreed price is a spot Job's. A contract Job
+    without a rate is only a warning, so both rate columns may be NULL.
+    """
+
+    __tablename__ = "jobs"
+    __table_args__ = (
+        CheckConstraint(in_list("status", JobStatus), name="ck_jobs_status"),
+        CheckConstraint(in_list("locked_marker", CarrierMarker), name="ck_jobs_locked_marker"),
+        CheckConstraint(
+            "agreed_price_cents IS NULL OR agreed_price_cents >= 0", name="ck_jobs_agreed_price"
+        ),
+        CheckConstraint(
+            "(locked_km_price_e4 IS NULL) = (locked_minimum_charge_cents IS NULL)"
+            " AND (locked_km_price_e4 IS NULL OR (locked_km_price_e4 >= 0"
+            " AND locked_minimum_charge_cents >= 0 AND locked_marker IS NOT NULL"
+            " AND locked_marker = 'contract'))",
+            name="ck_jobs_locked_rate",
+        ),
+        CheckConstraint(
+            "(price_locked_at IS NULL) = (locked_marker IS NULL)"
+            " AND (locked_marker IS NULL"
+            " OR (locked_marker = 'spot') = (agreed_price_cents IS NOT NULL))"
+            " AND (locked_truck_registration IS NULL OR price_locked_at IS NOT NULL)",
+            name="ck_jobs_price_lock",
+        ),
+        CheckConstraint(
+            f"status NOT IN ({_LOCKED_JOB_SQL}) OR price_locked_at IS NOT NULL",
+            name="ck_jobs_price_locked_state",
+        ),
+        CheckConstraint(
+            f"status IN ({_LOCKED_JOB_SQL}, 'cancelled') OR price_locked_at IS NULL",
+            name="ck_jobs_price_not_locked_early",
+        ),
+        CheckConstraint(
+            "cancel_reason IS NULL OR (status = 'cancelled' AND btrim(cancel_reason) <> '')",
+            name="ck_jobs_cancel_reason",
+        ),
+        CheckConstraint(
+            "status IN ('open', 'cancelled') OR carrier_id IS NOT NULL",
+            name="ck_jobs_carrier_assigned",
+        ),
+        Index("ix_jobs_status", "status"),
+        Index("ix_jobs_truck_id", "truck_id"),
+        Index("ix_jobs_carrier_id", "carrier_id"),
+    )
+
+    id: Mapped[uuid.UUID] = _uuid_pk()
+    status: Mapped[str] = mapped_column(String(15), server_default=JobStatus.OPEN.value)
+    # NULL until assigned; a subcontractor's truck may stay unknown (D20, domain.jobs).
+    truck_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), _fk("trucks.id", "fk_jobs_truck_id")
+    )
+    # The Job's own carrier: a truck may later move to another carrier.
+    carrier_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), _fk("carriers.id", "fk_jobs_carrier_id")
+    )
+    agreed_price_cents: Mapped[int | None] = mapped_column(BigInteger)
+    price_locked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    locked_marker: Mapped[str | None] = mapped_column(String(10))
+    locked_truck_registration: Mapped[str | None] = mapped_column(String(30))
+    locked_km_price_e4: Mapped[int | None] = mapped_column(BigInteger)
+    locked_minimum_charge_cents: Mapped[int | None] = mapped_column(BigInteger)
+    cancel_reason: Mapped[str | None] = mapped_column(Text)
+    created_by: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), _fk("users.id", "fk_jobs_created_by")
+    )
+    updated_by: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), _fk("users.id", "fk_jobs_updated_by")
+    )
+    created_at: Mapped[datetime] = _created_at()
+    updated_at: Mapped[datetime] = _updated_at()
+
+
+class Node(Base):
+    """One physical stop (D13, D71): it has no trip of its own; trips share it through legs.
+
+    The orders' windows stay on the orders and the booked time comes in `node_appointments`
+    (D120, 2C-2a-2); the instruction fields (D99) come in 2C-2a-2 and the pinning of a start
+    (D144) in 2C-2a-3.
+    """
+
+    __tablename__ = "nodes"
+    __table_args__ = (
+        CheckConstraint(in_list("node_type", NodeType), name="ck_nodes_node_type"),
+        CheckConstraint(in_list("handling_mode", HandlingMode), name="ck_nodes_handling_mode"),
+        CheckConstraint(
+            f"activities <@ ARRAY[{_sql_list([a.value for a in NodeActivity])}]::varchar[]",
+            name="ck_nodes_activities",
+        ),
+        *(
+            CheckConstraint(
+                f"{kind}_arrival_at IS NULL OR {kind}_departure_at IS NULL"
+                f" OR {kind}_arrival_at <= {kind}_departure_at",
+                name=f"ck_nodes_{kind}_times",
+            )
+            for kind in ("planned", "estimated", "actual")
+        ),
+        CheckConstraint(
+            "planned_handling_minutes IS NULL OR planned_handling_minutes >= 0",
+            name="ck_nodes_planned_handling_minutes",
+        ),
+        Index("ix_nodes_location_id", "location_id"),
+        Index("ix_nodes_planned_arrival_at", "planned_arrival_at"),
+    )
+
+    id: Mapped[uuid.UUID] = _uuid_pk()
+    node_type: Mapped[str] = mapped_column(String(20))
+    # NULL only for a start whose place is computed from the equipment's chain (D144).
+    location_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), _fk("locations.id", "fk_nodes_location_id")
+    )
+    activities: Mapped[list[str]] = mapped_column(
+        ARRAY(String(20)), server_default=text("'{}'::varchar[]"), default=list
+    )
+    handling_mode: Mapped[str | None] = mapped_column(String(10))
+    planned_arrival_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    planned_departure_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    estimated_arrival_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    estimated_departure_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    actual_arrival_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    actual_departure_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # For the whole stop; an order's own share is on `order_nodes`.
+    planned_handling_minutes: Mapped[int | None] = mapped_column(Integer)
+    note: Mapped[str | None] = mapped_column(Text)
+    created_at: Mapped[datetime] = _created_at()
+    updated_at: Mapped[datetime] = _updated_at()
+
+
+class Leg(Base):
+    """The movement between two consecutive Nodes (D13). km and driving time count once, however
+    many trips share the leg (D55). The drive type is derived (domain.km_types); only the
+    planner's override and its reason are stored (D133).
+    """
+
+    __tablename__ = "legs"
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["via_location_id", "via_location_type"],
+            ["locations.id", "locations.type"],
+            ondelete="RESTRICT",
+            name="fk_legs_via_location_id",
+        ),
+        # Deferrable, so that legs can be reordered in one transaction.
+        UniqueConstraint(
+            "job_id",
+            "job_sequence",
+            name="uq_legs_job_id_job_sequence",
+            deferrable=True,
+            initially="DEFERRED",
+        ),
+        CheckConstraint("from_node_id <> to_node_id", name="ck_legs_two_nodes"),
+        CheckConstraint(in_list("mode", TravelMode), name="ck_legs_mode"),
+        CheckConstraint(in_list("purpose", LegPurpose), name="ck_legs_purpose"),
+        # D63: rail carries load units without a truck.
+        CheckConstraint("mode <> 'rail' OR job_id IS NULL", name="ck_legs_rail_without_job"),
+        CheckConstraint(
+            "(job_id IS NULL) = (job_sequence IS NULL)"
+            " AND (job_sequence IS NULL OR job_sequence >= 1)",
+            name="ck_legs_job_sequence",
+        ),
+        CheckConstraint(
+            in_list("drive_type_override", DriveType), name="ck_legs_drive_type_override"
+        ),
+        CheckConstraint(
+            "(drive_type_override IS NULL) = (drive_type_override_reason IS NULL)"
+            " AND (drive_type_override IS NULL OR (mode = 'road'"
+            " AND drive_type_override <> 'solo' AND btrim(drive_type_override_reason) <> ''))",
+            name="ck_legs_drive_type_override_reason",
+        ),
+        CheckConstraint(in_list("planned_km_source", KmSource), name="ck_legs_planned_km_source"),
+        # Missing km are unknown, not zero (D133), and planned km always tell their source.
+        CheckConstraint(
+            "(planned_km IS NULL) = (planned_km_source IS NULL)"
+            " AND (planned_km IS NULL OR planned_km >= 0)"
+            " AND (actual_km IS NULL OR actual_km >= 0)",
+            name="ck_legs_km",
+        ),
+        CheckConstraint(
+            "driving_minutes IS NULL OR (driving_minutes >= 0"
+            " AND (mode = 'road' OR driving_minutes = 0))",
+            name="ck_legs_driving_minutes",
+        ),
+        CheckConstraint(
+            "(via_location_id IS NULL) = (via_location_type IS NULL)"
+            " AND (via_location_id IS NULL"
+            " OR (mode = 'road' AND via_location_type = 'border_crossing'))",
+            name="ck_legs_via_location",
+        ),
+        Index("ix_legs_from_node_id", "from_node_id"),
+        Index("ix_legs_to_node_id", "to_node_id"),
+        Index("ix_legs_dolly_id", "dolly_id"),
+        Index("ix_legs_via_location_id", "via_location_id"),
+    )
+
+    id: Mapped[uuid.UUID] = _uuid_pk()
+    from_node_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), _fk("nodes.id", "fk_legs_from_node_id")
+    )
+    to_node_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), _fk("nodes.id", "fk_legs_to_node_id")
+    )
+    mode: Mapped[str] = mapped_column(String(10), server_default=TravelMode.ROAD.value)
+    # NULL = not given to a truck yet, or a load unit travelling without one (ferry, rail).
+    job_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), _fk("jobs.id", "fk_legs_job_id")
+    )
+    # The leg's place in the truck's own order.
+    job_sequence: Mapped[int | None] = mapped_column(Integer)
+    purpose: Mapped[str | None] = mapped_column(String(20))
+    drive_type_override: Mapped[str | None] = mapped_column(String(20))
+    drive_type_override_reason: Mapped[str | None] = mapped_column(Text)
+    planned_km: Mapped[Decimal | None] = mapped_column(Numeric(7, 1))
+    planned_km_source: Mapped[str | None] = mapped_column(String(10))
+    actual_km: Mapped[Decimal | None] = mapped_column(Numeric(7, 1))
+    # Driving only, without breaks; 0 on a ferry or a train.
+    driving_minutes: Mapped[int | None] = mapped_column(Integer)
+    # D61: the dolly is coupled to a leg.
+    dolly_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), _fk("dollies.id", "fk_legs_dolly_id")
+    )
+    # D92: the road border crossing driven through without a stop.
+    via_location_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True))
+    via_location_type: Mapped[str | None] = mapped_column(String(20))
+    created_at: Mapped[datetime] = _created_at()
+    updated_at: Mapped[datetime] = _updated_at()
+
+
+class LegTrip(Base):
+    """A leg on a trip (D55). `load_unit_attached` = the trip's load unit is on the leg; false
+    for driving to fetch it or away from it (D17)."""
+
+    __tablename__ = "leg_trips"
+    __table_args__ = (
+        UniqueConstraint(
+            "trip_id",
+            "sequence",
+            name="uq_leg_trips_trip_id_sequence",
+            deferrable=True,
+            initially="DEFERRED",
+        ),
+        CheckConstraint("sequence >= 1", name="ck_leg_trips_sequence"),
+    )
+
+    leg_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), _fk("legs.id", "fk_leg_trips_leg_id"), primary_key=True
+    )
+    trip_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), _fk("trips.id", "fk_leg_trips_trip_id"), primary_key=True
+    )
+    sequence: Mapped[int] = mapped_column(Integer)
+    load_unit_attached: Mapped[bool] = mapped_column(Boolean, server_default=text("true"))
+    created_at: Mapped[datetime] = _created_at()
+
+
+class OrderNode(Base):
+    """An order handled at a Node for one trip. The trip tells which load unit it concerns when
+    several trips share the Node (D71): a combination, or a cross dock."""
+
+    __tablename__ = "order_nodes"
+    __table_args__ = (
+        UniqueConstraint(
+            "node_id", "trip_id", "order_id", "action", name="uq_order_nodes_node_trip_order"
+        ),
+        UniqueConstraint(
+            "node_id",
+            "sequence",
+            name="uq_order_nodes_node_id_sequence",
+            deferrable=True,
+            initially="DEFERRED",
+        ),
+        CheckConstraint(in_list("action", OrderAction), name="ck_order_nodes_action"),
+        CheckConstraint("sequence >= 1", name="ck_order_nodes_sequence"),
+        CheckConstraint(
+            "handling_minutes IS NULL OR handling_minutes >= 0",
+            name="ck_order_nodes_handling_minutes",
+        ),
+        CheckConstraint(
+            "compartment_number IS NULL OR compartment_number >= 1",
+            name="ck_order_nodes_compartment_number",
+        ),
+        CheckConstraint(
+            _not_blank("loading_position"), name="ck_order_nodes_loading_position_not_blank"
+        ),
+        Index("ix_order_nodes_order_id", "order_id"),
+        Index("ix_order_nodes_trip_id", "trip_id"),
+    )
+
+    id: Mapped[uuid.UUID] = _uuid_pk()
+    order_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), _fk("orders.id", "fk_order_nodes_order_id")
+    )
+    node_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), _fk("nodes.id", "fk_order_nodes_node_id")
+    )
+    trip_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), _fk("trips.id", "fk_order_nodes_trip_id")
+    )
+    action: Mapped[str] = mapped_column(String(10))
+    # The order of handling within the Node, over all its trips.
+    sequence: Mapped[int] = mapped_column(Integer)
+    # The order's own share of the stop, so that every unloading has its start and end.
+    handling_minutes: Mapped[int | None] = mapped_column(Integer)
+    loading_position: Mapped[str | None] = mapped_column(String(50))
+    # The compartment of a thermo load unit (D41).
+    compartment_number: Mapped[int | None] = mapped_column(SmallInteger)
+    created_at: Mapped[datetime] = _created_at()
+    updated_at: Mapped[datetime] = _updated_at()
+
+
+class JobDriver(Base):
+    """A driver's period in a Job (D78): changing the driver does not make a new Job. One at a
+    time in v1 (D21). A subcontractor's unnamed driver has no row (D20)."""
+
+    __tablename__ = "job_drivers"
+    __table_args__ = (
+        CheckConstraint(
+            "starts_at IS NULL OR ends_at IS NULL OR starts_at < ends_at",
+            name="ck_job_drivers_period",
+        ),
+        ExcludeConstraint(
+            ("job_id", "="),
+            (text("tstzrange(starts_at, ends_at, '[)')"), "&&"),
+            using="gist",
+            name="ex_job_drivers_no_overlap",
+        ),
+        Index("ix_job_drivers_job_id", "job_id"),
+        Index("ix_job_drivers_driver_id", "driver_id"),
+        Index("ix_job_drivers_change_node_id", "change_node_id"),
+    )
+
+    id: Mapped[uuid.UUID] = _uuid_pk()
+    job_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), _fk("jobs.id", "fk_job_drivers_job_id")
+    )
+    driver_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), _fk("drivers.id", "fk_job_drivers_driver_id")
+    )
+    # NULL = from the Job's start / to its end.
+    starts_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    ends_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # The Node where this driver takes over from the one before.
+    change_node_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), _fk("nodes.id", "fk_job_drivers_change_node_id")
+    )
+    created_at: Mapped[datetime] = _created_at()
+    updated_at: Mapped[datetime] = _updated_at()

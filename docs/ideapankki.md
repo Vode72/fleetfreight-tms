@@ -123,7 +123,7 @@ kuuluu tekoälykokonaisuuden päätökseen. Seuraava vapaa numero: **I117**.
 | I107 | Suunnittelulistan luettavuus: puuttuva tieto viivana, summan kattavuus, lämpötila omana sarakkeena, myöhässä olevat ylimpänä | Vaiheeseen 2C-2b | Ohut osa; täysi vaihe 4 |
 | I108 | Kuorma thermossa ilman lämpötilavaatimusta: ohjeessa "ei lämpötilavaatimusta", ei estoa | Hyväksytty (D99) | 2C-2c |
 | I109 | Ilmoitus, kun tripille kytketyn orderin aika tai määrä muuttuu | Vaiheeseen 2C-2b | |
-| I110 | Perälauta erikseen noudolle ja toimitukselle; "ilmoita ennen toimitusta" | Vaiheeseen 2C-2a | |
+| I110 | Perälauta erikseen noudolle ja toimitukselle; "ilmoita ennen toimitusta" | Vaiheeseen 2C-2a-2 | D151 |
 | I111 | Monistuksen nopeutus: kysytään vain muuttuvat tiedot | Toteutettu | PR #79; useampi kopio kerralla myöhemmin |
 | I112 | Lauttapolttoainelisän taulukko: summa tai prosentti, voimassaolo ja laskentaperuste näkyvissä | Uusi | Vaihe 3 |
 | I113 | Lauttavarauksen lisätiedot: väliaikainen rekisteri, kooste varustamolle ja "odottaa vahvistusta" | Seulottu | Vasta tarpeesta, D147 riittää v1:ssä |

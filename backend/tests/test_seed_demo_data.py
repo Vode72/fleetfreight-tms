@@ -1261,8 +1261,10 @@ def test_equipment_qualification_scenarios(test_engine: Engine) -> None:
     assert sorted(p.valid_until for p in periods)[0] < TODAY
     first, second = sorted(periods, key=lambda p: p.valid_from)
     assert (second.valid_from - first.valid_until).days == 1
-    # a GDP temperature mapping for one thermo, a tail lift inspection for the tail-lift body
-    assert [r.registration for r in rows if r.type == "gdp_temperature_mapping"] == ["DEMO-TRL-007"]
+    # a GDP temperature mapping for a thermo trailer and the short thermo truck,
+    # a tail lift inspection for the tail-lift body
+    mapped = {r.registration for r in rows if r.type == "gdp_temperature_mapping"}
+    assert mapped == {"DEMO-TRL-007", "DEMO-BOD-002"}
     tail = [r for r in rows if r.type == "tail_lift_inspection"]
     assert [r.registration for r in tail] == ["DEMO-BOD-001"]
 

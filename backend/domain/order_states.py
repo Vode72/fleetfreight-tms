@@ -14,8 +14,10 @@ States (the values are stored; the database CHECK follows `OrderStatus`):
 - Cancelling is possible from open, routed and planned only, never from in_transit or later
   (D50); a cancellation needs a reason. Rejecting needs a reason too (D124); a rejected quote or
   received order never was an order.
-- Return transitions (routed -> open, reversing a delivery, a credit note) are decided in 2C-2
-  and are forbidden here.
+- Return transitions follow the order's trips and are never a user's choice: routed -> open,
+  planned -> routed, in_transit -> planned (a reversed pickup) and delivered -> in_transit (a
+  reversed delivery, D151). They have their own function (`return_transition`), so that
+  `can_transition(_, OPEN)` still means confirming. A credit note comes with invoicing.
 - Confirming gives the order its code (`assigns_order_code`); only the states in
   `CODE_STATES` carry one.
 - An expired quote (`quote_valid_until`) is only a warning (order_validation), never an
@@ -138,6 +140,14 @@ _ALLOWED: dict[OrderStatus, frozenset[OrderStatus]] = {
     OrderStatus.CANCELLED: frozenset(),
 }
 
+# D151: one step back along the chain, when the order's trips or events change.
+_RETURNS: dict[OrderStatus, OrderStatus] = {
+    OrderStatus.ROUTED: OrderStatus.OPEN,
+    OrderStatus.PLANNED: OrderStatus.ROUTED,
+    OrderStatus.IN_TRANSIT: OrderStatus.PLANNED,
+    OrderStatus.DELIVERED: OrderStatus.IN_TRANSIT,
+}
+
 _REASON_REQUIRED = frozenset({OrderStatus.CANCELLED, OrderStatus.REJECTED})
 
 
@@ -164,6 +174,13 @@ def transition(current: OrderStatus, target: OrderStatus, reason: str | None = N
         raise ForbiddenTransition(current, target)
     if target in _REASON_REQUIRED and not (reason and reason.strip()):
         raise ReasonRequired(target)
+    return target
+
+
+def return_transition(current: OrderStatus, target: OrderStatus) -> OrderStatus:
+    """Validate a step back that follows the order's trips (domain.order_progress)."""
+    if _RETURNS.get(current) is not target:
+        raise ForbiddenTransition(current, target)
     return target
 
 
