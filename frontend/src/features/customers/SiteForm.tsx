@@ -3,6 +3,7 @@ import { useTranslation } from "react-i18next";
 
 import { api } from "../../api/client";
 import type { components } from "../../api/schema";
+import { ContactsSection } from "../contacts/ContactsSection";
 import { useCanEditRegisters } from "../registers/ArchiveDialog";
 import { decimalText, normalizeDecimal } from "../registers/editing";
 import { CheckField, SelectField, TextAreaField, TextField } from "../registers/EditPanel";
@@ -204,6 +205,7 @@ export function SiteForm({
       form={form}
       readOnly={readOnly}
       onClose={onClose}
+      contacts={siteId !== null && <ContactsSection subject={{ location_id: siteId }} />}
       {...duplicates}
     >
       <Section title={t("customers.form.sections.basic")}>

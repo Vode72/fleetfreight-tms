@@ -3,7 +3,9 @@ import { useTranslation } from "react-i18next";
 
 import { api } from "../../api/client";
 import type { components } from "../../api/schema";
+import { ContactsPanel } from "../contacts/ContactsSection";
 import { ArchiveDialog, useCanArchive, useCanEditRegisters, type ArchiveTarget, type RegisterKind } from "./ArchiveDialog";
+import { ContactsButton } from "./CarriersList";
 import { formatDecimal, formatInteger, formatRange } from "./format";
 import { LoadUnitForm } from "./LoadUnitForm";
 import { RegisterList, type Column } from "./RegisterList";
@@ -357,6 +359,7 @@ export function TerminalsList() {
   const { t } = useTranslation();
   const f = useFormat();
   const edit = useListEditing("terminals");
+  const [reading, setReading] = useState<TerminalItem | null>(null);
 
   const columns = useMemo<Column<TerminalItem>[]>(
     () => [
@@ -406,8 +409,30 @@ export function TerminalsList() {
           />
         )
       }
-      rowActions={edit.canEdit ? (r) => edit.rowActions(r, r.name, true) : undefined}
+      rowActions={(r) => (
+        <>
+          {edit.canEdit && edit.rowActions(r, r.name, true)}
+          {/* The contacts are part of the form; without it they are read on their own. */}
+          {(!edit.canEdit || r.archived_at) && (
+            <ContactsButton
+              label={r.name}
+              onClick={() => {
+                setReading(r);
+              }}
+            />
+          )}
+        </>
+      )}
     />
+    {reading && (
+      <ContactsPanel
+        name={reading.name}
+        subject={{ location_id: reading.id }}
+        onClose={() => {
+          setReading(null);
+        }}
+      />
+    )}
     {edit.editing && (
       <TerminalForm
         terminalId={edit.editing === "new" ? null : edit.editing}

@@ -3,6 +3,7 @@ import { useTranslation } from "react-i18next";
 
 import { api } from "../../api/client";
 import type { components } from "../../api/schema";
+import { ContactsSection } from "../contacts/ContactsSection";
 import {
   decimalText,
   integerText,
@@ -320,6 +321,7 @@ export function TerminalForm({
               />
             ))}
           </div>
+          {terminalId && <ContactsSection subject={{ location_id: terminalId }} />}
           <FormFooter error={formError} busy={busy} onCancel={onClose} />
         </form>
       )}

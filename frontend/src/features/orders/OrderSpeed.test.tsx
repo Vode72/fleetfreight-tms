@@ -122,6 +122,38 @@ describe("a new customer or site from the order form", () => {
     expect(lastBody(backend, "/customer-sites")).toMatchObject({ customer_id: NEW_CUSTOMER, name: "Demo Second Site" });
   });
 
+  it("adds a contact of the orderer and chooses it (D150)", async () => {
+    const backend = setUp();
+    backend.routes["POST /customers"] = () => json({ ...CUSTOMER, site: null }, 201);
+    backend.routes["GET /lookups/contacts"] = () => json({ items: [] });
+    const user = await newOrder(backend);
+    const customerPanel = await openPanel(user, field.customer_id, "Demo New Oy", f.newCustomer);
+    await user.click(within(customerPanel).getByRole("button", { name: en.registers.form.save }));
+    await waitFor(() => {
+      expect(chosen(field.customer_id)).toHaveTextContent("Demo New Oy");
+    });
+    const saved = { id: NEW_SITE, name: "Demo Laine", title: "Demo Coordinator", role: "orders" };
+    backend.routes["POST /contacts"] = () => json(saved, 201);
+    await openPanel(user, field.contact_id, "Demo Laine", f.newContact);
+    const panel = await screen.findByRole("dialog", { name: en.contacts.add });
+    // the typed text is the name, the role is orders, and the first one is offered as primary
+    await user.click(await within(panel).findByRole("button", { name: en.registers.form.save }));
+    await waitFor(() => {
+      expect(chosen(field.contact_id)).toHaveTextContent("Demo Laine (Demo Coordinator)");
+    });
+    expect(lastBody(backend, "/contacts")).toEqual({
+      customer_id: NEW_CUSTOMER,
+      name: "Demo Laine",
+      title: null,
+      role: "orders",
+      phone: null,
+      email: null,
+      language: "fi",
+      is_primary: true,
+    });
+    expect(backend.callsTo("POST", "/orders")).toHaveLength(0);
+  });
+
   it("shows the rest of the fields on request, and closing leaves the search as it was", async () => {
     const user = await newOrder(setUp());
     const panel = await openPanel(user, field.customer_id, "Demo Ne", f.newCustomer);

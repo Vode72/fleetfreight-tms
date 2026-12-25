@@ -139,6 +139,11 @@ export interface ContactChoice {
   archived: boolean;
 }
 
+/** "Demo Laine (Coordinator)". */
+export function contactName(row: { name: string; title: string | null }): string {
+  return row.title ? `${row.name} (${row.title})` : row.name;
+}
+
 /** A place with its flags (D120, D138) and time zone: windows are local times there (D80). */
 export interface PlaceChoice {
   id: string;

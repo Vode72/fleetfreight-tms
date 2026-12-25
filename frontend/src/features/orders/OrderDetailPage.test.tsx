@@ -17,6 +17,7 @@ const HISTORY = {
       changed_at: "2026-12-12T10:00:00Z",
       changed_by: USERS.planner.id,
       changed_by_email: USERS.planner.email,
+      changed_by_visible: true,
       entries: [
         { entity_type: "order", entity_id: ORDER_ID, action: "update", field: "status", old_value: "draft", new_value: "open" },
         {
@@ -35,6 +36,7 @@ const HISTORY = {
       changed_at: "2026-12-12T09:00:00Z",
       changed_by: null,
       changed_by_email: null,
+      changed_by_visible: true,
       entries: [{ entity_type: "order", entity_id: ORDER_ID, action: "create", field: null, old_value: null, new_value: {} }],
     },
   ],
@@ -220,6 +222,15 @@ describe("order view", () => {
     // the detail is said in words, not as "DAP:shipper" (D34)
     expect(panel).toHaveTextContent("DAP: the order has no shipper");
     expect(panel).not.toHaveTextContent("DAP:shipper");
+  });
+
+  it("tells that a viewer does not see who made a change (D150)", async () => {
+    const hidden = HISTORY.items.map((g) => (g.changed_by ? { ...g, changed_by_email: null, changed_by_visible: false } : g));
+    await renderApp(`/orders/${ORDER_ID}`, { backend: backendWith(detail(), { ...HISTORY, items: hidden }) });
+    const history = await screen.findByRole("region", { name: en.orders.detail.sections.history });
+    expect(await within(history).findByText(new RegExp(en.orders.detail.history.hiddenAuthor))).toBeInTheDocument();
+    // the system's own change is still the system's
+    expect(within(history).getAllByText(new RegExp(en.orders.detail.history.system))).toHaveLength(1);
   });
 
   it("shows the history per save with field labels and known names", async () => {

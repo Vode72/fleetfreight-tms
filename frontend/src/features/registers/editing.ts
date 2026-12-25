@@ -57,6 +57,7 @@ const CONFLICTS: Partial<Record<string, ErrorKey>> = {
   thermo_structure: "registers.errors.thermoStructure",
   customer_archived: "registers.errors.customerArchived",
   own_company: "registers.errors.ownCompany",
+  subject_archived: "registers.errors.subjectArchived",
 };
 
 /** Rule refusals that span tables (422 with a code) and the field they belong to. */
@@ -82,6 +83,8 @@ const FIELD_TYPES: Partial<Record<string, ErrorKey>> = {
   time_zone: "registers.errors.timeZone",
   vat_id: "registers.errors.vatId",
   eori: "registers.errors.eori",
+  phone: "registers.errors.phone",
+  email: "registers.errors.email",
 };
 
 /** Error types of a combination, shown on the field where it is put right. */

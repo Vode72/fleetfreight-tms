@@ -47,7 +47,7 @@ SUPPLEMENT = _VERSIONS / "2208fb77958d_customer_profile_contacts_and_carrier_.py
 LATEST_MIGRATION = {
     "ck_locations_type": _VERSIONS / "988966e62624_parking_and_border_crossing_details.py",
     "ck_customer_references_type": SUPPLEMENT,
-    "ck_contacts_role": SUPPLEMENT,
+    "ck_contacts_role": _VERSIONS / "e6c13b8a5f27_contact_change_log_and_customs_role.py",
     "ck_carrier_insurances_type": SUPPLEMENT,
 }
 
@@ -176,6 +176,7 @@ def test_new_allowed_values_d122_d123_d125() -> None:
         "invoicing",
         "operations",
         "site",
+        "customs",
         "other",
     ]
     assert [v.value for v in InsuranceType] == ["cargo", "liability"]

@@ -1327,3 +1327,40 @@ def test_department_migration_leaves_existing_orders_as_they_were(test_engine: E
         _clean_order_data(test_engine)
         with test_engine.begin() as conn:
             conn.execute(text("DELETE FROM locations WHERE name = 'Demo Old Place'"))
+
+
+def test_the_contact_log_downgrade_is_refused_with_its_rows(test_engine: Engine) -> None:
+    """D150: neither a contact's log rows nor its new role can be taken back."""
+    cfg = _config(test_engine)
+    command.upgrade(cfg, "head")
+    _clean_order_data(test_engine)
+    with test_engine.begin() as conn:
+        conn.execute(text("DELETE FROM contacts"))
+    command.downgrade(cfg, "d5a92c7e4f18")  # without such rows it works
+    command.upgrade(cfg, "e6c13b8a5f27")
+    try:
+        with test_engine.begin() as conn:
+            conn.execute(
+                text(
+                    "WITH c AS (INSERT INTO customers (name, country) VALUES ('Demo Role Oy', 'FI')"
+                    " RETURNING id) INSERT INTO contacts (customer_id, name, role)"
+                    " SELECT id, 'Demo Customs Desk', 'customs' FROM c"
+                )
+            )
+        with pytest.raises(DBAPIError, match="contacts have the role customs"):
+            command.downgrade(cfg, "d5a92c7e4f18")
+        with test_engine.begin() as conn:
+            conn.execute(text("DELETE FROM contacts"))
+            conn.execute(text("DELETE FROM customers WHERE name = 'Demo Role Oy'"))
+            conn.execute(
+                text(
+                    "INSERT INTO audit_log (entity_type, entity_id, action, new_value, request_id)"
+                    " VALUES ('contact', gen_random_uuid(), 'create', '{}'::jsonb,"
+                    " gen_random_uuid())"
+                )
+            )
+        with pytest.raises(DBAPIError, match="audit_log has rows of contacts"):
+            command.downgrade(cfg, "d5a92c7e4f18")
+    finally:
+        command.upgrade(cfg, "head")
+        _clean_order_data(test_engine)

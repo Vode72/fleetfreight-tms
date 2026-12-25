@@ -1031,7 +1031,8 @@ class Contact(Base):
 
     Exactly one subject (CHECK, like equipment_qualifications). At most one primary contact per
     subject and role among the rows that are not archived. Personal data: invented in demo data
-    (`*.example.com`), anonymised after archiving in phase 8. Drivers are not contacts.
+    (`*.example.com`), kept out of the change log (D150) and anonymised after archiving in phase 8.
+    Drivers are not contacts.
     """
 
     __tablename__ = "contacts"

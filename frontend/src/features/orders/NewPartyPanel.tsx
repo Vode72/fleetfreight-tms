@@ -5,9 +5,10 @@ import type { components } from "../../api/schema";
 import { CustomerForm } from "../customers/CustomerForm";
 import type { DuplicateActions, PartyKind, UseError } from "../customers/DuplicateNotice";
 import { SiteForm } from "../customers/SiteForm";
+import { NewContactPanel } from "../contacts/NewContactPanel";
 import { ArchiveDialog, type ArchiveTarget } from "../registers/ArchiveDialog";
 import { customerOption, placeOption, type CustomerOption } from "./choices";
-import type { NamedChoice, PlaceChoice } from "./orderForm";
+import { contactName, type ContactChoice, type NamedChoice, type PlaceChoice } from "./orderForm";
 
 /** What a lookup of the order form asks for: a new row, and what to do with the saved one. */
 export type NewParty =
@@ -18,7 +19,8 @@ export type NewParty =
       /** The customer's own site came with it: made in the same save, or found as a duplicate. */
       onSite?: (place: PlaceChoice) => void;
     }
-  | { kind: "sites"; name: string; customer: NamedChoice | null; onChosen: (place: PlaceChoice) => void };
+  | { kind: "sites"; name: string; customer: NamedChoice | null; onChosen: (place: PlaceChoice) => void }
+  | { kind: "contacts"; name: string; customerId: string; onChosen: (contact: ContactChoice) => void };
 
 async function readCustomer(id: string) {
   const { data } = await api.GET("/customers/{customer_id}", { params: { path: { customer_id: id } } });
@@ -33,7 +35,7 @@ async function readSite(id: string) {
 }
 
 /**
- * Uusi asiakas tai paikka (D149): the register's own form in a side panel over the order form,
+ * Uusi asiakas, paikka tai yhteyshenkilö (D149, D150): the register's own form in a side panel over the order form,
  * which stays as it is underneath. The saved row, or an existing one the duplicate warning found,
  * is chosen on the order.
  */
@@ -43,7 +45,7 @@ export function NewPartyPanel({ request, onClose }: { request: NewParty; onClose
 
   const chooseSite = (site: components["schemas"]["SiteDetail"]) => {
     if (request.kind === "sites") request.onChosen(placeOption(site));
-    else request.onSite?.(placeOption(site));
+    else if (request.kind === "customers") request.onSite?.(placeOption(site));
   };
 
   const takeExisting = async (kind: PartyKind, id: string) => {
@@ -82,6 +84,18 @@ export function NewPartyPanel({ request, onClose }: { request: NewParty; onClose
     },
   };
 
+  if (request.kind === "contacts")
+    return (
+      <NewContactPanel
+        customerId={request.customerId}
+        name={request.name}
+        onSaved={(row) => {
+          request.onChosen({ id: row.id, name: contactName(row), archived: false });
+          onClose();
+        }}
+        onClose={onClose}
+      />
+    );
   return (
     <>
       {request.kind === "customers" ? (

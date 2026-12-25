@@ -16,6 +16,7 @@ export function PartyPanel({
   onUse,
   onRestore,
   useError,
+  contacts,
   children,
 }: DuplicateActions & {
   title: string;
@@ -32,6 +33,8 @@ export function PartyPanel({
   readOnly: boolean;
   notice?: string | null;
   onClose: () => void;
+  /** The contact persons of a saved row: read by every role and saved apart from the form. */
+  contacts?: ReactNode;
   children: ReactNode;
 }) {
   const { t } = useTranslation();
@@ -77,6 +80,7 @@ export function PartyPanel({
                 onSaveAnyway={(accepted) => void form.submit(accepted)}
               />
             )}
+            {contacts}
           </div>
           {!readOnly && <FormFooter error={form.formError} busy={form.busy} onCancel={onClose} />}
         </form>

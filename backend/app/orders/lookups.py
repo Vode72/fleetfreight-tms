@@ -21,6 +21,7 @@ from domain.listing import MAX_SEARCH_LENGTH, search_patterns, validate_search
 from domain.locations import LocationType
 from domain.order_states import CONFIRMED_STATES, OrderStatus
 from domain.parties import ContactRole
+from domain.roles import Role, may_see_contact_details
 
 router = APIRouter(prefix="/lookups", tags=["orders"])
 
@@ -66,7 +67,7 @@ def lookup_departments(_: ReaderDep, session: SessionDep) -> s.LookupPage[s.Depa
 
 @router.get("/contacts", response_model=s.LookupPage[s.ContactLookup])
 def lookup_contacts(
-    _: ReaderDep,
+    ctx: ReaderDep,
     session: SessionDep,
     customer_id: Annotated[UUID, Query()],
     role: Annotated[ContactRole | None, Query()] = None,
@@ -74,7 +75,8 @@ def lookup_contacts(
     limit: LookupLimit = 20,
 ) -> s.LookupPage[s.ContactLookup]:
     """The customer's active contacts (D123), the primary ones first; in a search the best name
-    matches first (D138)."""
+    matches first (D138). A viewer does not get phone numbers and email addresses (D150)."""
+    visible = may_see_contact_details(Role(ctx.user.role))
     query = select(Contact).where(Contact.customer_id == customer_id, Contact.archived_at.is_(None))
     if role is not None:
         query = query.where(Contact.role == role.value)
@@ -87,7 +89,20 @@ def lookup_contacts(
         query.order_by(Contact.is_primary.desc(), Contact.name, Contact.id).limit(limit)
     )
     return s.LookupPage(
-        items=[s.ContactLookup.model_validate(row, from_attributes=True) for row in rows]
+        items=[
+            s.ContactLookup(
+                id=row.id,
+                name=row.name,
+                title=row.title,
+                role=ContactRole(row.role),
+                phone=row.phone if visible else None,
+                email=row.email if visible else None,
+                contact_details_visible=visible,
+                language=row.language,
+                is_primary=row.is_primary,
+            )
+            for row in rows
+        ]
     )
 
 

@@ -11,6 +11,10 @@ Row kinds (`AuditAction`):
 - delete: one row with all the old values in `old_value` (a deleted draft, D131). The row stays
   although its target is gone, so `entity_id` has no foreign key.
 
+Personal data stays out of the log (D150): rows of the log cannot be changed or removed, so an
+anonymised contact would live on in it. The values of `PERSONAL_FIELDS` are replaced by `REDACTED`
+here, for every row kind; the log still tells that the field changed, who did it and when.
+
 Values are made JSON-safe by `to_json`: Decimal and dates become strings (a Decimal as plain
 digits, never through float), enums their values, UUIDs strings. Values are compared before they
 are converted, so Decimal('1.50') -> Decimal('1.5') is no change; the comparison is type-aware
@@ -44,6 +48,7 @@ class AuditEntityType(StrEnum):
     CARRIER = "carrier"
     DEPARTMENT = "department"
     LOCATION = "location"
+    CONTACT = "contact"
 
 
 class AuditAction(StrEnum):
@@ -55,6 +60,12 @@ class AuditAction(StrEnum):
 # Maintained by the system on every save: logging a change of them would only repeat the log's own
 # columns. A deletion mark still keeps them (who created the row and when it was last saved).
 IGNORED_FIELDS: frozenset[str] = frozenset({"created_at", "updated_at", "created_by", "updated_by"})
+
+PERSONAL_FIELDS: Mapping[AuditEntityType, frozenset[str]] = {
+    AuditEntityType.CONTACT: frozenset({"name", "title", "phone", "email"}),
+}
+# In place of a personal value, given or missing alike.
+REDACTED: JsonValue = {"redacted": True}
 
 
 @dataclass(frozen=True)
@@ -105,8 +116,16 @@ def _same(old: object, new: object) -> bool:
     return bool(old == new)
 
 
-def _snapshot(values: Mapping[str, object], ignored: Collection[str]) -> dict[str, JsonValue]:
-    return {k: to_json(v) for k, v in values.items() if k not in ignored}
+def _logged(entity_type: AuditEntityType, field: str, value: object) -> JsonValue:
+    if field in PERSONAL_FIELDS.get(entity_type, ()):
+        return dict(REDACTED)
+    return to_json(value)
+
+
+def _snapshot(
+    entity_type: AuditEntityType, values: Mapping[str, object], ignored: Collection[str]
+) -> dict[str, JsonValue]:
+    return {k: _logged(entity_type, k, v) for k, v in values.items() if k not in ignored}
 
 
 def update_entries(
@@ -129,8 +148,8 @@ def update_entries(
                 entity_id,
                 AuditAction.UPDATE,
                 field,
-                to_json(old[field]),
-                to_json(new[field]),
+                _logged(entity_type, field, old[field]),
+                _logged(entity_type, field, new[field]),
                 has_old=True,
                 has_new=True,
             )
@@ -150,7 +169,7 @@ def create_entry(
         AuditAction.CREATE,
         None,
         None,
-        _snapshot(values, ignored),
+        _snapshot(entity_type, values, ignored),
         has_old=False,
         has_new=True,
     )
@@ -168,7 +187,7 @@ def delete_entry(
         entity_id,
         AuditAction.DELETE,
         None,
-        _snapshot(old_values, ignored),
+        _snapshot(entity_type, old_values, ignored),
         None,
         has_old=True,
         has_new=False,

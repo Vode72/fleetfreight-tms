@@ -114,7 +114,7 @@ from domain.order_validation import Finding
 from domain.orders import LoadType, one_day_window
 from domain.parties import CustomerType
 from domain.payer import carries_freight_terms, freight_terms_for
-from domain.roles import Role
+from domain.roles import Role, may_see_contact_details
 
 router = APIRouter(tags=["orders"])
 
@@ -946,14 +946,16 @@ def move(
 @router.get("/orders/{order_id}/history", response_model=s.HistoryPage, responses=_RESPONSES)
 def history(
     order_id: UUID,
-    _: ReaderDep,
+    ctx: ReaderDep,
     session: SessionDep,
     limit: LimitQuery = DEFAULT_LIMIT,
     offset: OffsetQuery = 0,
 ) -> s.HistoryPage:
     """The order's change log (D129), one group per save, newest first: the order itself and its
-    lines, dangerous goods and temperature requirement, removed rows included."""
+    lines, dangerous goods and temperature requirement, removed rows included. A viewer does not
+    get the email address of who made a change (D150)."""
     _read(session, order_id)
+    visible = may_see_contact_details(Role(ctx.user.role))
     order_key = str(order_id)
     child_ids = set(
         session.scalars(
@@ -998,7 +1000,8 @@ def history(
                 request_id=entry.request_id,
                 changed_at=entry.changed_at,
                 changed_by=entry.changed_by,
-                changed_by_email=email,
+                changed_by_email=email if visible else None,
+                changed_by_visible=visible or entry.changed_by is None,
                 entries=[],
             )
             grouped[entry.request_id] = group
@@ -1023,12 +1026,13 @@ def history(
 
 
 def _history_names(session: Session, entries: Sequence[AuditLog]) -> dict[str, str]:
-    """The names of the departments and customers the entries point to: a former one is not among
-    the order's own names (D141, D142)."""
+    """The names of the departments, customers and contacts the entries point to: a former one is
+    not among the order's own names (D141, D142)."""
     names: dict[str, str] = {}
     for model, fields in (
         (Department, frozenset({DEPARTMENT_FIELD})),
         (Customer, _HISTORY_CUSTOMER_FIELDS),
+        (Contact, frozenset({"contact_id"})),
     ):
         ids = {
             UUID(value)

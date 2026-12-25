@@ -661,15 +661,17 @@ class HistoryGroup(BaseModel):
     request_id: UUID
     changed_at: datetime
     changed_by: UUID | None
-    # The user's sign-in address; null = the system.
+    # The user's sign-in address; null = the system, or hidden (`changed_by_visible`).
     changed_by_email: str | None
+    # False for a viewer when a user made the change (D150).
+    changed_by_visible: bool
     entries: list[HistoryEntry]
 
 
 class HistoryPage(BaseModel):
     items: list[HistoryGroup]
-    # Names of the departments and customers the page's changes mention, by id (D141, D142),
-    # archived ones included.
+    # Names of the departments, customers and contacts the page's changes mention, by id (D141,
+    # D142), archived ones included.
     names: dict[str, str]
     total: int
     limit: int
@@ -698,8 +700,10 @@ class ContactLookup(BaseModel):
     name: str
     title: str | None
     role: ContactRole
+    # None for a viewer: `contact_details_visible` tells it from a missing one (D150).
     phone: str | None
     email: str | None
+    contact_details_visible: bool
     language: str | None
     is_primary: bool
 

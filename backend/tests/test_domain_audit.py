@@ -7,6 +7,8 @@ import pytest
 
 from domain.audit import (
     IGNORED_FIELDS,
+    PERSONAL_FIELDS,
+    REDACTED,
     AuditAction,
     AuditEntityType,
     create_entry,
@@ -40,6 +42,7 @@ def test_entity_types_follow_d129_and_d130() -> None:
         "carrier",
         "department",
         "location",
+        "contact",
     }
 
 
@@ -171,3 +174,41 @@ def test_to_json_refuses_what_it_cannot_log() -> None:
 def test_new_request_ids_differ() -> None:
     assert new_request_id() != new_request_id()
     assert datetime.now(UTC).tzinfo is not None
+
+
+def test_personal_data_of_a_contact_never_reaches_the_log() -> None:
+    """D150: the log cannot be cleaned, so it only tells that such a field changed."""
+    contact = AuditEntityType.CONTACT
+    assert PERSONAL_FIELDS[contact] == {"name", "title", "phone", "email"}
+    old = {
+        "name": "Demo Old",
+        "title": "Demo Title",
+        "phone": None,
+        "email": "old@demo.example.com",
+        "role": "orders",
+        "language": None,
+    }
+    new = {
+        "name": "Demo New",
+        "title": "Demo Title",
+        "phone": "+999 100 0101",
+        "email": None,
+        "role": "customs",
+        "language": "fi",
+    }
+    entries = update_entries(contact, ID, old, new)
+    assert {e.field: (e.old_value, e.new_value) for e in entries} == {
+        "name": (REDACTED, REDACTED),
+        "phone": (REDACTED, REDACTED),
+        "email": (REDACTED, REDACTED),
+        "role": ("orders", "customs"),
+        "language": (None, "fi"),
+    }
+    created = create_entry(contact, ID, new)
+    deleted = delete_entry(contact, ID, old)
+    hidden = dict.fromkeys(("name", "title", "phone", "email"), REDACTED)
+    assert created.new_value == {**hidden, "role": "customs", "language": "fi"}
+    assert deleted.old_value == {**hidden, "role": "orders", "language": None}
+    # The other rows keep their values, fields of the same name included.
+    named = create_entry(AuditEntityType.CUSTOMER, ID, {"name": "Demo Oy"})
+    assert named.new_value == {"name": "Demo Oy"}

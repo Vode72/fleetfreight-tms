@@ -7,7 +7,7 @@ import { useAuth } from "../../auth/useAuth";
 import { saveFailure } from "./editing";
 import { ConfirmPanel } from "./EditPanel";
 
-export type RegisterKind = "trucks" | "loadUnits" | "terminals" | "departments" | "customers" | "sites";
+export type RegisterKind = "trucks" | "loadUnits" | "terminals" | "departments" | "customers" | "sites" | "contacts";
 
 export interface ArchiveTarget {
   kind: RegisterKind;
@@ -68,6 +68,10 @@ async function send(target: ArchiveTarget) {
       return action === "archive"
         ? api.POST("/customer-sites/{site_id}/archive", { params: { path: { site_id: target.id } } })
         : api.POST("/customer-sites/{site_id}/unarchive", { params: { path: { site_id: target.id } } });
+    case "contacts":
+      return action === "archive"
+        ? api.POST("/contacts/{contact_id}/archive", { params: { path: { contact_id: target.id } } })
+        : api.POST("/contacts/{contact_id}/unarchive", { params: { path: { contact_id: target.id } } });
   }
 }
 
@@ -111,7 +115,9 @@ export function ArchiveDialog({
           ? `registers.archive.${verb}DepartmentText`
           : target.kind === "customers"
             ? `registers.archive.${verb}CustomerText`
-            : `registers.archive.${verb}Text`,
+            : target.kind === "contacts"
+              ? `registers.archive.${verb}ContactText`
+              : `registers.archive.${verb}Text`,
       )}
       confirmLabel={t(`registers.archive.${verb}`)}
       error={error}

@@ -3,6 +3,7 @@ import { useTranslation } from "react-i18next";
 
 import { api } from "../../api/client";
 import type { components } from "../../api/schema";
+import { ContactsSection } from "../contacts/ContactsSection";
 import { hasRole } from "../../auth/roles";
 import { useAuth } from "../../auth/useAuth";
 import { TIME_TYPES } from "../orders/orderForm";
@@ -231,6 +232,7 @@ export function CustomerForm({
       readOnly={readOnly}
       notice={canEdit && ownCompany && !admin ? t("customers.form.ownCompanyAdmin") : null}
       onClose={onClose}
+      contacts={customerId !== null && <ContactsSection subject={{ customer_id: customerId }} />}
       {...duplicates}
     >
       <Section title={t("customers.form.sections.basic")}>

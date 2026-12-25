@@ -100,7 +100,9 @@ export function OrderHistory({ order }: { order: OrderDetail }) {
             <p className="order-history-head">
               <time dateTime={group.changed_at}>{dateTime.format(new Date(group.changed_at))}</time>
               {" · "}
-              {group.changed_by_email ?? t("orders.detail.history.system")}
+              {group.changed_by_visible
+                ? (group.changed_by_email ?? t("orders.detail.history.system"))
+                : t("orders.detail.history.hiddenAuthor")}
             </p>
             <ul>
               {group.entries.map((entry, index) => (

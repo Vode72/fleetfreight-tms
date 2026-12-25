@@ -2,6 +2,8 @@ import { useContext, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 
 import { api } from "../../api/client";
+import { hasRole } from "../../auth/roles";
+import { useAuth } from "../../auth/useAuth";
 import { CheckInput, FindingMessages, FormContext, SelectInput, TextArea, TextInput, TimeInput } from "./FormFields";
 import { customerOption, placeOption, type CustomerOption } from "./choices";
 import { DepartmentField } from "./DepartmentField";
@@ -28,6 +30,7 @@ import {
   withIncoterm,
   withTimesRead,
   withWindowValue,
+  contactName,
   type ContactChoice,
   type CustomerChoice,
   type InstructionVisibility,
@@ -57,7 +60,7 @@ function searchContacts(customerId: string) {
       signal,
     });
     if (error) throw new Error("lookup failed");
-    return data.items.map((c) => ({ id: c.id, name: c.title ? `${c.name} (${c.title})` : c.name, archived: false }));
+    return data.items.map((c) => ({ id: c.id, name: contactName(c), archived: false }));
   };
 }
 
@@ -176,12 +179,13 @@ export function OrderFormSections({
 }: {
   form: Form;
   setForm: (update: (form: Form) => Form) => void;
-  /** Opens the side panel for a new customer or place (D149). */
+  /** Opens the side panel for a new customer, place or contact (D149, D150). */
   onCreate: (request: NewParty) => void;
   /** A confirmed order's department is moved, not edited (D141). */
   departmentLocked?: boolean;
 }) {
   const { t } = useTranslation();
+  const isAdmin = hasRole(useAuth().user, ["admin"]);
   const { findings } = useContext(FormContext);
   // A field's flag hint gives way to the server's finding on the same field, so it is not said twice.
   const fieldHints = (path: string, items: (string | false | null | undefined)[], value?: string) =>
@@ -231,6 +235,17 @@ export function OrderFormSections({
       });
     },
   });
+  // The own company's contacts are an admin's (D150); an archived customer gets no new ones.
+  const orderer = form.customer;
+  const newContact =
+    orderer && !orderer.archived && (isAdmin || !orderer.own_company)
+      ? {
+          createLabel: t("orders.form.newContact"),
+          onCreate: (name: string, onChosen: (row: ContactChoice) => void) => {
+            onCreate({ kind: "contacts", name, customerId: orderer.id, onChosen });
+          },
+        }
+      : {};
   // D138: the payer's flags decide (the orderer's while there is no payer).
   const billed = form.payer ?? form.customer;
   // D140: the freight terms follow the payer (as the server will suggest it) and are not entered.
@@ -292,6 +307,7 @@ export function OrderFormSections({
           {form.customer ? (
             <LookupField<ContactChoice>
               path="contact_id"
+              {...newContact}
               label={label("contact_id")}
               value={form.contact}
               minSearch={0}

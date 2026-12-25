@@ -379,13 +379,14 @@ Toteutussuunnitelma hyväksytty 7.12.2026 (Toni). Edellyttää 2B-täydennystä 
     - **Hakutulos** kertoo, mihin haku osui, kun se ei näy rivillä (`match`, `app/search.py`); järjestys avoimet, toimitetut, suljetut
     - **Varoitus** menneestä noutopäivästä noutopaikan ajassa, vain ennen vahvistusta (`pickup_in_past`)
     - **Kuvat:** `docs/images/2c-1d-a/` (Business Light ja Control Dark; tietokone, tabletti ja puhelin)
-  - **PR B yhteyshenkilöiden ylläpito (D123; suunnitelma hyväksytty, ei aloitettu):**
+  - **PR B yhteyshenkilöiden ylläpito (tehty, D150):**
     - **Missä:** osio asiakkaan, toimipaikan ja terminaalin lomakkeella; suppea Kuljetusliikkeet-välilehti (lista ja yhteyshenkilöt); uusi yhteyshenkilö orderilomakkeelta sivupaneelissa (D149)
     - **Toiminta:** yksi ensisijainen roolia kohti, uuden valinta poistaa merkinnän edelliseltä; arkistointi poistaa ensisijaisuuden. Puuttuva puhelin, sähköposti tai kieli huomautetaan, ei estetä
     - **Oikeudet:** admin ja planner ylläpitävät, oman yrityksen yhteyshenkilöt vain admin. Viewer ei näe puhelinta, sähköpostia eikä muutoshistorian tekijän sähköpostia; puhelin ja sähköposti piiloon kaikissa vastauksissa, myös orderilla ja orderilomakkeen yhteyshenkilöhaussa
     - **Muutosloki ilman henkilötietoja:** kentistä `name`, `title`, `phone` ja `email` kirjataan vain, että kenttä muuttui, kuka ja milloin, myös luonnissa. `audit_log`ia ei voi muuttaa eikä poistaa, joten vaiheen 8 anonymisointi ei pystyisi siivoamaan sitä. Muut kentät arvoineen. Tarkentaa D129:ää
     - **Migraatio:** muutoslokin kohde `contact` ja yhteyshenkilön rooli `customs`
     - **Nimeksi** kelpaa myös toiminto, esim. "Ajojärjestely", kun osoite on yhteinen; kerrotaan kentän ohjeessa
+    - **Kuvat:** `docs/images/2c-1d-b/` (Business Light ja Control Dark; tietokone, tabletti ja puhelin)
 - **Valmis kun:** demoesimerkin order voidaan luoda luonnoksena, vahvistaa tilauskoodilla `FF-000001`, monistaa ja perua, luonnos poistaa, ja jokainen muutos näkyy historiassa
 
 ### Tilakoneet (R3, D50, D53) · tulossa
