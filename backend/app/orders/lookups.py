@@ -59,7 +59,7 @@ def lookup_customers(
         query = query.where(matches(patterns, Customer.name, *others)).order_by(
             match_rank(patterns, Customer.name), match_rank(patterns, *others)
         )
-    rows = session.execute(query.order_by(Customer.name, Customer.id).limit(limit)).tuples()
+    rows = session.execute(query.order_by(Customer.name, Customer.id).limit(limit))
     return s.LookupPage(
         items=[
             s.OrdererLookup(
