@@ -16,6 +16,7 @@ from domain.order_states import (
     ensure_deletable,
     is_deletable,
     is_in_planning,
+    return_transition,
     transition,
 )
 
@@ -74,11 +75,28 @@ def test_cancel_only_before_execution_d50() -> None:
         assert not can_transition(status, S.CANCELLED)
 
 
-def test_return_transitions_are_left_to_2c_2() -> None:
+def test_return_transitions_are_not_a_users_choice() -> None:
     assert not can_transition(S.ROUTED, S.OPEN)
     assert not can_transition(S.DELIVERED, S.IN_TRANSIT)
     assert not can_transition(S.INVOICED, S.DELIVERED)
     assert not can_transition(S.OPEN, S.DRAFT)
+
+
+@pytest.mark.parametrize(("current", "target"), ALL_PAIRS)
+def test_return_transitions_go_one_step_back_d151(
+    current: OrderStatus, target: OrderStatus
+) -> None:
+    returns = {
+        (S.ROUTED, S.OPEN),
+        (S.PLANNED, S.ROUTED),
+        (S.IN_TRANSIT, S.PLANNED),
+        (S.DELIVERED, S.IN_TRANSIT),
+    }
+    if (current, target) in returns:
+        assert return_transition(current, target) is target
+    else:
+        with pytest.raises(ForbiddenTransition):
+            return_transition(current, target)
 
 
 @pytest.mark.parametrize("target", [S.CANCELLED, S.REJECTED])
