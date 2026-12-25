@@ -434,6 +434,19 @@ def test_a_visited_node_keeps_its_place_and_type(test_engine: Engine) -> None:
         )
 
 
+def test_the_ends_of_a_driven_leg_keep_their_place(test_engine: Engine) -> None:
+    """The leg alone tells that it is driven: the Nodes have no actual times of their own."""
+    here, there = _location(test_engine, "Demo Here"), _location(test_engine, "Demo There")
+    start, end = _node(test_engine, here), _node(test_engine, here)
+    leg = _leg(test_engine, start, end, departed_at=NOW)
+    move = "UPDATE nodes SET location_id = :l WHERE id = :i"
+    _refused(test_engine, "is realised", move, i=start, l=there)
+    with test_engine.begin() as conn:  # under way: the destination may still change
+        conn.execute(text(move), {"i": end, "l": there})
+        conn.execute(text("UPDATE legs SET arrived_at = :t WHERE id = :i"), {"t": NOW, "i": leg})
+    _refused(test_engine, "is realised", move, i=end, l=here)
+
+
 # --- the code series
 
 

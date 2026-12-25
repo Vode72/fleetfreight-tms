@@ -122,10 +122,17 @@ _TRIGGERS = (
         "ROW",
         """
         BEGIN
-            IF (OLD.actual_arrival_at IS NOT NULL OR OLD.actual_departure_at IS NOT NULL)
-                AND (NEW.node_type <> OLD.node_type
+            IF (NEW.node_type <> OLD.node_type
                     OR (OLD.location_id IS NOT NULL
                         AND NEW.location_id IS DISTINCT FROM OLD.location_id))
+                AND (OLD.actual_arrival_at IS NOT NULL OR OLD.actual_departure_at IS NOT NULL
+                    OR EXISTS (
+                        SELECT 1 FROM legs
+                        WHERE (to_node_id = OLD.id
+                                AND (arrived_at IS NOT NULL OR actual_km IS NOT NULL))
+                            OR (from_node_id = OLD.id
+                                AND (departed_at IS NOT NULL OR arrived_at IS NOT NULL
+                                    OR actual_km IS NOT NULL))))
             THEN
                 RAISE EXCEPTION 'node % is realised: its type and place stay', OLD.id
                     USING ERRCODE = 'restrict_violation';
