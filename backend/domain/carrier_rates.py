@@ -68,6 +68,7 @@ class OpeningBlock(StrEnum):
     """Why a Job cannot be opened (D98)."""
 
     AGREED_PRICE_MISSING = "agreed_price_missing"  # spot: the price is agreed before opening
+    EXECUTION_HOLD = "execution_hold"  # someone has stopped the execution (D117)
 
 
 def validate_agreement(
@@ -159,11 +160,17 @@ def agreed_price(value: Decimal) -> Decimal:
     return quantize_cents(value)
 
 
-def opening_blockers(marker: CarrierMarker, agreed: Decimal | None) -> tuple[OpeningBlock, ...]:
-    """What blocks opening a Job: a spot Job needs its agreed price first (D98)."""
+def opening_blockers(
+    marker: CarrierMarker, agreed: Decimal | None, *, execution_held: bool = False
+) -> tuple[OpeningBlock, ...]:
+    """What blocks opening a Job: a spot Job needs its agreed price first (D98), and an execution
+    hold on the Job, its carrier or its trips is released first (`domain.holds.holds_on_job`)."""
+    blocks = []
     if marker is CarrierMarker.SPOT and agreed is None:
-        return (OpeningBlock.AGREED_PRICE_MISSING,)
-    return ()
+        blocks.append(OpeningBlock.AGREED_PRICE_MISSING)
+    if execution_held:
+        blocks.append(OpeningBlock.EXECUTION_HOLD)
+    return tuple(blocks)
 
 
 @dataclass(frozen=True)

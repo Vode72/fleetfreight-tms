@@ -104,7 +104,7 @@ describe("order view", () => {
     const lines = within(goods).getByRole("table", { name: en.orders.detail.lines });
     expect(within(lines).getAllByRole("row")[1]).toHaveTextContent("Demo printing paper");
     expect(goods).toHaveTextContent(`${en.orders.detail.metrics.chargeable_weight_kg}14,800.00`);
-    expect(goods).toHaveTextContent(en.orders.detail.field.tail_lift);
+    expect(goods).toHaveTextContent(en.orders.detail.field.delivery_tail_lift);
     expect(goods).toHaveTextContent("1250.00 EUR");
   });
 

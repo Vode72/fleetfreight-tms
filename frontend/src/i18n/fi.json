@@ -732,7 +732,8 @@
       "holdOrigin": {
         "order": "tämä order",
         "customer_as_orderer": "tilaaja",
-        "customer_as_payer": "maksaja"
+        "customer_as_payer": "maksaja",
+        "trip": "trippi"
       },
       "field": {
         "order_code": "Tilauskoodi",
@@ -771,6 +772,9 @@
         "high_value_category": "Korkean arvon luokka",
         "requirements": "Vaatimukset",
         "tail_lift": "Perälauta",
+        "pickup_tail_lift": "Perälauta noudossa",
+        "delivery_tail_lift": "Perälauta toimituksessa",
+        "delivery_notice_required": "Ilmoita ennen toimitusta",
         "xl_certified": "XL-sertifioitu",
         "coil_well": "Kelakouru",
         "tir_cable": "TIR-vaijeri",

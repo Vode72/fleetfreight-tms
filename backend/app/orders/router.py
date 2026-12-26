@@ -66,6 +66,7 @@ from db.orders import (
     payer_suggestion,
     replace_order,
     required_fields_for,
+    trips_of_orders,
 )
 from db.session import get_session
 from domain.audit import AuditEntityType
@@ -512,7 +513,8 @@ _DETAIL_COLUMNS = (
     "incoterm_version",
     "goods_category",
     "high_value_category",
-    "tail_lift",
+    "pickup_tail_lift",
+    "delivery_tail_lift",
     "xl_certified",
     "coil_well",
     "tir_cable",
@@ -526,6 +528,7 @@ _DETAIL_COLUMNS = (
     "pickup_instruction_visibility",
     "delivery_instruction",
     "delivery_instruction_visibility",
+    "delivery_notice_required",
     "quote_valid_until",
     "caused_by_order_id",
     "split_from_order_id",
@@ -762,24 +765,32 @@ def _summary(place: Location | None) -> s.PlaceSummary:
 
 
 def _held_orders(session: Session, orders: Sequence[Order]) -> set[UUID]:
-    """The orders that an active hold applies to (their own, the orderer's or the payer's)."""
+    """The orders that an active hold applies to (their own, the orderer's, the payer's or
+    their trip's)."""
     if not orders:
         return set()
     ids = [o.id for o in orders]
     customers = {o.customer_id for o in orders} | {
         o.payer_customer_id for o in orders if o.payer_customer_id
     }
+    trips = trips_of_orders(session, ids)
     rows = session.scalars(
         select(Hold).where(
             Hold.released_at.is_(None),
-            or_(Hold.order_id.in_(ids), Hold.customer_id.in_(customers)),
+            or_(
+                Hold.order_id.in_(ids),
+                Hold.customer_id.in_(customers),
+                Hold.trip_id.in_(set().union(*trips.values())),
+            ),
         )
     ).all()
     holds = [domain_hold(r) for r in rows]
     return {
         o.id
         for o in orders
-        if effective_holds_for_order(o.id, o.customer_id, o.payer_customer_id, holds)
+        if effective_holds_for_order(
+            o.id, o.customer_id, o.payer_customer_id, holds, trips.get(o.id, set())
+        )
     }
 
 

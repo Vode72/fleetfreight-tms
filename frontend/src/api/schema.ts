@@ -2040,7 +2040,7 @@ export interface components {
          * @description Where an order's effective hold comes from.
          * @enum {string}
          */
-        HoldOrigin: "order" | "customer_as_orderer" | "customer_as_payer";
+        HoldOrigin: "order" | "customer_as_orderer" | "customer_as_payer" | "trip";
         /** HoldOut */
         HoldOut: {
             /**
@@ -2714,8 +2714,10 @@ export interface components {
             freight_terms: components["schemas"]["FreightTerms"] | null;
             goods_category: components["schemas"]["GoodsCategory"] | null;
             high_value_category: components["schemas"]["HighValueCategory"] | null;
-            /** Tail Lift */
-            tail_lift: boolean;
+            /** Pickup Tail Lift */
+            pickup_tail_lift: boolean;
+            /** Delivery Tail Lift */
+            delivery_tail_lift: boolean;
             /** Xl Certified */
             xl_certified: boolean;
             /** Coil Well */
@@ -2741,6 +2743,8 @@ export interface components {
             /** Delivery Instruction */
             delivery_instruction: string | null;
             delivery_instruction_visibility: components["schemas"]["InstructionVisibility"];
+            /** Delivery Notice Required */
+            delivery_notice_required: boolean;
             /** Quote Valid Until */
             quote_valid_until: string | null;
             /** Caused By Order Id */
@@ -2844,10 +2848,15 @@ export interface components {
             goods_category?: components["schemas"]["GoodsCategory"] | null;
             high_value_category?: components["schemas"]["HighValueCategory"] | null;
             /**
-             * Tail Lift
+             * Pickup Tail Lift
              * @default false
              */
-            tail_lift: boolean;
+            pickup_tail_lift: boolean;
+            /**
+             * Delivery Tail Lift
+             * @default false
+             */
+            delivery_tail_lift: boolean;
             /**
              * Xl Certified
              * @default false
@@ -2890,6 +2899,11 @@ export interface components {
             delivery_instruction?: string | null;
             /** @default print */
             delivery_instruction_visibility: components["schemas"]["InstructionVisibility"];
+            /**
+             * Delivery Notice Required
+             * @default false
+             */
+            delivery_notice_required: boolean;
             /**
              * Lines
              * @default []
@@ -3159,10 +3173,15 @@ export interface components {
             goods_category?: components["schemas"]["GoodsCategory"] | null;
             high_value_category?: components["schemas"]["HighValueCategory"] | null;
             /**
-             * Tail Lift
+             * Pickup Tail Lift
              * @default false
              */
-            tail_lift: boolean;
+            pickup_tail_lift: boolean;
+            /**
+             * Delivery Tail Lift
+             * @default false
+             */
+            delivery_tail_lift: boolean;
             /**
              * Xl Certified
              * @default false
@@ -3205,6 +3224,11 @@ export interface components {
             delivery_instruction?: string | null;
             /** @default print */
             delivery_instruction_visibility: components["schemas"]["InstructionVisibility"];
+            /**
+             * Delivery Notice Required
+             * @default false
+             */
+            delivery_notice_required: boolean;
             /**
              * Lines
              * @default []

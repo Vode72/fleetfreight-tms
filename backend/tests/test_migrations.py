@@ -1,3 +1,5 @@
+import uuid
+from collections.abc import Callable
 from datetime import date
 from pathlib import Path
 from typing import Any
@@ -8,6 +10,7 @@ from alembic.config import Config
 from sqlalchemy import Engine, inspect, text
 from sqlalchemy.exc import DBAPIError, IntegrityError
 
+from db.models import User
 from tests.conftest import truncate
 
 # The order downgrade refuses while orders, audit rows or holds exist, so every test here starts
@@ -1303,7 +1306,7 @@ def test_department_migration_leaves_existing_orders_as_they_were(test_engine: E
                 .mappings()
                 .one()
             )
-        command.upgrade(cfg, "head")
+        command.upgrade(cfg, BEFORE_TRIPS)  # later revisions add order columns of their own
         with test_engine.connect() as conn:
             after = (
                 conn.execute(text("SELECT * FROM orders WHERE id = :i"), {"i": old})
@@ -1379,6 +1382,8 @@ TRIP_TABLES = {
     "order_nodes",
 }
 BEFORE_TRIPS = "e6c13b8a5f27"
+EVENT_TABLES = {"handling_events", "trip_responsibilities", "node_appointments"}
+BEFORE_EVENTS = "2c8288fbd26c"
 
 
 def _clean_trips(engine: Engine) -> None:
@@ -1393,7 +1398,7 @@ def test_trips_migration_creates_and_removes_tables_and_triggers(test_engine: En
     insp = inspect(test_engine)
     assert set(insp.get_table_names()) >= TRIP_TABLES
     # every foreign key to a business table is covered by an index (the user columns are not)
-    for table in TRIP_TABLES:
+    for table in TRIP_TABLES | EVENT_TABLES:
         covered = {i["column_names"][0] for i in insp.get_indexes(table)} | {
             u["column_names"][0] for u in insp.get_unique_constraints(table)
         }
@@ -1458,3 +1463,98 @@ def test_the_trips_downgrade_is_refused_with_plans_or_realised_data(
         assert set(inspect(test_engine).get_table_names()) >= TRIP_TABLES
     finally:
         _clean_trips(test_engine)
+
+
+def test_events_migration_splits_the_tail_lift_and_goes_back(test_engine: Engine) -> None:
+    from tests.test_orders_db import _order
+    from tests.test_registers_db import _customer, _location
+
+    cfg = _config(test_engine)
+    command.upgrade(cfg, "head")
+    _clean_trips(test_engine)
+    command.downgrade(cfg, BEFORE_EVENTS)
+    assert not EVENT_TABLES & set(inspect(test_engine).get_table_names())
+    left = {"handling_events", "trip_responsibilities", "node_appointments", "actual_values_stay"}
+    assert not [f for f in _functions(test_engine) if f.startswith(tuple(left))]
+    customer, place = _customer(test_engine, "Demo Lift Oy"), _location(test_engine)
+    orders = {
+        # a confirmed order cannot be edited freely, but the split reaches it too
+        _order(test_engine, customer, place, base="open", tail_lift=True): True,
+        _order(test_engine, customer, tail_lift=True): True,
+        _order(test_engine, customer): False,
+    }
+    try:
+        command.upgrade(cfg, "head")
+        with test_engine.connect() as conn:
+            rows = conn.execute(
+                text(
+                    "SELECT id, pickup_tail_lift, delivery_tail_lift, delivery_notice_required"
+                    " FROM orders"
+                )
+            ).all()
+        assert {r[0]: r[1:] for r in rows} == {i: (v, v, False) for i, v in orders.items()}
+        command.downgrade(cfg, BEFORE_EVENTS)
+        with test_engine.connect() as conn:
+            back = conn.execute(text("SELECT id, tail_lift FROM orders")).all()
+        assert {r[0]: r[1] for r in back} == orders
+    finally:
+        command.upgrade(cfg, "head")
+        _clean_order_data(test_engine)
+
+
+@pytest.mark.parametrize(
+    ("sql", "message"),
+    [
+        (
+            "WITH n AS (INSERT INTO nodes (node_type) VALUES ('loading') RETURNING id)"
+            " INSERT INTO node_appointments (node_id, channel, created_by)"
+            " SELECT n.id, 'phone', :u FROM n",
+            "bookings exist",
+        ),
+        (
+            "WITH t AS (INSERT INTO trips DEFAULT VALUES RETURNING id)"
+            " INSERT INTO trip_responsibilities (trip_id, user_id, started_by)"
+            " SELECT t.id, :u, :u FROM t",
+            "periods of responsibility exist",
+        ),
+        (
+            "WITH t AS (INSERT INTO trips DEFAULT VALUES RETURNING id)"
+            " INSERT INTO holds (trip_id, hold_type, category, reason, source, created_by)"
+            " SELECT t.id, 'planning', 'customs', 'Demo', 'manual', :u FROM t",
+            "holds on trips or jobs exist",
+        ),
+        (
+            "INSERT INTO nodes (node_type, parking_spot) SELECT 'loading', 'Row 1'"
+            " WHERE CAST(:u AS uuid) IS NOT NULL",
+            "node instructions exist",
+        ),
+        (
+            "WITH c AS (INSERT INTO customers (name, country) VALUES ('Demo Notice Oy', 'FI')"
+            " RETURNING id) INSERT INTO orders (customer_id, delivery_tail_lift)"
+            " SELECT c.id, true FROM c WHERE CAST(:u AS uuid) IS NOT NULL",
+            "separate tail lifts or delivery notices exist",
+        ),
+        (
+            "INSERT INTO locations (type, name, country, timezone, nickname)"
+            " SELECT 'depot', 'Demo Depot', 'FI', 'Europe/Helsinki', 'Demo corner'"
+            " WHERE CAST(:u AS uuid) IS NOT NULL",
+            "place nicknames exist",
+        ),
+    ],
+)
+def test_the_events_downgrade_is_refused_with_their_data(
+    test_engine: Engine, add_user: Callable[..., User], sql: str, message: str
+) -> None:
+    cfg = _config(test_engine)
+    command.upgrade(cfg, "head")
+    _clean_trips(test_engine)
+    user = add_user(email=f"downgrade-{uuid.uuid4()}@demo.example.com")
+    with test_engine.begin() as conn:
+        conn.execute(text(sql), {"u": user.id})
+    try:
+        with pytest.raises(DBAPIError, match=message):
+            command.downgrade(cfg, BEFORE_EVENTS)
+        assert set(inspect(test_engine).get_table_names()) >= EVENT_TABLES
+    finally:
+        with test_engine.begin() as conn:
+            truncate(conn, "holds, trips, nodes, locations, customers, orders")

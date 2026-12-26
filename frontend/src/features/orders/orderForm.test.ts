@@ -42,7 +42,7 @@ describe("order form conversions", () => {
       delivery_location_id: WAREHOUSE_ID,
       pickup: { earliest_date: "2026-12-15", earliest_time: "06:00", latest_date: "2026-12-15", latest_time: "12:00" },
       declared_value: { amount: "1250.00", currency: "EUR" },
-      tail_lift: true,
+      delivery_tail_lift: true,
       pickup_instruction_visibility: "print",
       temperature: { temp_setpoint_c: "4.0", temp_min_c: "2.0", temp_max_c: "8.0", temp_tolerance_min: 30, precool_required: true, gdp: false },
     });

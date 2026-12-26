@@ -884,6 +884,8 @@ def validate_for_confirmation(
         if not effective.hold.is_active:
             continue
         category = effective.hold.category.value
+        if effective.origin is HoldOrigin.TRIP:
+            continue  # an order on a trip is confirmed already; the hold shows on its own
         if effective.origin is HoldOrigin.ORDER:
             findings.append(Finding(FindingCode.ORDER_HOLD_ACTIVE, None, category))
             continue

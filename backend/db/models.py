@@ -30,6 +30,7 @@ from sqlalchemy.dialects.postgresql import ARRAY, JSONB, UUID, ExcludeConstraint
 from sqlalchemy.orm import Mapped, mapped_column
 
 from db.session import Base
+from domain.appointments import AppointmentChannel, AppointmentStatus
 from domain.audit import AuditAction, AuditEntityType
 from domain.carrier_rates import CarrierAgreement, CarrierMarker
 from domain.departments import DepartmentSource
@@ -44,6 +45,11 @@ from domain.equipment import (
     Ownership,
     PowerSource,
     TruckType,
+)
+from domain.handling import (
+    COUNTED_TYPES,
+    HandlingEventType,
+    HandlingSource,
 )
 from domain.holds import HoldCategory, HoldSource, HoldType
 from domain.insurance import InsuranceType
@@ -96,6 +102,7 @@ from domain.parties import (
     DriverEmployment,
 )
 from domain.qualifications import DriverQualificationType
+from domain.responsibility import ResponsibilityEnd
 from domain.restrictions import (
     ADR_TUNNEL_CATEGORIES,
     UNIT_BY_TYPE,
@@ -121,6 +128,7 @@ from domain.trip_vocabulary import (
     LegPurpose,
     NodeActivity,
     NodeType,
+    NoticeChannel,
     OrderAction,
     RoundTripRole,
     RoundTripStatus,
@@ -447,6 +455,7 @@ class Location(Base):
             "type = 'customer_site' OR tail_lift_required IS NULL",
             name="ck_locations_tail_lift_customer_site_only",
         ),
+        CheckConstraint(_not_blank("nickname"), name="ck_locations_nickname_not_blank"),
         CheckConstraint(
             "type = 'terminal' OR mobile_ramp_available IS NULL",
             name="ck_locations_mobile_ramp_terminal_only",
@@ -481,6 +490,8 @@ class Location(Base):
     timezone: Mapped[str] = mapped_column(String(64))
     # Weekly opening hours in local time; shape in domain.locations.validate_opening_hours.
     opening_hours: Mapped[dict[str, Any] | None] = mapped_column(JSONB(none_as_null=True))
+    # D145: what drivers call the place; shown together with its address.
+    nickname: Mapped[str | None] = mapped_column(String(100))
     booking_required: Mapped[bool] = mapped_column(Boolean, server_default=text("false"))
     # D138: the place asks for a loading (pickup) or unloading (delivery) reference.
     requires_pickup_reference: Mapped[bool] = mapped_column(Boolean, server_default=text("false"))
@@ -2926,7 +2937,9 @@ class Order(Base):
     # D135: a high-risk goods group (D121); goods_category stays, e.g. alcohol is also food.
     high_value_category: Mapped[str | None] = mapped_column(String(20))
     # D36, D135: requirements for the load unit, named like the load_units columns.
-    tail_lift: Mapped[bool] = mapped_column(Boolean, server_default=text("false"))
+    # I110: the tail lift separately for the pickup and the delivery.
+    pickup_tail_lift: Mapped[bool] = mapped_column(Boolean, server_default=text("false"))
+    delivery_tail_lift: Mapped[bool] = mapped_column(Boolean, server_default=text("false"))
     xl_certified: Mapped[bool] = mapped_column(Boolean, server_default=text("false"))
     coil_well: Mapped[bool] = mapped_column(Boolean, server_default=text("false"))
     tir_cable: Mapped[bool] = mapped_column(Boolean, server_default=text("false"))
@@ -2954,6 +2967,8 @@ class Order(Base):
     delivery_instruction_visibility: Mapped[str] = mapped_column(
         String(10), server_default=InstructionVisibility.PRINT.value
     )
+    # I110: the place wants to be told before the delivery arrives.
+    delivery_notice_required: Mapped[bool] = mapped_column(Boolean, server_default=text("false"))
     # D54: the order that caused this one (a wash caused by the previous load). A deleted draft
     # clears the references to it (D131).
     caused_by_order_id: Mapped[uuid.UUID | None] = mapped_column(
@@ -3267,8 +3282,8 @@ class AuditLog(Base):
 class Hold(Base):
     """A hold (D117, D125): stops planning, execution or invoicing until released with a reason.
 
-    Exactly one target: customer, carrier or order (trip and job come in 2C-2, invoice in 2C-3,
-    with this CHECK widened). A hold is never deleted or edited, only released (trigger): the
+    Exactly one target: customer, carrier, order, trip or job (the invoice comes in 2C-3, with
+    this CHECK widened). A hold is never deleted or edited, only released (trigger): the
     `released_*` columns and the comment may change once. The system may set a hold but never
     releases one (rule 8). Inheritance to orders is computed (domain.holds), not stored.
     """
@@ -3276,7 +3291,8 @@ class Hold(Base):
     __tablename__ = "holds"
     __table_args__ = (
         CheckConstraint(
-            "num_nonnulls(customer_id, carrier_id, order_id) = 1", name="ck_holds_one_target"
+            "num_nonnulls(customer_id, carrier_id, order_id, trip_id, job_id) = 1",
+            name="ck_holds_one_target",
         ),
         CheckConstraint(in_list("hold_type", HoldType), name="ck_holds_hold_type"),
         CheckConstraint(in_list("category", HoldCategory), name="ck_holds_category"),
@@ -3299,6 +3315,8 @@ class Hold(Base):
         Index("ix_holds_customer_id", "customer_id"),
         Index("ix_holds_carrier_id", "carrier_id"),
         Index("ix_holds_order_id", "order_id"),
+        Index("ix_holds_trip_id", "trip_id"),
+        Index("ix_holds_job_id", "job_id"),
     )
 
     id: Mapped[uuid.UUID] = _uuid_pk()
@@ -3310,6 +3328,12 @@ class Hold(Base):
     )
     order_id: Mapped[uuid.UUID | None] = mapped_column(
         UUID(as_uuid=True), _fk("orders.id", "fk_holds_order_id")
+    )
+    trip_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), _fk("trips.id", "fk_holds_trip_id")
+    )
+    job_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), _fk("jobs.id", "fk_holds_job_id")
     )
     hold_type: Mapped[str] = mapped_column(String(10))
     category: Mapped[str] = mapped_column(String(20))
@@ -3552,9 +3576,9 @@ class Job(Base):
 class Node(Base):
     """One physical stop (D13, D71): it has no trip of its own; trips share it through legs.
 
-    The orders' windows stay on the orders and the booked time comes in `node_appointments`
-    (D120, 2C-2a-2); the instruction fields (D99) come in 2C-2a-2 and the pinning of a start
-    (D144) in 2C-2a-3.
+    The orders' windows and time types stay on the orders and the booked time is in
+    `node_appointments` (D120). The instruction fields (D99) go to the driver's message and the
+    transport order. The pinning of a start (D144) comes in 2C-2a-3.
     """
 
     __tablename__ = "nodes"
@@ -3577,6 +3601,16 @@ class Node(Base):
             "planned_handling_minutes IS NULL OR planned_handling_minutes >= 0",
             name="ck_nodes_planned_handling_minutes",
         ),
+        CheckConstraint(_not_blank("parking_spot"), name="ck_nodes_parking_spot_not_blank"),
+        CheckConstraint(in_list("notice_channel", NoticeChannel), name="ck_nodes_notice_channel"),
+        # A number or a moment without a channel tells nothing; a missing number is a warning
+        # when the instructions are sent (D99), so it is not required here.
+        CheckConstraint(
+            "notice_channel IS NOT NULL OR (notice_phone IS NULL AND notice_when IS NULL)",
+            name="ck_nodes_notice_channel_given",
+        ),
+        CheckConstraint(_not_blank("notice_phone"), name="ck_nodes_notice_phone_not_blank"),
+        CheckConstraint(_not_blank("notice_when"), name="ck_nodes_notice_when_not_blank"),
         Index("ix_nodes_location_id", "location_id"),
         Index("ix_nodes_planned_arrival_at", "planned_arrival_at"),
     )
@@ -3599,6 +3633,18 @@ class Node(Base):
     actual_departure_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     # For the whole stop; an order's own share is on `order_nodes`.
     planned_handling_minutes: Mapped[int | None] = mapped_column(Integer)
+    # D99. Where in the port, terminal or yard the trailer is fetched or left. The return place of
+    # an empty trailer is the Node where it is dropped, so it needs no field of its own.
+    parking_spot: Mapped[str | None] = mapped_column(String(100))
+    # At coupling: the cooling unit runs, its setpoint, and the warmest the goods may be when
+    # loaded. A missing setpoint is read from the orders (D121).
+    cooling_unit_on: Mapped[bool | None] = mapped_column(Boolean)
+    temp_setpoint_c: Mapped[Decimal | None] = mapped_column(Numeric(4, 1))
+    loading_temp_max_c: Mapped[Decimal | None] = mapped_column(Numeric(4, 1))
+    # The advance notice to the place, e.g. a call when leaving the port.
+    notice_channel: Mapped[str | None] = mapped_column(String(10))
+    notice_phone: Mapped[str | None] = mapped_column(String(30))
+    notice_when: Mapped[str | None] = mapped_column(String(100))
     note: Mapped[str | None] = mapped_column(Text)
     created_at: Mapped[datetime] = _created_at()
     updated_at: Mapped[datetime] = _updated_at()
@@ -3830,3 +3876,200 @@ class JobDriver(Base):
     )
     created_at: Mapped[datetime] = _created_at()
     updated_at: Mapped[datetime] = _updated_at()
+
+
+# --- Events, responsibility and bookings (2C-2a-2; D16, D59, D82, D118-D120, D151)
+
+_COUNTED_SQL = _sql_list(sorted(t.value for t in COUNTED_TYPES))
+
+
+class HandlingEvent(Base):
+    """What was done to an order at a Node (D16, D41, D118). Append-only (triggers): a wrong event
+    is reversed by a counter entry, `reversal_of_id` (rule 9). The planned time is the Node's.
+
+    An event needs its planned handling (`order_nodes`) when it is recorded, and that row is
+    neither removed nor moved while an event that is not reversed stands on it (triggers).
+    """
+
+    __tablename__ = "handling_events"
+    __table_args__ = (
+        UniqueConstraint("reversal_of_id", name="uq_handling_events_reversal_of_id"),
+        CheckConstraint(
+            in_list("event_type", HandlingEventType), name="ck_handling_events_event_type"
+        ),
+        CheckConstraint(in_list("source", HandlingSource), name="ck_handling_events_source"),
+        CheckConstraint(
+            "(source = 'derived') = (cardinality(derived_from_ids) > 0)",
+            name="ck_handling_events_derived_from",
+        ),
+        CheckConstraint(
+            "source <> 'manual' OR created_by IS NOT NULL",
+            name="ck_handling_events_manual_creator",
+        ),
+        # A person who reverses an event says why.
+        CheckConstraint(
+            "reversal_of_id IS NULL OR source = 'derived' OR note IS NOT NULL",
+            name="ck_handling_events_reversal_reason",
+        ),
+        CheckConstraint(_not_blank("note"), name="ck_handling_events_note_not_blank"),
+        CheckConstraint("quantity IS NULL OR quantity > 0", name="ck_handling_events_quantity"),
+        CheckConstraint(
+            f"event_type IN ({_COUNTED_SQL}) OR num_nonnulls(quantity, pallet_type,"
+            " pallets_exchanged, pallets_not_exchanged) = 0",
+            name="ck_handling_events_counts_when_moved",
+        ),
+        CheckConstraint(in_list("pallet_type", PalletType), name="ck_handling_events_pallet_type"),
+        CheckConstraint(
+            "(pallets_exchanged IS NULL OR pallets_exchanged >= 0)"
+            " AND (pallets_not_exchanged IS NULL OR pallets_not_exchanged >= 0)"
+            " AND (num_nonnulls(pallets_exchanged, pallets_not_exchanged) = 0"
+            " OR pallet_type IS NOT NULL)",
+            name="ck_handling_events_pallets",
+        ),
+        Index("ix_handling_events_order_id", "order_id"),
+        Index("ix_handling_events_node_id", "node_id"),
+        Index("ix_handling_events_trip_id", "trip_id"),
+    )
+
+    id: Mapped[uuid.UUID] = _uuid_pk()
+    order_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), _fk("orders.id", "fk_handling_events_order_id")
+    )
+    node_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), _fk("nodes.id", "fk_handling_events_node_id")
+    )
+    # The trip tells the load unit when several trips share the Node (D71).
+    trip_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), _fk("trips.id", "fk_handling_events_trip_id")
+    )
+    event_type: Mapped[str] = mapped_column(String(20))
+    occurred_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    # Packages handled; NULL = the whole order.
+    quantity: Mapped[int | None] = mapped_column(Integer)
+    # D59: pallets swapped, and those owed.
+    pallet_type: Mapped[str | None] = mapped_column(String(20))
+    pallets_exchanged: Mapped[int | None] = mapped_column(Integer)
+    pallets_not_exchanged: Mapped[int | None] = mapped_column(Integer)
+    source: Mapped[str] = mapped_column(String(10), server_default=HandlingSource.MANUAL.value)
+    # The events a derived one follows from; for a derived reversal, the reversals that caused it.
+    # An array and not a link table: events are never removed, so the ids stay valid, and a CHECK
+    # can require them (D118 left the choice to this revision).
+    derived_from_ids: Mapped[list[uuid.UUID]] = mapped_column(
+        ARRAY(UUID(as_uuid=True)), server_default=text("'{}'::uuid[]"), default=list
+    )
+    reversal_of_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), _fk("handling_events.id", "fk_handling_events_reversal_of_id")
+    )
+    note: Mapped[str | None] = mapped_column(Text)
+    created_by: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), _fk("users.id", "fk_handling_events_created_by")
+    )
+    created_at: Mapped[datetime] = _created_at()
+
+
+class TripResponsibility(Base):
+    """A person's period of responsibility for a trip (D119): at most one is open. A closed period
+    does not change; the periods go only with a deleted draft trip (triggers)."""
+
+    __tablename__ = "trip_responsibilities"
+    __table_args__ = (
+        CheckConstraint(
+            in_list("end_reason", ResponsibilityEnd), name="ck_trip_responsibilities_end_reason"
+        ),
+        CheckConstraint(
+            "(ended_at IS NULL) = (end_reason IS NULL) AND (ended_at IS NULL) = (ended_by IS NULL)",
+            name="ck_trip_responsibilities_end_complete",
+        ),
+        CheckConstraint(
+            "ended_at IS NULL OR ended_at >= started_at", name="ck_trip_responsibilities_period"
+        ),
+        Index(
+            "uq_trip_responsibilities_open",
+            "trip_id",
+            unique=True,
+            postgresql_where=text("ended_at IS NULL"),
+        ),
+        Index("ix_trip_responsibilities_trip_id", "trip_id"),
+        # "My trips" (I2) reads the open periods of one person.
+        Index("ix_trip_responsibilities_user_id", "user_id"),
+    )
+
+    id: Mapped[uuid.UUID] = _uuid_pk()
+    trip_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), _cascade_fk("trips.id", "fk_trip_responsibilities_trip_id")
+    )
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), _fk("users.id", "fk_trip_responsibilities_user_id")
+    )
+    started_at: Mapped[datetime] = _created_at()
+    # Someone else when a supervisor assigns the trip.
+    started_by: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), _fk("users.id", "fk_trip_responsibilities_started_by")
+    )
+    ended_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    ended_by: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), _fk("users.id", "fk_trip_responsibilities_ended_by")
+    )
+    end_reason: Mapped[str | None] = mapped_column(String(20))
+
+
+class NodeAppointment(Base):
+    """A booked time slot at a Node (D120). At most one is in force; a move cancels the row and
+    makes a new one. Never deleted, and a cancelled row or a booked slot does not change
+    (triggers)."""
+
+    __tablename__ = "node_appointments"
+    __table_args__ = (
+        CheckConstraint(in_list("status", AppointmentStatus), name="ck_node_appointments_status"),
+        CheckConstraint(
+            in_list("channel", AppointmentChannel), name="ck_node_appointments_channel"
+        ),
+        CheckConstraint(
+            "(slot_start IS NULL) = (slot_end IS NULL)"
+            " AND (slot_start IS NULL OR slot_start <= slot_end)",
+            name="ck_node_appointments_slot",
+        ),
+        CheckConstraint(
+            "status <> 'booked' OR (slot_start IS NOT NULL AND booking_ref IS NOT NULL)",
+            name="ck_node_appointments_booked",
+        ),
+        CheckConstraint(_not_blank("booking_ref"), name="ck_node_appointments_booking_ref"),
+        CheckConstraint(
+            "(status = 'cancelled') = (cancelled_at IS NOT NULL)"
+            " AND (cancelled_at IS NULL) = (cancelled_by IS NULL)"
+            " AND (cancelled_at IS NULL) = (cancel_reason IS NULL)",
+            name="ck_node_appointments_cancel_complete",
+        ),
+        CheckConstraint(_not_blank("cancel_reason"), name="ck_node_appointments_cancel_reason"),
+        Index(
+            "uq_node_appointments_in_force",
+            "node_id",
+            unique=True,
+            postgresql_where=text("status <> 'cancelled'"),
+        ),
+        Index("ix_node_appointments_node_id", "node_id"),
+    )
+
+    id: Mapped[uuid.UUID] = _uuid_pk()
+    node_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), _fk("nodes.id", "fk_node_appointments_node_id")
+    )
+    status: Mapped[str] = mapped_column(
+        String(10), server_default=AppointmentStatus.REQUESTED.value
+    )
+    # The wished slot while requested, if any.
+    slot_start: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    slot_end: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # The number the driver gives at the gate.
+    booking_ref: Mapped[str | None] = mapped_column(String(100))
+    channel: Mapped[str] = mapped_column(String(10))
+    created_by: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), _fk("users.id", "fk_node_appointments_created_by")
+    )
+    created_at: Mapped[datetime] = _created_at()
+    updated_at: Mapped[datetime] = _updated_at()
+    cancelled_by: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), _fk("users.id", "fk_node_appointments_cancelled_by")
+    )
+    cancelled_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    cancel_reason: Mapped[str | None] = mapped_column(Text)

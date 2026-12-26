@@ -732,7 +732,8 @@
       "holdOrigin": {
         "order": "this order",
         "customer_as_orderer": "orderer",
-        "customer_as_payer": "payer"
+        "customer_as_payer": "payer",
+        "trip": "trip"
       },
       "field": {
         "order_code": "Order code",
@@ -771,6 +772,9 @@
         "high_value_category": "High-value category",
         "requirements": "Requirements",
         "tail_lift": "Tail lift",
+        "pickup_tail_lift": "Tail lift at pickup",
+        "delivery_tail_lift": "Tail lift at delivery",
+        "delivery_notice_required": "Notify before delivery",
         "xl_certified": "XL certified",
         "coil_well": "Coil well",
         "tir_cable": "TIR cable",
