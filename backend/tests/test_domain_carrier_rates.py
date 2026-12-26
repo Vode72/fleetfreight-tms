@@ -203,11 +203,13 @@ def test_price_input_must_match_the_marker() -> None:
 
 
 def test_spot_job_cannot_be_opened_without_an_agreed_price() -> None:
-    assert opening_blockers(SPOT, None) == (OpeningBlock.AGREED_PRICE_MISSING,)
-    assert opening_blockers(SPOT, Decimal("420.00")) == ()
+    assert opening_blockers(SPOT, None, execution_held=False) == (
+        OpeningBlock.AGREED_PRICE_MISSING,
+    )
+    assert opening_blockers(SPOT, Decimal("420.00"), execution_held=False) == ()
     # A missing contract rate stays a warning, never blocks opening (rule 8).
-    assert opening_blockers(CONTRACT, None) == ()
-    assert opening_blockers(OWN, None) == ()
+    assert opening_blockers(CONTRACT, None, execution_held=False) == ()
+    assert opening_blockers(OWN, None, execution_held=False) == ()
 
 
 def test_an_execution_hold_blocks_opening_any_job() -> None:

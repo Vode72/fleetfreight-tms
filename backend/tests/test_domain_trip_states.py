@@ -101,15 +101,15 @@ def test_planning_needs_an_order_a_whole_chain_and_a_load_unit() -> None:
 
 
 def test_a_trip_is_cancelled_only_before_execution_d50() -> None:
-    assert trip_states.cancel(T.CONFIRMED, leg_realised=False, job_in_progress=False)
+    assert trip_states.cancel(T.CONFIRMED, leg_realised=False, job_in_progress=False, handled=False)
     with pytest.raises(CancellationBlocked) as error:
-        trip_states.cancel(T.CONFIRMED, leg_realised=True, job_in_progress=True)
+        trip_states.cancel(T.CONFIRMED, leg_realised=True, job_in_progress=True, handled=False)
     assert error.value.blocks == (
         CancellationBlock.LEG_REALISED,
         CancellationBlock.JOB_IN_PROGRESS,
     )
     with pytest.raises(ForbiddenTripTransition):
-        trip_states.cancel(T.IN_PROGRESS, leg_realised=False, job_in_progress=False)
+        trip_states.cancel(T.IN_PROGRESS, leg_realised=False, job_in_progress=False, handled=False)
 
 
 def test_trip_code_format() -> None:
@@ -137,27 +137,37 @@ SUB = CarrierType.SUBCONTRACTOR
 
 
 def test_a_contract_job_locks_the_rate_of_the_confirmation_day() -> None:
-    locked = lock_price(SUB, CarrierAgreement.CONTRACT, [OLD, NEW], DAY, None)
+    locked = lock_price(SUB, CarrierAgreement.CONTRACT, [OLD, NEW], DAY, None, execution_held=False)
     assert (locked.marker, locked.rate, locked.warnings) == (CarrierMarker.CONTRACT, OLD, ())
 
 
 def test_a_missing_contract_rate_is_a_warning_not_a_block() -> None:
-    locked = lock_price(SUB, CarrierAgreement.CONTRACT, [NEW], DAY, None)
+    locked = lock_price(SUB, CarrierAgreement.CONTRACT, [NEW], DAY, None, execution_held=False)
     assert locked.rate is None and locked.warnings == (PriceWarning.RATE_MISSING,)
 
 
 def test_a_spot_job_needs_its_agreed_price_first() -> None:
     with pytest.raises(JobOpeningBlocked) as error:
-        lock_price(SUB, CarrierAgreement.SPOT, [], DAY, None)
+        lock_price(SUB, CarrierAgreement.SPOT, [], DAY, None, execution_held=False)
     assert error.value.blocks == (OpeningBlock.AGREED_PRICE_MISSING,)
-    locked = lock_price(SUB, CarrierAgreement.SPOT, [], DAY, Decimal("450.00"))
+    locked = lock_price(
+        SUB, CarrierAgreement.SPOT, [], DAY, Decimal("450.00"), execution_held=False
+    )
     assert locked.agreed == Decimal("450.00") and locked.rate is None
+    with pytest.raises(JobOpeningBlocked) as error:  # D117
+        lock_price(CarrierType.OWN, None, [], DAY, None, execution_held=True)
+    assert error.value.blocks == (OpeningBlock.EXECUTION_HOLD,)
 
 
 def test_an_agreed_price_does_not_follow_to_another_kind_of_carrier() -> None:
-    assert lock_price(CarrierType.OWN, None, [], DAY, None).marker is CarrierMarker.OWN
+    assert (
+        lock_price(CarrierType.OWN, None, [], DAY, None, execution_held=False).marker
+        is CarrierMarker.OWN
+    )
     with pytest.raises(ValueError, match="no agreed price"):
-        lock_price(SUB, CarrierAgreement.CONTRACT, [OLD], DAY, Decimal("450.00"))
+        lock_price(
+            SUB, CarrierAgreement.CONTRACT, [OLD], DAY, Decimal("450.00"), execution_held=False
+        )
 
 
 def test_a_new_carrier_relocks_a_confirmed_job_and_is_refused_later() -> None:
@@ -193,3 +203,9 @@ def test_the_drivers_of_a_job_follow_each_other() -> None:
     ):
         with pytest.raises(ValueError):
             validate_driver_periods(broken)
+
+
+def test_a_loaded_trailer_without_a_tractor_keeps_its_trip() -> None:
+    with pytest.raises(trip_states.CancellationBlocked) as error:
+        trip_states.cancel(T.PLANNED, leg_realised=False, job_in_progress=False, handled=True)
+    assert error.value.blocks == (trip_states.CancellationBlock.HANDLED,)

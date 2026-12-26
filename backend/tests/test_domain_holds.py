@@ -17,6 +17,7 @@ from domain.holds import (
     effective_holds_for_order,
     ensure_not_held,
     ensure_order_can_be_held,
+    holds_of_trip,
     holds_on_job,
     holds_on_trip,
     may_release,
@@ -154,8 +155,18 @@ def test_a_trip_shows_the_holds_of_its_orders_and_jobs_once() -> None:
     inherited = [EffectiveHold(customer, HoldOrigin.CUSTOMER_AS_ORDERER)]
     # two orders of one customer, and the trip's own hold also seen through an order
     orders = {ORDER: inherited, OTHER: [*inherited, EffectiveHold(own, HoldOrigin.TRIP)]}
-    found = holds_on_trip(TRIP, orders, {JOB: CARRIER}, [own, job, carrier, *others])
+    holds = [own, job, carrier, *others]
+    of_trip = holds_of_trip(TRIP, orders, holds)
+    # planning, and the trip's other Jobs, do not stop for a Job or its carrier (D18, D125)
+    assert sorted(h.id for h in of_trip) == sorted([own.id, customer.id])
+    found = holds_on_trip(of_trip, {JOB: CARRIER}, holds)
     assert sorted(h.id for h in found) == sorted(h.id for h in (own, job, carrier, customer))
+
+
+def test_the_hold_of_an_orders_other_trip_does_not_spread() -> None:
+    other = hold(trip_id=uuid.uuid4())
+    orders = {ORDER: [EffectiveHold(other, HoldOrigin.TRIP)]}
+    assert holds_of_trip(TRIP, orders, [other]) == []
 
 
 def test_a_job_stops_for_its_own_its_carriers_and_its_trips_holds() -> None:

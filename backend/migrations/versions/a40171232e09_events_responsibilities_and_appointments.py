@@ -12,7 +12,8 @@ Schema:
 - orders: tail_lift becomes pickup_tail_lift and delivery_tail_lift, an old "yes" going to both
   (I110, D151); delivery_notice_required
 
-Triggers (rule 9): a planned handling stays while an event that is not reversed stands on it, and
+Triggers (rule 9): a planned handling, and the place and type of its Node, stay while an event
+that is not reversed stands on it, and
 an actual time or actual km is emptied only with a change log row that tells why, written in the
 same transaction (checked at commit).
 
@@ -103,6 +104,7 @@ _TRIGGERS = (
                     RAISE EXCEPTION 'order % has no planned handling for % at node %',
                         NEW.order_id, NEW.event_type, NEW.node_id {_INTEGRITY};
                 END IF;
+                PERFORM 1 FROM nodes WHERE id = NEW.node_id FOR SHARE;  -- likewise its place
             END IF;
             IF EXISTS (
                 SELECT 1 FROM unnest(NEW.derived_from_ids) AS source_id
@@ -139,6 +141,33 @@ _TRIGGERS = (
                     OLD.order_id, OLD.node_id {_RESTRICT};
             END IF;
             RETURN CASE WHEN TG_OP = 'DELETE' THEN OLD ELSE NEW END;
+        END;
+        """,
+    ),
+    (
+        "nodes_event_guard",
+        "nodes",
+        "UPDATE",
+        f"""
+        BEGIN
+            IF (NEW.location_id IS DISTINCT FROM OLD.location_id OR NEW.node_type <> OLD.node_type)
+                AND EXISTS (
+                    SELECT 1 FROM handling_events e
+                    WHERE e.node_id = OLD.id AND e.reversal_of_id IS NULL
+                        AND NOT EXISTS (
+                            SELECT 1 FROM handling_events r WHERE r.reversal_of_id = e.id))
+            THEN
+                RAISE EXCEPTION 'node % has handling events and keeps its place and type', OLD.id
+                    {_RESTRICT};
+            END IF;
+            IF NEW.location_id IS DISTINCT FROM OLD.location_id AND EXISTS (
+                SELECT 1 FROM node_appointments
+                WHERE node_id = OLD.id AND status <> 'cancelled')
+            THEN
+                RAISE EXCEPTION 'node % has a booking: cancel it before moving the node', OLD.id
+                    {_RESTRICT};
+            END IF;
+            RETURN NEW;
         END;
         """,
     ),

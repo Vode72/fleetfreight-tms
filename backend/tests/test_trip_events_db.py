@@ -127,7 +127,14 @@ def test_a_realised_handling_stays_until_reversed(
     _refused(test_engine, stays, "UPDATE order_nodes SET node_id = :n", n=other)
     _refused(test_engine, stays, "UPDATE order_nodes SET action = 'remain'")
     _run(test_engine, "UPDATE order_nodes SET sequence = 2")  # the loading order may change
+    place = _location(test_engine, "Demo Elsewhere")
+    move = "UPDATE nodes SET location_id = :l WHERE id = :i"
+    keeps = "keeps its place and type"
+    _refused(test_engine, keeps, move, l=place, i=stop["node_id"])
+    _refused(test_engine, keeps, "UPDATE nodes SET node_type = 'unloading'")
+    _run(test_engine, "UPDATE nodes SET note = 'Demo'")
     _event(test_engine, stop, reversal_of_id=event, note="Demo: wrong order")
+    _run(test_engine, move, l=place, i=stop["node_id"])
     _run(test_engine, "UPDATE order_nodes SET node_id = :n", n=other)
     _run(test_engine, "DELETE FROM order_nodes")
 
@@ -204,7 +211,11 @@ def test_a_booking_is_moved_by_a_new_one(test_engine: Engine, user: uuid.UUID) -
     _refused(test_engine, moved, "UPDATE node_appointments SET slot_end = now()")
     _refused(test_engine, moved, "UPDATE node_appointments SET status = 'requested'")
     _run(test_engine, "UPDATE node_appointments SET booking_ref = 'DEMO-2'")
+    move = "UPDATE nodes SET location_id = :l WHERE id = :i"
+    place = _location(test_engine)
+    _refused(test_engine, "cancel it before moving the node", move, l=place, i=node)
     _run(test_engine, CANCEL, i=booking)
+    _run(test_engine, move, l=place, i=node)
     _refused(test_engine, moved, "UPDATE node_appointments SET booking_ref = 'DEMO-3'")
     _refused(test_engine, "cancelled, not deleted", "DELETE FROM node_appointments")
     _book(test_engine, node, user, **SLOT, status="booked", booking_ref="DEMO-4")

@@ -97,6 +97,12 @@ def test_the_delivery_time_is_compared_with_the_booked_start() -> None:
     assert handling_start(_at(8).astimezone(UTC), SLOT) == _at(10)
 
 
+def test_handling_is_not_planned_before_the_arrival() -> None:
+    for booked in (None, SLOT):
+        with pytest.raises(ValueError):
+            check_delivery_time(_termin(11), _at(9), BERLIN, booked, planned_handling=_at(8))
+
+
 def test_fix_keeps_its_day_whatever_is_booked() -> None:
     fix = DeliveryTime.fix(DAY, time(10), time(12))
     assert check_delivery_time(fix, _at(8), BERLIN, SLOT).level is L.OK

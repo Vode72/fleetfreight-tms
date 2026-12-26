@@ -1512,6 +1512,14 @@ def test_events_migration_splits_the_tail_lift_and_goes_back(test_engine: Engine
             "bookings exist",
         ),
         (
+            # past the guards and foreign keys: only the row matters here
+            "SET LOCAL session_replication_role = replica;"
+            " INSERT INTO handling_events (order_id, node_id, trip_id, event_type, occurred_at,"
+            " created_by) VALUES (gen_random_uuid(), gen_random_uuid(), gen_random_uuid(), 'iop',"
+            " now(), CAST(:u AS uuid))",
+            "handling events exist",
+        ),
+        (
             "WITH t AS (INSERT INTO trips DEFAULT VALUES RETURNING id)"
             " INSERT INTO trip_responsibilities (trip_id, user_id, started_by)"
             " SELECT t.id, :u, :u FROM t",
@@ -1550,7 +1558,8 @@ def test_the_events_downgrade_is_refused_with_their_data(
     _clean_trips(test_engine)
     user = add_user(email=f"downgrade-{uuid.uuid4()}@demo.example.com")
     with test_engine.begin() as conn:
-        conn.execute(text(sql), {"u": user.id})
+        for statement in sql.split(";"):
+            conn.execute(text(statement), {"u": user.id} if ":u" in statement else {})
     try:
         with pytest.raises(DBAPIError, match=message):
             command.downgrade(cfg, BEFORE_EVENTS)

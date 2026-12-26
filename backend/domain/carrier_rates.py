@@ -161,7 +161,7 @@ def agreed_price(value: Decimal) -> Decimal:
 
 
 def opening_blockers(
-    marker: CarrierMarker, agreed: Decimal | None, *, execution_held: bool = False
+    marker: CarrierMarker, agreed: Decimal | None, *, execution_held: bool
 ) -> tuple[OpeningBlock, ...]:
     """What blocks opening a Job: a spot Job needs its agreed price first (D98), and an execution
     hold on the Job, its carrier or its trips is released first (`domain.holds.holds_on_job`)."""

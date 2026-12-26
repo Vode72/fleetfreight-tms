@@ -92,7 +92,10 @@ def is_delivered(events: Sequence[HandlingEvent]) -> bool:
 class HandlingProblem(StrEnum):
     ALREADY_RECORDED = "already_recorded"  # a second IOP, IOD or POD of the order
     PREVIOUS_MISSING = "previous_missing"  # IOD without IOP, POD without IOD
-    LATER_EXISTS = "later_exists"  # reversing IOP while IOD stands, or IOD while POD stands
+    # Reversing IOP while the loading at the pickup or IOD stands, or IOD while POD stands.
+    LATER_EXISTS = "later_exists"
+    WRONG_PLACE = "wrong_place"  # IOP elsewhere than the pickup, IOD or POD than the delivery
+    BEFORE_PREVIOUS = "before_previous"  # a delivery timed before the pickup
     ALREADY_REVERSED = "already_reversed"
     IS_REVERSAL = "is_reversal"  # a reversal is not reversed: record the event again
     DERIVED = "derived"  # reversed through the events it was derived from
@@ -106,16 +109,32 @@ class HandlingNotAllowed(ValueError):
         self.problem = problem
 
 
-def ensure_can_record(events: Sequence[HandlingEvent], event_type: HandlingEventType) -> None:
-    """Raise HandlingNotAllowed when a new event breaks the order of the milestones."""
+def ensure_can_record(
+    events: Sequence[HandlingEvent],
+    event_type: HandlingEventType,
+    occurred_at: datetime,
+    *,
+    at_order_place: bool,
+) -> None:
+    """Raise HandlingNotAllowed when a new event breaks the order of the milestones.
+
+    `at_order_place`: the Node is at the order's pickup place (IOP) or delivery place (IOD, POD).
+    Loading and unloading at a terminal on the way are LOAD and UNLOAD only (D16, D151).
+    """
     if event_type not in _MILESTONES:
         return
-    recorded = {e.event_type for e in effective_events(events)}
+    if not at_order_place:
+        raise HandlingNotAllowed(HandlingProblem.WRONG_PLACE)
+    recorded = {e.event_type: e for e in effective_events(events)}
     if event_type in recorded:
         raise HandlingNotAllowed(HandlingProblem.ALREADY_RECORDED)
     index = _MILESTONES.index(event_type)
-    if index > 0 and _MILESTONES[index - 1] not in recorded:
-        raise HandlingNotAllowed(HandlingProblem.PREVIOUS_MISSING)
+    if index > 0:
+        previous = recorded.get(_MILESTONES[index - 1])
+        if previous is None:
+            raise HandlingNotAllowed(HandlingProblem.PREVIOUS_MISSING)
+        if occurred_at.timestamp() < previous.occurred_at.timestamp():
+            raise HandlingNotAllowed(HandlingProblem.BEFORE_PREVIOUS)
 
 
 def ensure_can_reverse(events: Sequence[HandlingEvent], target: HandlingEvent) -> None:
@@ -129,8 +148,20 @@ def ensure_can_reverse(events: Sequence[HandlingEvent], target: HandlingEvent) -
         raise HandlingNotAllowed(HandlingProblem.ALREADY_REVERSED)
     if target.event_type in _MILESTONES:
         later = _MILESTONES[_MILESTONES.index(target.event_type) + 1 :]
-        if any(e.event_type in later for e in effective):
+        loaded = target.event_type is HandlingEventType.IOP and any(
+            e.event_type is HandlingEventType.LOAD and e.node_id == target.node_id
+            for e in effective
+        )
+        if loaded or any(e.event_type in later for e in effective):
             raise HandlingNotAllowed(HandlingProblem.LATER_EXISTS)
+
+
+def pickup_is_unrecorded(events: Sequence[HandlingEvent], pickup_node_ids: set[uuid.UUID]) -> bool:
+    """The goods are loaded at the pickup but IOP is missing: propose recording it (rule 8)."""
+    return not is_picked_up(events) and any(
+        e.event_type is HandlingEventType.LOAD and e.node_id in pickup_node_ids
+        for e in effective_events(events)
+    )
 
 
 @dataclass(frozen=True)
@@ -200,6 +231,41 @@ def events_to_derive(
             )
         )
     return result
+
+
+@dataclass(frozen=True)
+class HandledPackages:
+    """The packages moved at a Node on a trip. `quantity` is None when an event covers the whole
+    order and the order's package count is unknown."""
+
+    quantity: int | None
+    whole_order: bool
+
+
+def handled_packages(
+    events: Sequence[HandlingEvent],
+    event_type: HandlingEventType,
+    node_id: uuid.UUID,
+    trip_id: uuid.UUID,
+    order_packages: int | None,
+) -> HandledPackages:
+    """What was loaded or unloaded at a Node. Derived events are left out: they repeat the
+    packages of their sources. A shortage (20 loaded, 18 unloaded) shows as a difference of two
+    results; it does not stop IOD. `whole_order` tells that recording more would count twice."""
+    if event_type not in COUNTED_TYPES:
+        raise ValueError("packages are counted when they are loaded or unloaded")
+    found = [
+        e
+        for e in effective_events(events)
+        if e.event_type is event_type
+        and e.node_id == node_id
+        and e.trip_id == trip_id
+        and e.source is not HandlingSource.DERIVED
+    ]
+    if any(e.quantity is None for e in found):
+        return HandledPackages(order_packages, True)
+    total = sum(e.quantity or 0 for e in found)
+    return HandledPackages(total, order_packages is not None and total >= order_packages > 0)
 
 
 def order_packages(quantities: Iterable[int | None]) -> int | None:

@@ -168,25 +168,45 @@ def _unique(holds: Iterable[Hold]) -> list[Hold]:
     return list({hold.id: hold for hold in holds if hold.is_active}.values())
 
 
-def holds_on_trip(
+def holds_of_trip(
     trip_id: uuid.UUID,
     order_holds: Mapping[uuid.UUID, Sequence[EffectiveHold]],
+    holds: Iterable[Hold],
+) -> list[Hold]:
+    """The active holds of the trip itself and of its orders (inherited ones included,
+    `effective_holds_for_order`). They stop planning the trip and stop its Jobs.
+
+    An order may be on several trips (D14): the hold of another trip does not stop this one.
+    """
+    own = [hold for hold in holds if hold.trip_id == trip_id]
+    inherited = [
+        effective.hold
+        for found in order_holds.values()
+        for effective in found
+        if effective.origin is not HoldOrigin.TRIP
+    ]
+    return _unique([*own, *inherited])
+
+
+def holds_on_trip(
+    trip_holds: Iterable[Hold],
     jobs: Mapping[uuid.UUID, uuid.UUID | None],
     holds: Iterable[Hold],
 ) -> list[Hold]:
-    """The active holds that stop work on a trip: its own, those of its orders (inherited ones
-    included, `effective_holds_for_order`), and those of its Jobs and their carriers (`jobs`:
-    Job -> carrier). The hold tells its own target, so no origin is given."""
+    """All active holds that show on a trip: `holds_of_trip` and those of its Jobs and their
+    carriers (`jobs`: Job -> carrier). The hold tells its own target, so no origin is given.
+
+    An execution hold here stops confirming the trip. Planning is checked with `holds_of_trip`:
+    a carrier's planning hold stops linking it, and work already agreed shows as RISK (D125).
+    """
     carriers = {carrier for carrier in jobs.values() if carrier is not None}
-    own = [
+    of_jobs = [
         hold
         for hold in holds
-        if hold.trip_id == trip_id
-        or (hold.job_id is not None and hold.job_id in jobs)
+        if (hold.job_id is not None and hold.job_id in jobs)
         or (hold.carrier_id is not None and hold.carrier_id in carriers)
     ]
-    inherited = [effective.hold for found in order_holds.values() for effective in found]
-    return _unique([*own, *inherited])
+    return _unique([*trip_holds, *of_jobs])
 
 
 def holds_on_job(
@@ -195,8 +215,8 @@ def holds_on_job(
     trip_holds: Iterable[Hold],
     holds: Iterable[Hold],
 ) -> list[Hold]:
-    """The active holds that stop a Job: its own, its carrier's, and what stops the trips it
-    drives (`trip_holds`, their own and their orders')."""
+    """The active holds that stop a Job: its own, its carrier's, and those of the trips it drives
+    (`trip_holds` from `holds_of_trip`, so another Job of the trip does not stop this one)."""
     own = [
         hold
         for hold in holds

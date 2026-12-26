@@ -13,7 +13,7 @@ käsitellä uudelleen ja jotta sen voi myöhemmin herättää. Idea ei ole pää
 5. Jos idea ohittaa sovitun järjestyksen, sano se ääneen.
 
 Merkintä **D115** tarkoittaa, että idea kuuluu yhteiseen käyttöliittymäpäätökseen (tiekartta, luku 4), ja **Tekoäly**, että se
-kuuluu tekoälykokonaisuuden päätökseen. Seuraava vapaa numero: **I117**.
+kuuluu tekoälykokonaisuuden päätökseen. Seuraava vapaa numero: **I118**.
 
 | # | Idea | Tila | Paikka tai perustelu |
 |---|---|---|---|
@@ -130,3 +130,4 @@ kuuluu tekoälykokonaisuuden päätökseen. Seuraava vapaa numero: **I117**.
 | I114 | Leveiden kollien lavametrit, kun kollit eivät mahdu rinnakkain | Seulottu | Viimeistään D91:n yhteydessä |
 | I115 | Palvelutuote orderille erillään osastosta, ohjaa hinnastoa ja raportointia | Uusi | Vaihe 3, I38 ja I100 |
 | I116 | Yhteyshenkilölle omat roolit päivystykselle ja reklamaatioille | Seulottu | Vasta tarpeesta, I52 |
+| I117 | Varoitus, kun aikavaraus on voimassa, mutta Node ei ole enää millään tripillä (kuten lautan varoitus 5) | Uusi | 2C-2b, D120, D147 |

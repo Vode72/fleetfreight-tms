@@ -6,6 +6,7 @@ from datetime import UTC, datetime, timedelta
 import pytest
 
 from domain.handling import (
+    HandledPackages,
     HandlingEvent,
     HandlingEventType,
     HandlingNotAllowed,
@@ -15,9 +16,11 @@ from domain.handling import (
     ensure_can_record,
     ensure_can_reverse,
     events_to_derive,
+    handled_packages,
     is_delivered,
     is_picked_up,
     order_packages,
+    pickup_is_unrecorded,
     reversals_to_derive,
 )
 
@@ -44,6 +47,10 @@ def _reverse(event: HandlingEvent) -> HandlingEvent:
     return _event(event.event_type, event.quantity, 60, reversal_of_id=event.id)
 
 
+def _record(events: list[HandlingEvent], event_type: T, at_order_place: bool = True) -> None:
+    ensure_can_record(events, event_type, START, at_order_place=at_order_place)
+
+
 def _problem(check: object, *args: object) -> HandlingProblem:
     with pytest.raises(HandlingNotAllowed) as error:
         check(*args)  # type: ignore[operator]
@@ -52,13 +59,13 @@ def _problem(check: object, *args: object) -> HandlingProblem:
 
 def test_the_milestones_follow_each_other() -> None:
     iop, iod, pod = _event(T.IOP), _event(T.IOD), _event(T.POD)
-    assert _problem(ensure_can_record, [], T.IOD) is P.PREVIOUS_MISSING
-    assert _problem(ensure_can_record, [iop], T.POD) is P.PREVIOUS_MISSING
-    assert _problem(ensure_can_record, [iop], T.IOP) is P.ALREADY_RECORDED
-    ensure_can_record([iop], T.IOD)
-    ensure_can_record([iop, iod], T.POD)
+    assert _problem(_record, [], T.IOD) is P.PREVIOUS_MISSING
+    assert _problem(_record, [iop], T.POD) is P.PREVIOUS_MISSING
+    assert _problem(_record, [iop], T.IOP) is P.ALREADY_RECORDED
+    _record([iop], T.IOD)
+    _record([iop, iod], T.POD)
     # loading and unloading repeat on the way (cross dock)
-    ensure_can_record([_event(T.LOAD)], T.LOAD)
+    _record([_event(T.LOAD)], T.LOAD)
     assert _problem(ensure_can_reverse, [iop, iod], iop) is P.LATER_EXISTS
     assert _problem(ensure_can_reverse, [iop, iod, pod], iod) is P.LATER_EXISTS
     ensure_can_reverse([iop, iod, pod], pod)
@@ -71,9 +78,48 @@ def test_a_reversed_event_no_longer_counts_and_can_be_recorded_again() -> None:
     events.append(_reverse(iod))
     assert is_picked_up(events) and not is_delivered(events)
     assert effective_events(events) == [iop]
-    ensure_can_record(events, T.IOD)
+    _record(events, T.IOD)
     assert _problem(ensure_can_reverse, events, iod) is P.ALREADY_REVERSED
     assert _problem(ensure_can_reverse, events, events[2]) is P.IS_REVERSAL
+
+
+def test_a_terminal_is_neither_the_pickup_nor_the_delivery() -> None:
+    iop = _event(T.IOP)
+    assert _problem(_record, [], T.IOP, False) is P.WRONG_PLACE
+    assert _problem(_record, [iop], T.IOD, False) is P.WRONG_PLACE
+    _record([iop], T.UNLOAD, False)
+    _record([iop], T.LOAD, False)
+
+
+def test_a_delivery_is_not_before_the_pickup() -> None:
+    assert _problem(_record, [_event(T.IOP, minutes=1)], T.IOD) is P.BEFORE_PREVIOUS
+
+
+def test_the_pickup_stays_while_the_goods_are_on_board() -> None:
+    iop, load = _event(T.IOP), _event(T.LOAD)
+    assert _problem(ensure_can_reverse, [iop, load], iop) is P.LATER_EXISTS
+    ensure_can_reverse([iop, load, _reverse(load)], iop)
+    ensure_can_reverse([iop, _event(T.LOAD, node_id=OTHER_NODE)], iop)
+    assert pickup_is_unrecorded([load], {NODE})
+    assert not pickup_is_unrecorded([load], {OTHER_NODE})
+    assert not pickup_is_unrecorded([load, iop], {NODE})
+
+
+def test_packages_are_counted_once() -> None:
+    first, second = _event(T.LOAD, 12), _event(T.LOAD, 8)
+    derived = _event(
+        T.LOAD, 20, source=HandlingSource.DERIVED, derived_from_ids=(first.id, second.id)
+    )
+    events = [first, second, derived, _event(T.UNLOAD, 18, node_id=OTHER_NODE)]
+    assert handled_packages(events, T.LOAD, NODE, TRIP, 20) == HandledPackages(20, True)
+    # two are missing at the delivery
+    assert handled_packages(events, T.UNLOAD, OTHER_NODE, TRIP, 20) == HandledPackages(18, False)
+    whole = [_event(T.LOAD)]
+    assert handled_packages(whole, T.LOAD, NODE, TRIP, 20) == HandledPackages(20, True)
+    assert handled_packages(whole, T.LOAD, NODE, TRIP, None) == HandledPackages(None, True)
+    assert handled_packages([], T.LOAD, NODE, TRIP, 20) == HandledPackages(0, False)
+    with pytest.raises(ValueError):
+        handled_packages(events, T.IOP, NODE, TRIP, 20)
 
 
 def test_unloading_at_a_terminal_is_no_delivery() -> None:

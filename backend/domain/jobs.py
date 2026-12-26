@@ -63,7 +63,7 @@ def lock_price(
     day: date,
     agreed: Decimal | None,
     *,
-    execution_held: bool = False,
+    execution_held: bool,
 ) -> LockedPrice:
     """The price of a Job confirmed (or given a new carrier) on `day`.
 

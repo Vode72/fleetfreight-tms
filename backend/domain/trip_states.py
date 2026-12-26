@@ -58,6 +58,7 @@ class PlanningBlocked(ValueError):
 class CancellationBlock(StrEnum):
     LEG_REALISED = "leg_realised"
     JOB_IN_PROGRESS = "job_in_progress"
+    HANDLED = "handled"  # goods are loaded, also into a trailer waiting without a tractor
 
 
 class CancellationBlocked(ValueError):
@@ -140,15 +141,19 @@ def plan(current: TripStatus, blocks: Sequence[PlanningBlock]) -> TripStatus:
     return target
 
 
-def cancel(current: TripStatus, *, leg_realised: bool, job_in_progress: bool) -> TripStatus:
+def cancel(
+    current: TripStatus, *, leg_realised: bool, job_in_progress: bool, handled: bool
+) -> TripStatus:
     """D50: only before execution. `job_in_progress` concerns a Job under way on this trip, the
-    transfer legs at its start included (D17)."""
+    transfer legs at its start included (D17); `handled` is an event in force on the trip
+    (`domain.handling.effective_events`)."""
     target = transition(current, TripStatus.CANCELLED)
     blocks = [
         block
         for block, found in (
             (CancellationBlock.LEG_REALISED, leg_realised),
             (CancellationBlock.JOB_IN_PROGRESS, job_in_progress),
+            (CancellationBlock.HANDLED, handled),
         )
         if found
     ]

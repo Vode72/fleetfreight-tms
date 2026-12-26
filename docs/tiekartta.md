@@ -75,6 +75,10 @@ Ylin rivi, jonka tila ei ole Tehty, on seuraava työ. Tilat: Jonossa · Työn al
 
 | # | Asia | Milloin tarvitaan |
 |---|---|---|
+| D77, D120 | Onko puuttuva aikavaraus pakollinen tarkistus (nyt kyllä: OPEN menee kokonaistilassa RISKin edelle) vai huomio, joka muuttuu RISKiksi alle 24 h ennen (kuten lautan varausnumero, D147; ff-logistiikan suositus) | Ennen 2C-2b:tä |
+| D120 | Varauksen siirto: saako vanha aika pysyä voimassa, kunnes uusi on vahvistettu (nyt Nodella on yksi voimassa oleva rivi, joten vanha perutaan ensin) | Ennen 2C-2b:tä |
+| D119 | Kuka saa antaa tripin vastuun toiselle henkilölle: jokainen suunnittelija (nyt) vai vain admin ("esimies") | Ennen 2C-2b:tä |
+| D71, D99 | Noden pysäköintipaikka ja lämpökentät, kun Nodessa on kaksi kärryä tai kärryssä kaksi lämpötilaa: kentät kärryittäin ja lohkoittain (ff-logistiikan suositus) vai yksi sarja Nodelle (nyt) | Ennen 2C-2c:tä |
 | D102 | Peruutusmaksun laskutus | Ennen tilakoneita |
 | D101 | Karttanäkymä Ordereille ja Tripeille | Ennen vaihetta 4 |
 | D115 | Käyttöliittymätarkennukset yhtenä päätöksenä (ideapankin D115-merkinnät) | Ennen vaihetta 4 |

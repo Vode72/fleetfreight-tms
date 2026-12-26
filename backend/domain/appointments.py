@@ -145,6 +145,12 @@ def check_delivery_time(
     handling_duration: timedelta | None = None,
 ) -> TimeCheckResult:
     """The order's delivery time judged with the booked slot (D82 as refined on 25.12.2026)."""
+    if (
+        planned_handling is not None
+        and _aware(planned_handling, "planned_handling").timestamp()
+        < _aware(arrival, "arrival").timestamp()
+    ):
+        raise ValueError("handling cannot start before the arrival")
     start = planned_handling
     if booked is not None:
         start = handling_start(arrival, booked, planned_handling)
