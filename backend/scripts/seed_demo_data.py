@@ -2384,6 +2384,8 @@ EQUIPMENT_QUALIFICATIONS: tuple[_EquipSpec, ...] = (
     ("reefer_unit", "DEMO-TRL-013", _ET.REEFER_SERVICE, None, -275, 90),
     ("reefer_unit", "DEMO-BOD-002", _ET.REEFER_SERVICE, None, -215, 150),
     ("load_unit", "DEMO-TRL-007", _ET.GDP_TEMPERATURE_MAPPING, None, -64, 300),
+    # The short thermo truck too: pickups and deliveries of GDP goods (Toni 23.12.2026).
+    ("load_unit", "DEMO-BOD-002", _ET.GDP_TEMPERATURE_MAPPING, None, -120, 245),
     ("load_unit", "DEMO-BOD-001", _ET.TAIL_LIFT_INSPECTION, None, -214, 150),
 )
 EXPIRED_INSPECTION = "DEMO-TRL-001"  # inspection ended 12 days ago and is not renewed

@@ -18,6 +18,7 @@ ORDER_CLEANUP = "orders, audit_log, holds, order_code_counters, customers"
 @pytest.fixture(autouse=True)
 def _no_order_data(test_engine: Engine) -> None:
     _clean_order_data(test_engine)
+    _clean_trips(test_engine)  # the trip downgrade refuses its own data the same way
 
 
 def _config(engine: Engine) -> Config:
@@ -1364,3 +1365,96 @@ def test_the_contact_log_downgrade_is_refused_with_its_rows(test_engine: Engine)
     finally:
         command.upgrade(cfg, "head")
         _clean_order_data(test_engine)
+
+
+TRIP_TABLES = {
+    "trip_code_counters",
+    "round_trips",
+    "trips",
+    "jobs",
+    "job_drivers",
+    "nodes",
+    "legs",
+    "leg_trips",
+    "order_nodes",
+}
+BEFORE_TRIPS = "e6c13b8a5f27"
+
+
+def _clean_trips(engine: Engine) -> None:
+    with engine.begin() as conn:
+        truncate(conn, ", ".join(sorted(TRIP_TABLES)))
+
+
+def test_trips_migration_creates_and_removes_tables_and_triggers(test_engine: Engine) -> None:
+    cfg = _config(test_engine)
+    command.upgrade(cfg, "head")
+    _clean_trips(test_engine)
+    insp = inspect(test_engine)
+    assert set(insp.get_table_names()) >= TRIP_TABLES
+    # every foreign key to a business table is covered by an index (the user columns are not)
+    for table in TRIP_TABLES:
+        covered = {i["column_names"][0] for i in insp.get_indexes(table)} | {
+            u["column_names"][0] for u in insp.get_unique_constraints(table)
+        }
+        covered |= set(insp.get_pk_constraint(table)["constrained_columns"][:1])
+        for fk in insp.get_foreign_keys(table):
+            if fk["referred_table"] != "users":
+                assert fk["constrained_columns"][0] in covered, (table, fk["name"])
+
+    with test_engine.begin() as conn:  # a draft trip goes with the tables
+        conn.execute(text("INSERT INTO trips DEFAULT VALUES"))
+    command.downgrade(cfg, BEFORE_TRIPS)
+    assert not TRIP_TABLES & set(inspect(test_engine).get_table_names())
+    with test_engine.connect() as conn:
+        left = conn.execute(
+            text(
+                "SELECT count(*) FROM pg_proc WHERE proname IN ('trips_immutable',"
+                " 'trips_delete_guard', 'trips_no_truncate', 'nodes_delete_guard',"
+                " 'nodes_realised_guard',"
+                " 'nodes_no_truncate', 'legs_no_truncate', 'leg_trips_no_truncate',"
+                " 'legs_realised_guard', 'leg_trips_realised_guard',"
+                " 'trip_code_counters_grow_only')"
+            )
+        ).scalar()
+    assert left == 0
+    command.upgrade(cfg, "head")  # leave the shared test database migrated
+    assert set(inspect(test_engine).get_table_names()) >= TRIP_TABLES
+
+
+@pytest.mark.parametrize(
+    ("sql", "message"),
+    [
+        ("INSERT INTO trips (status) VALUES ('planned')", "trips beyond a draft exist"),
+        (
+            "INSERT INTO nodes (node_type, actual_arrival_at) VALUES ('loading', now())",
+            "realised nodes exist",
+        ),
+        (
+            "WITH n AS (INSERT INTO nodes (node_type) VALUES ('loading'), ('unloading')"
+            " RETURNING id, node_type) INSERT INTO legs (from_node_id, to_node_id, actual_km)"
+            " SELECT a.id, b.id, 80 FROM n a, n b"
+            " WHERE a.node_type = 'loading' AND b.node_type = 'unloading'",
+            "realised legs exist",
+        ),
+        (
+            "INSERT INTO jobs (status, price_locked_at, locked_marker)"
+            " VALUES ('cancelled', now(), 'own')",
+            "confirmed jobs exist",
+        ),
+    ],
+)
+def test_the_trips_downgrade_is_refused_with_plans_or_realised_data(
+    test_engine: Engine, sql: str, message: str
+) -> None:
+    cfg = _config(test_engine)
+    command.upgrade(cfg, "head")
+    _clean_trips(test_engine)
+    with test_engine.begin() as conn:
+        conn.execute(text(sql))
+    try:
+        with pytest.raises(DBAPIError, match=message):
+            command.downgrade(cfg, BEFORE_TRIPS)
+        assert set(inspect(test_engine).get_table_names()) >= TRIP_TABLES
+    finally:
+        _clean_trips(test_engine)
