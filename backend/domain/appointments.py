@@ -2,12 +2,13 @@
 
 A booking is an agreement a person made with the loading or unloading place, so its state is
 stored (`node_appointments`): requested, then booked, or cancelled with a reason. A Node has at
-most one booking in force. Moving a booking cancels the old row and makes a new one, so the
-history stays. Whether a booking is needed is the place's own setting (`booking_required`).
+most one booked slot. Moving it is a new row that replaces the old one: the old slot stays in
+force until the new one is confirmed, and is then cancelled with a reason. Whether a booking is
+needed is the place's own setting (`booking_required`).
 
-Plan Check (D77, D82 and D120 as refined on 25.12.2026):
-- a needed booking is missing: OPEN, and RISK less than 24 hours before the arrival. A requested
-  slot is not a booking yet;
+Plan Check (D77, D82 and D120 as refined on 25. and 27.12.2026):
+- a needed booking is missing: a note (OPEN, not mandatory), and RISK less than 24 hours before
+  the arrival. A requested slot is not a booking yet;
 - arriving before the booked slot is OK: the vehicle waits, and handling starts when the slot
   starts. The order's FIX or TERMIN time is compared with that start;
 - arriving after the booked slot is a RISK;
@@ -16,6 +17,8 @@ Plan Check (D77, D82 and D120 as refined on 25.12.2026):
 The booking and the order's delivery time are judged side by side and the stricter one wins.
 """
 
+import uuid
+from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from enum import StrEnum
@@ -65,6 +68,51 @@ def transition(current: AppointmentStatus, target: AppointmentStatus) -> Appoint
     return target
 
 
+@dataclass(frozen=True)
+class Appointment:
+    """The part of a `node_appointments` row the rules read; all rows of one Node."""
+
+    id: uuid.UUID
+    status: AppointmentStatus
+    replaces_id: uuid.UUID | None = None
+
+
+class AppointmentProblem(StrEnum):
+    REQUEST_OPEN = "request_open"  # confirm or cancel the open request first
+    BOOKING_IN_FORCE = "booking_in_force"  # the new row must replace the booked one
+    REPLACES_UNKNOWN = "replaces_unknown"  # not a booking of this Node
+
+
+class AppointmentNotAllowed(ValueError):
+    code = "appointment_not_allowed"
+
+    def __init__(self, problem: AppointmentProblem) -> None:
+        super().__init__(f"the appointment cannot be added: {problem.value}")
+        self.problem = problem
+
+
+def in_force(appointments: Sequence[Appointment]) -> Appointment | None:
+    """The booked slot that binds the driver, also while a new one is being asked for. When a row
+    that replaces it is booked, this is the one to cancel first, with a reason."""
+    return next((a for a in appointments if a.status is AppointmentStatus.BOOKED), None)
+
+
+def ensure_can_add(
+    appointments: Sequence[Appointment],
+    replaces_id: uuid.UUID | None,
+    status: AppointmentStatus = AppointmentStatus.REQUESTED,
+) -> None:
+    """Raise AppointmentNotAllowed when a new row does not fit. A slot booked at once needs the old
+    one cancelled first, in the same transaction; a request stands beside it."""
+    if any(a.status is AppointmentStatus.REQUESTED for a in appointments):
+        raise AppointmentNotAllowed(AppointmentProblem.REQUEST_OPEN)
+    if replaces_id is not None and replaces_id not in {a.id for a in appointments}:
+        raise AppointmentNotAllowed(AppointmentProblem.REPLACES_UNKNOWN)
+    booked = in_force(appointments)
+    if booked is not None and (booked.id != replaces_id or status is AppointmentStatus.BOOKED):
+        raise AppointmentNotAllowed(AppointmentProblem.BOOKING_IN_FORCE)
+
+
 def _aware(value: datetime, name: str) -> datetime:
     if value.tzinfo is None or value.utcoffset() is None:
         raise ValueError(f"{name} must be timezone-aware")
@@ -95,6 +143,8 @@ class BookingCheck:
     level: CheckLevel
     reason: BookingReason
     wait: timedelta | None = None
+    # False: shown as a note, does not set the trip's level (D77).
+    mandatory: bool = True
 
 
 def check_booking(
@@ -112,7 +162,7 @@ def check_booking(
             MISSING_BOOKING_RISK.total_seconds()
         ):
             return BookingCheck(CheckLevel.RISK, BookingReason.BOOKING_MISSING_SOON)
-        return BookingCheck(CheckLevel.OPEN, BookingReason.BOOKING_MISSING)
+        return BookingCheck(CheckLevel.OPEN, BookingReason.BOOKING_MISSING, mandatory=False)
     if arrival is None:
         return BookingCheck(CheckLevel.OK, BookingReason.BOOKED)
     if arrival.timestamp() > booked.end.timestamp():
@@ -188,9 +238,11 @@ _STRICTNESS = (CheckLevel.BLOCKED, CheckLevel.OPEN, CheckLevel.RISK, CheckLevel.
 
 
 def combined_level(booking: BookingCheck | None, delivery: TimeCheckResult | None) -> CheckLevel:
-    """The stricter of the two (D82). A delivery time still to be agreed is OPEN but not
-    mandatory: it is shown as a note and does not hide a risk (D77)."""
-    levels = [booking.level] if booking is not None else []
+    """The stricter of the two (D82). A missing booking and a delivery time still to be agreed are
+    OPEN but not mandatory: they are shown as notes and do not set the level (D77, D120)."""
+    levels: list[CheckLevel] = []
+    if booking is not None and (booking.mandatory or booking.level is not CheckLevel.OPEN):
+        levels.append(booking.level)
     if delivery is not None and (delivery.mandatory or delivery.level is not CheckLevel.OPEN):
         levels.append(delivery.level)
     return min(levels, key=_STRICTNESS.index, default=CheckLevel.OK)

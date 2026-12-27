@@ -1384,6 +1384,8 @@ TRIP_TABLES = {
 BEFORE_TRIPS = "e6c13b8a5f27"
 EVENT_TABLES = {"handling_events", "trip_responsibilities", "node_appointments"}
 BEFORE_EVENTS = "2c8288fbd26c"
+TRAILER_TABLES = {"node_trips", "node_trip_temperatures"}
+BEFORE_TRAILERS = "a40171232e09"
 
 
 def _clean_trips(engine: Engine) -> None:
@@ -1398,7 +1400,7 @@ def test_trips_migration_creates_and_removes_tables_and_triggers(test_engine: En
     insp = inspect(test_engine)
     assert set(insp.get_table_names()) >= TRIP_TABLES
     # every foreign key to a business table is covered by an index (the user columns are not)
-    for table in TRIP_TABLES | EVENT_TABLES:
+    for table in TRIP_TABLES | EVENT_TABLES | TRAILER_TABLES:
         covered = {i["column_names"][0] for i in insp.get_indexes(table)} | {
             u["column_names"][0] for u in insp.get_unique_constraints(table)
         }
@@ -1532,7 +1534,7 @@ def test_events_migration_splits_the_tail_lift_and_goes_back(test_engine: Engine
             "holds on trips or jobs exist",
         ),
         (
-            "INSERT INTO nodes (node_type, parking_spot) SELECT 'loading', 'Row 1'"
+            "INSERT INTO nodes (node_type, notice_channel) SELECT 'loading', 'call'"
             " WHERE CAST(:u AS uuid) IS NOT NULL",
             "node instructions exist",
         ),
@@ -1567,3 +1569,58 @@ def test_the_events_downgrade_is_refused_with_their_data(
     finally:
         with test_engine.begin() as conn:
             truncate(conn, "holds, trips, nodes, locations, customers, orders")
+
+
+def test_trailer_migration_creates_and_removes_tables(test_engine: Engine) -> None:
+    cfg = _config(test_engine)
+    command.upgrade(cfg, "head")
+    _clean_trips(test_engine)
+    assert set(inspect(test_engine).get_table_names()) >= TRAILER_TABLES
+    command.downgrade(cfg, BEFORE_TRAILERS)
+    assert not TRAILER_TABLES & set(inspect(test_engine).get_table_names())
+    assert "node_appointments_insert_guard" not in _functions(test_engine)
+    # a value on the Node does not tell its trailer: it is not guessed
+    with test_engine.begin() as conn:
+        conn.execute(
+            text("INSERT INTO nodes (node_type, parking_spot) VALUES ('loading', 'Row 1')")
+        )
+    try:
+        with pytest.raises(DBAPIError, match="node instructions without a trailer exist"):
+            command.upgrade(cfg, "head")
+    finally:
+        _clean_trips(test_engine)
+        command.upgrade(cfg, "head")
+
+
+@pytest.mark.parametrize(
+    ("sql", "message"),
+    [
+        (
+            "WITH t AS (INSERT INTO trips DEFAULT VALUES RETURNING id),"
+            " n AS (INSERT INTO nodes (node_type) VALUES ('loading') RETURNING id)"
+            " INSERT INTO node_trips (node_id, trip_id) SELECT n.id, t.id FROM n, t",
+            "trailer instructions exist",
+        ),
+        (
+            "SET LOCAL session_replication_role = replica;"
+            " INSERT INTO node_appointments (node_id, channel, created_by, replaces_id) VALUES"
+            " (gen_random_uuid(), 'phone', gen_random_uuid(), gen_random_uuid())",
+            "moved bookings exist",
+        ),
+    ],
+)
+def test_the_trailer_downgrade_is_refused_with_its_data(
+    test_engine: Engine, sql: str, message: str
+) -> None:
+    cfg = _config(test_engine)
+    command.upgrade(cfg, "head")
+    _clean_trips(test_engine)
+    with test_engine.begin() as conn:
+        for statement in sql.split(";"):
+            conn.execute(text(statement))
+    try:
+        with pytest.raises(DBAPIError, match=message):
+            command.downgrade(cfg, BEFORE_TRAILERS)
+        assert set(inspect(test_engine).get_table_names()) >= TRAILER_TABLES
+    finally:
+        _clean_trips(test_engine)

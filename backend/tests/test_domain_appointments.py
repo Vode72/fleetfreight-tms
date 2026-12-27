@@ -1,11 +1,15 @@
 """Booked slots at a Node, judged with the order's delivery time (D82, D120)."""
 
+import uuid
 from datetime import UTC, date, datetime, time, timedelta
 from zoneinfo import ZoneInfo
 
 import pytest
 
 from domain.appointments import (
+    Appointment,
+    AppointmentNotAllowed,
+    AppointmentProblem,
     AppointmentStatus,
     BookingCheck,
     BookingReason,
@@ -15,7 +19,9 @@ from domain.appointments import (
     check_booking,
     check_delivery_time,
     combined_level,
+    ensure_can_add,
     handling_start,
+    in_force,
     slot_problem,
     transition,
 )
@@ -54,6 +60,31 @@ def test_the_states_of_a_booking() -> None:
         Slot(datetime(2026, 12, 14, 10), _at(11))
 
 
+def test_a_moved_booking_stays_until_the_new_one_is_confirmed() -> None:
+    old = Appointment(uuid.uuid4(), S.BOOKED)
+    gone = Appointment(uuid.uuid4(), S.CANCELLED)
+    ensure_can_add([], None)
+    ensure_can_add([old, gone], old.id)
+    ensure_can_add([gone], gone.id)
+    wish = Appointment(uuid.uuid4(), S.REQUESTED, replaces_id=old.id)
+    assert in_force([gone, wish, old]) is old
+    assert in_force([gone, wish]) is None
+    P = AppointmentProblem
+    for rows, replaces, problem in (
+        ([old], None, P.BOOKING_IN_FORCE),
+        ([old, gone], gone.id, P.BOOKING_IN_FORCE),
+        ([old, wish], old.id, P.REQUEST_OPEN),
+        ([gone], uuid.uuid4(), P.REPLACES_UNKNOWN),
+    ):
+        with pytest.raises(AppointmentNotAllowed) as error:
+            ensure_can_add(rows, replaces)
+        assert error.value.problem is problem
+    # booked at once: the old one is cancelled first
+    with pytest.raises(AppointmentNotAllowed):
+        ensure_can_add([old], old.id, S.BOOKED)
+    ensure_can_add([gone], gone.id, S.BOOKED)
+
+
 def _booking(
     booked: Slot | None, arrival: datetime | None, required: bool = True, now: datetime = NOW
 ) -> BookingCheck | None:
@@ -62,9 +93,11 @@ def _booking(
 
 def test_a_needed_booking_that_is_missing() -> None:
     assert _booking(None, _at(9), required=False) is None
-    assert _booking(None, None) == BookingCheck(L.OPEN, BookingReason.BOOKING_MISSING)
+    assert _booking(None, None) == BookingCheck(
+        L.OPEN, BookingReason.BOOKING_MISSING, mandatory=False
+    )
     assert _booking(None, _at(9), now=_at(9, day=13)) == BookingCheck(
-        L.OPEN, BookingReason.BOOKING_MISSING
+        L.OPEN, BookingReason.BOOKING_MISSING, mandatory=False
     )
     assert _booking(None, _at(9), now=_at(9, 1, day=13)) == BookingCheck(
         L.RISK, BookingReason.BOOKING_MISSING_SOON
@@ -122,7 +155,8 @@ def test_fix_keeps_its_day_whatever_is_booked() -> None:
 
 
 def test_the_stricter_result_wins() -> None:
-    missing = BookingCheck(L.OPEN, BookingReason.BOOKING_MISSING)
+    missing = check_booking(booking_required=True, booked=None, arrival=None, now=_at(8))
+    assert missing is not None and missing.level is L.OPEN and not missing.mandatory
     late = BookingCheck(L.RISK, BookingReason.AFTER_SLOT)
     wrong_day = check_delivery_time(DeliveryTime.fix(DAY), _at(8, day=15), BERLIN, None)
     agreed_later = check_delivery_time(
@@ -132,7 +166,10 @@ def test_the_stricter_result_wins() -> None:
     assert combined_level(missing, wrong_day) is L.BLOCKED
     # a time still to be agreed is a note, it does not hide the risk
     assert combined_level(late, agreed_later) is L.RISK
-    assert combined_level(missing, None) is L.OPEN
+    # nor does a missing booking set the level (Toni 27.12.2026)
+    assert combined_level(missing, None) is L.OK
+    delivery_late = check_delivery_time(_termin(8), _at(9), BERLIN, None)
+    assert combined_level(missing, delivery_late) is L.RISK
     assert combined_level(None, None) is L.OK
 
 

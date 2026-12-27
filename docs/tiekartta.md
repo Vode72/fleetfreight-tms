@@ -52,6 +52,7 @@ Ylin rivi, jonka tila ei ole Tehty, on seuraava työ. Tilat: Jonossa · Työn al
 | 1 | Tilaajan ensisijainen yhteyshenkilö valmiiksi orderille ja lautan tarkennukset dokumentteihin | D147, D149, D150 | Tehty (#82) |
 | 2a | **2C-2a-1** Runko: tripit, round tripit, Jobit, Nodet ja legit, tilaketjut, ajotyypit ja km, orderin tila tripeistä | D13, D55, D71, D78, D133, D134, D146, D151 | Tehty |
 | 2b | **2C-2a-2** Tapahtumat, vastuuhenkilö, aikavaraukset, estot tripille ja Jobille, Noden ohjekentät, perälauta noudolle ja toimitukselle, "ilmoita ennen toimitusta", kutsumanimi | D82, D99, D117–D120, D151, I110; `vaihe-2.md` | Tehty |
+| 2b+ | **2C-2a-2:n täydennys** Varauksen siirto niin, että vanha pysyy voimassa; pysäköintipaikka ja lämpökentät kärryittäin ja lohkoittain; vastuun antaminen toiselle | D71, D77, D99, D119, D120 | Tehty |
 | 2c | **2C-2a-3** Korjaustila ja tripin versiot, vetäjän ja kärryn ketju kiinnityksineen, Kuljetuksessa-orderin muokkausrajat, orderin jako | D22, D97, D138, D144, D151; `vaihe-2.md` | Jonossa |
 | 2d | **2C-2a-4** Lautta tripillä: varaukset, uusi closing, sataman noutoviive, viisi varoitusta, lokin kohteet | D97, D147, D152; `vaihe-2.md` | Jonossa |
 | 3 | **2C-2b** API ja ohut trippinäkymä: tripilista, orderin ja vetäjän kytkentä painikkeella, Nodet, korjaus, varoitukset, valinta kun käynnissä olevan tripin ainoa order perutaan | D50, D54, D97, D100, D144, D147, I6, I107, I109 | Jonossa |
@@ -75,10 +76,9 @@ Ylin rivi, jonka tila ei ole Tehty, on seuraava työ. Tilat: Jonossa · Työn al
 
 | # | Asia | Milloin tarvitaan |
 |---|---|---|
-| D77, D120 | Onko puuttuva aikavaraus pakollinen tarkistus (nyt kyllä: OPEN menee kokonaistilassa RISKin edelle) vai huomio, joka muuttuu RISKiksi alle 24 h ennen (kuten lautan varausnumero, D147; ff-logistiikan suositus) | Ennen 2C-2b:tä |
-| D120 | Varauksen siirto: saako vanha aika pysyä voimassa, kunnes uusi on vahvistettu (nyt Nodella on yksi voimassa oleva rivi, joten vanha perutaan ensin) | Ennen 2C-2b:tä |
-| D119 | Kuka saa antaa tripin vastuun toiselle henkilölle: jokainen suunnittelija (nyt) vai vain admin ("esimies") | Ennen 2C-2b:tä |
-| D71, D99 | Noden pysäköintipaikka ja lämpökentät, kun Nodessa on kaksi kärryä tai kärryssä kaksi lämpötilaa: kentät kärryittäin ja lohkoittain (ff-logistiikan suositus) vai yksi sarja Nodelle (nyt) | Ennen 2C-2c:tä |
+| D71, D99 | Siirretäänkö myös sähköön kytkentä, sinetöinti ja live / drop kärryittäin (ff-logistiikan suositus: kyllä; nyt koko Nodella, joten ei näy, kumpi kärry kytketään) | Ennen 2C-2b:tä |
+| D120 | Varauksen perumiselle syykoodi (siirretty, paikka perui, paikka hylkäsi, ei enää tarvita) vapaan tekstin lisäksi (ff-logistiikan suositus: kyllä; näkyy, kenestä odotus tai myöhästyminen johtuu) | Ennen 2C-2b:tä |
+| D120 | Riittääkö yksi vahvistettu varaus per Node, vai voiko yhdistelmän kahdella kärryllä olla omat laituriajat (suositus v1: yksi riittää; kaksi aikaa = kaksi peräkkäistä Nodea) | Ennen 2C-2b:tä |
 | D102 | Peruutusmaksun laskutus | Ennen tilakoneita |
 | D101 | Karttanäkymä Ordereille ja Tripeille | Ennen vaihetta 4 |
 | D115 | Käyttöliittymätarkennukset yhtenä päätöksenä (ideapankin D115-merkinnät) | Ennen vaihetta 4 |

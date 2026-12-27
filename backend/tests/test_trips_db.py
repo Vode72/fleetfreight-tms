@@ -20,6 +20,8 @@ from db.models import (
     LegTrip,
     Node,
     NodeAppointment,
+    NodeTrip,
+    NodeTripTemperature,
     OrderNode,
     RoundTrip,
     Trip,
@@ -62,8 +64,12 @@ EVENTS_MIGRATION = (
     Path(__file__).parents[1]
     / "migrations/versions/a40171232e09_events_responsibilities_and_appointments.py"
 )
+TRAILER_MIGRATION = (
+    Path(__file__).parents[1]
+    / "migrations/versions/2398f959a9e6_node_instructions_per_trailer_and_moved_.py"
+)
 MODELS = (TripCodeCounter, RoundTrip, Trip, Job, JobDriver, Node, Leg, LegTrip, OrderNode)
-EVENT_MODELS = (HandlingEvent, TripResponsibility, NodeAppointment)
+EVENT_MODELS = (HandlingEvent, TripResponsibility, NodeAppointment, NodeTrip, NodeTripTemperature)
 NOW = datetime(2026, 12, 14, 8, tzinfo=UTC)
 
 
@@ -108,7 +114,9 @@ def test_check_lists_match_the_domain(
 
 
 def test_every_check_is_written_out_in_the_migration() -> None:
-    texts = [m.read_text(encoding="utf-8") for m in (MIGRATION, EVENTS_MIGRATION)]
+    texts = [
+        m.read_text(encoding="utf-8") for m in (MIGRATION, EVENTS_MIGRATION, TRAILER_MIGRATION)
+    ]
     migration = re.sub(r'"\s*"', "", "\n".join(texts))
     for model in MODELS + EVENT_MODELS:
         for name, sql in _checks(model).items():

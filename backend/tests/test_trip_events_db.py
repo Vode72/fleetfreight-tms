@@ -1,5 +1,6 @@
 """Events, responsibilities, bookings, holds and emptied actual values (2C-2a-2)."""
 
+import threading
 import uuid
 from collections.abc import Callable
 from datetime import UTC, datetime
@@ -193,7 +194,6 @@ CANCEL = (
 def test_a_booking_is_moved_by_a_new_one(test_engine: Engine, user: uuid.UUID) -> None:
     node = _node(test_engine)
     booking = _book(test_engine, node, user)
-    _violates("uq_node_appointments_in_force", _book, test_engine, node, user)
     _violates(
         "ck_node_appointments_booked",
         _run,
@@ -221,6 +221,87 @@ def test_a_booking_is_moved_by_a_new_one(test_engine: Engine, user: uuid.UUID) -
     _book(test_engine, node, user, **SLOT, status="booked", booking_ref="DEMO-4")
 
 
+def test_the_old_booking_stays_until_the_new_one_is_confirmed(
+    test_engine: Engine, user: uuid.UUID
+) -> None:
+    node = _node(test_engine)
+    booked = {**SLOT, "status": "booked"}
+    old = _book(test_engine, node, user, **booked, booking_ref="DEMO-1")
+    replaces = "a new request replaces the booking"
+    for wrong in ({}, booked | {"booking_ref": "DEMO-2"}):
+        with pytest.raises(Exception, match=replaces):
+            _book(test_engine, node, user, **wrong)
+    with pytest.raises(Exception, match="a booking of the same node"):
+        _book(test_engine, _node(test_engine), user, replaces_id=old)
+    _violates(
+        "uq_node_appointments_booked",
+        _book,
+        test_engine,
+        node,
+        user,
+        **booked,
+        booking_ref="DEMO-2",
+        replaces_id=old,
+    )
+    new = _book(test_engine, node, user, replaces_id=old)
+    with pytest.raises(Exception, match="has an open request"):
+        _book(test_engine, node, user, replaces_id=old)
+    _refused(test_engine, "making a new one", "UPDATE node_appointments SET replaces_id = NULL")
+
+    confirm = (
+        "UPDATE node_appointments SET status = 'booked', booking_ref = 'DEMO-2',"
+        " slot_start = :a, slot_end = :b WHERE id = :i"
+    )
+    values = {"a": SLOT["slot_start"], "b": SLOT["slot_end"], "i": new}
+    _violates("uq_node_appointments_booked", _run, test_engine, confirm, **values)
+    with test_engine.begin() as conn:
+        conn.execute(text(CANCEL), {"i": old})
+        conn.execute(text(confirm), values)
+        rows = conn.execute(
+            text("SELECT id, status, replaces_id, cancel_reason FROM node_appointments")
+        ).all()
+    assert {tuple(r) for r in rows} == {
+        (old, "cancelled", None, "Demo: moved"),
+        (new, "booked", old, None),
+    }
+
+
+def test_a_place_that_refuses_the_move_leaves_the_old_booking(
+    test_engine: Engine, user: uuid.UUID
+) -> None:
+    node = _node(test_engine)
+    old = _book(test_engine, node, user, **SLOT, status="booked", booking_ref="DEMO-1")
+    _run(test_engine, CANCEL, i=_book(test_engine, node, user, replaces_id=old))
+    _book(test_engine, node, user, replaces_id=old)  # another time is asked for
+
+
+def test_two_bookings_of_one_node_wait_for_each_other(test_engine: Engine, user: uuid.UUID) -> None:
+    """No partial index stops a booked row and an unrelated request: the lock on the Node does."""
+    node = _node(test_engine)
+    errors: list[Exception] = []
+
+    def request() -> None:
+        try:
+            _book(test_engine, node, user)
+        except Exception as error:
+            errors.append(error)
+
+    thread = threading.Thread(target=request)
+    with test_engine.begin() as conn:
+        conn.execute(
+            text(
+                "INSERT INTO node_appointments (node_id, channel, created_by, status, booking_ref,"
+                " slot_start, slot_end) VALUES (:n, 'portal', :u, 'booked', 'DEMO-1', :a, :b)"
+            ),
+            {"n": node, "u": user, "a": SLOT["slot_start"], "b": SLOT["slot_end"]},
+        )
+        thread.start()
+        thread.join(timeout=0.5)
+        assert thread.is_alive()  # waits for this transaction
+    thread.join(timeout=10)
+    assert len(errors) == 1 and "a new request replaces the booking" in str(errors[0])
+
+
 def test_booking_rejections(test_engine: Engine, user: uuid.UUID) -> None:
     node = _node(test_engine)
     for constraint, values in (
@@ -237,14 +318,62 @@ def test_booking_rejections(test_engine: Engine, user: uuid.UUID) -> None:
 
 
 def test_node_instructions(test_engine: Engine) -> None:
-    _node(
-        test_engine, parking_spot="Row 12", cooling_unit_on=True, temp_setpoint_c="-18.0",
-        loading_temp_max_c="-15.0", notice_channel="call", notice_when="1 h before",
-    )  # fmt: skip
+    _node(test_engine, notice_channel="call", notice_when="1 h before")
     _violates("ck_nodes_notice_channel", _node, test_engine, notice_channel="fax")
     _violates("ck_nodes_notice_channel_given", _node, test_engine, notice_when="1 h before")
-    _violates("ck_nodes_parking_spot_not_blank", _node, test_engine, parking_spot=" ")
     _violates("ck_locations_nickname_not_blank", _location, test_engine, nickname=" ")
+
+
+def _put(engine: Engine, table: str, **values: Any) -> None:
+    sql = f"INSERT INTO {table} ({', '.join(values)}) VALUES ({', '.join(f':{k}' for k in values)})"
+    _run(engine, sql, **values)
+
+
+def test_each_trailer_and_compartment_has_its_own_instructions(test_engine: Engine) -> None:
+    """Leave the empty one in row 3 and fetch the loaded one from spot 12: one stop, two trips."""
+    node = _node(test_engine)
+    empty, loaded = (_insert(test_engine, "trips", status="draft") for _ in range(2))
+    _put(test_engine, "node_trips", node_id=node, trip_id=empty, parking_spot="Row 3")
+    loaded_here = {"node_id": node, "trip_id": loaded}
+    _put(test_engine, "node_trips", **loaded_here, parking_spot="Spot 12", cooling_unit_on=True)
+    zones = "node_trip_temperatures"
+    for number, setpoint in ((1, "-20.0"), (2, "5.0")):
+        _put(
+            test_engine,
+            zones,
+            **loaded_here,
+            compartment_number=number,
+            temp_setpoint_c=setpoint,
+        )
+    third = {**loaded_here, "compartment_number": 3}
+    _violates("ck_node_trip_temperatures_given", _put, test_engine, zones, **third)
+    _violates(
+        "ck_node_trip_temperatures_compartment",
+        _put,
+        test_engine,
+        zones,
+        **{**third, "compartment_number": 0},
+        temp_setpoint_c="2.0",
+    )
+    _violates(
+        "fk_node_trip_temperatures_node_trip",
+        _put,
+        test_engine,
+        zones,
+        node_id=_node(test_engine),
+        trip_id=loaded,
+        compartment_number=1,
+        temp_setpoint_c="2.0",
+    )
+    _violates(
+        "ck_node_trips_parking_spot_not_blank",
+        _put,
+        test_engine,
+        "node_trips",
+        node_id=_node(test_engine),
+        trip_id=loaded,
+        parking_spot=" ",
+    )
 
 
 # --- actual values are emptied only with a reason in the change log
