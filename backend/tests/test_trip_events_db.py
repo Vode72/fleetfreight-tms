@@ -1,5 +1,6 @@
 """Events, responsibilities, bookings, holds and emptied actual values (2C-2a-2)."""
 
+import threading
 import uuid
 from collections.abc import Callable
 from datetime import UTC, datetime
@@ -272,6 +273,33 @@ def test_a_place_that_refuses_the_move_leaves_the_old_booking(
     old = _book(test_engine, node, user, **SLOT, status="booked", booking_ref="DEMO-1")
     _run(test_engine, CANCEL, i=_book(test_engine, node, user, replaces_id=old))
     _book(test_engine, node, user, replaces_id=old)  # another time is asked for
+
+
+def test_two_bookings_of_one_node_wait_for_each_other(test_engine: Engine, user: uuid.UUID) -> None:
+    """No partial index stops a booked row and an unrelated request: the lock on the Node does."""
+    node = _node(test_engine)
+    errors: list[Exception] = []
+
+    def request() -> None:
+        try:
+            _book(test_engine, node, user)
+        except Exception as error:
+            errors.append(error)
+
+    thread = threading.Thread(target=request)
+    with test_engine.begin() as conn:
+        conn.execute(
+            text(
+                "INSERT INTO node_appointments (node_id, channel, created_by, status, booking_ref,"
+                " slot_start, slot_end) VALUES (:n, 'portal', :u, 'booked', 'DEMO-1', :a, :b)"
+            ),
+            {"n": node, "u": user, "a": SLOT["slot_start"], "b": SLOT["slot_end"]},
+        )
+        thread.start()
+        thread.join(timeout=0.5)
+        assert thread.is_alive()  # waits for this transaction
+    thread.join(timeout=10)
+    assert len(errors) == 1 and "a new request replaces the booking" in str(errors[0])
 
 
 def test_booking_rejections(test_engine: Engine, user: uuid.UUID) -> None:

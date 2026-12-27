@@ -97,14 +97,19 @@ def in_force(appointments: Sequence[Appointment]) -> Appointment | None:
     return next((a for a in appointments if a.status is AppointmentStatus.BOOKED), None)
 
 
-def ensure_can_add(appointments: Sequence[Appointment], replaces_id: uuid.UUID | None) -> None:
-    """Raise AppointmentNotAllowed when a new request, or a slot booked at once, does not fit."""
+def ensure_can_add(
+    appointments: Sequence[Appointment],
+    replaces_id: uuid.UUID | None,
+    status: AppointmentStatus = AppointmentStatus.REQUESTED,
+) -> None:
+    """Raise AppointmentNotAllowed when a new row does not fit. A slot booked at once needs the old
+    one cancelled first, in the same transaction; a request stands beside it."""
     if any(a.status is AppointmentStatus.REQUESTED for a in appointments):
         raise AppointmentNotAllowed(AppointmentProblem.REQUEST_OPEN)
     if replaces_id is not None and replaces_id not in {a.id for a in appointments}:
         raise AppointmentNotAllowed(AppointmentProblem.REPLACES_UNKNOWN)
     booked = in_force(appointments)
-    if booked is not None and booked.id != replaces_id:
+    if booked is not None and (booked.id != replaces_id or status is AppointmentStatus.BOOKED):
         raise AppointmentNotAllowed(AppointmentProblem.BOOKING_IN_FORCE)
 
 
@@ -138,6 +143,8 @@ class BookingCheck:
     level: CheckLevel
     reason: BookingReason
     wait: timedelta | None = None
+    # False: shown as a note, does not set the trip's level (D77).
+    mandatory: bool = True
 
 
 def check_booking(
@@ -155,7 +162,7 @@ def check_booking(
             MISSING_BOOKING_RISK.total_seconds()
         ):
             return BookingCheck(CheckLevel.RISK, BookingReason.BOOKING_MISSING_SOON)
-        return BookingCheck(CheckLevel.OPEN, BookingReason.BOOKING_MISSING)
+        return BookingCheck(CheckLevel.OPEN, BookingReason.BOOKING_MISSING, mandatory=False)
     if arrival is None:
         return BookingCheck(CheckLevel.OK, BookingReason.BOOKED)
     if arrival.timestamp() > booked.end.timestamp():
@@ -234,7 +241,7 @@ def combined_level(booking: BookingCheck | None, delivery: TimeCheckResult | Non
     """The stricter of the two (D82). A missing booking and a delivery time still to be agreed are
     OPEN but not mandatory: they are shown as notes and do not set the level (D77, D120)."""
     levels: list[CheckLevel] = []
-    if booking is not None and booking.level is not CheckLevel.OPEN:
+    if booking is not None and (booking.mandatory or booking.level is not CheckLevel.OPEN):
         levels.append(booking.level)
     if delivery is not None and (delivery.mandatory or delivery.level is not CheckLevel.OPEN):
         levels.append(delivery.level)

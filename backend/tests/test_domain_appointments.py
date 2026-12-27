@@ -79,6 +79,10 @@ def test_a_moved_booking_stays_until_the_new_one_is_confirmed() -> None:
         with pytest.raises(AppointmentNotAllowed) as error:
             ensure_can_add(rows, replaces)
         assert error.value.problem is problem
+    # booked at once: the old one is cancelled first
+    with pytest.raises(AppointmentNotAllowed):
+        ensure_can_add([old], old.id, S.BOOKED)
+    ensure_can_add([gone], gone.id, S.BOOKED)
 
 
 def _booking(
@@ -89,9 +93,11 @@ def _booking(
 
 def test_a_needed_booking_that_is_missing() -> None:
     assert _booking(None, _at(9), required=False) is None
-    assert _booking(None, None) == BookingCheck(L.OPEN, BookingReason.BOOKING_MISSING)
+    assert _booking(None, None) == BookingCheck(
+        L.OPEN, BookingReason.BOOKING_MISSING, mandatory=False
+    )
     assert _booking(None, _at(9), now=_at(9, day=13)) == BookingCheck(
-        L.OPEN, BookingReason.BOOKING_MISSING
+        L.OPEN, BookingReason.BOOKING_MISSING, mandatory=False
     )
     assert _booking(None, _at(9), now=_at(9, 1, day=13)) == BookingCheck(
         L.RISK, BookingReason.BOOKING_MISSING_SOON
@@ -149,7 +155,8 @@ def test_fix_keeps_its_day_whatever_is_booked() -> None:
 
 
 def test_the_stricter_result_wins() -> None:
-    missing = BookingCheck(L.OPEN, BookingReason.BOOKING_MISSING)
+    missing = check_booking(booking_required=True, booked=None, arrival=None, now=_at(8))
+    assert missing is not None and missing.level is L.OPEN and not missing.mandatory
     late = BookingCheck(L.RISK, BookingReason.AFTER_SLOT)
     wrong_day = check_delivery_time(DeliveryTime.fix(DAY), _at(8, day=15), BERLIN, None)
     agreed_later = check_delivery_time(

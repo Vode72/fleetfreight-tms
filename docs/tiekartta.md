@@ -76,6 +76,9 @@ Ylin rivi, jonka tila ei ole Tehty, on seuraava työ. Tilat: Jonossa · Työn al
 
 | # | Asia | Milloin tarvitaan |
 |---|---|---|
+| D71, D99 | Siirretäänkö myös sähköön kytkentä, sinetöinti ja live / drop kärryittäin (ff-logistiikan suositus: kyllä; nyt koko Nodella, joten ei näy, kumpi kärry kytketään) | Ennen 2C-2b:tä |
+| D120 | Varauksen perumiselle syykoodi (siirretty, paikka perui, paikka hylkäsi, ei enää tarvita) vapaan tekstin lisäksi (ff-logistiikan suositus: kyllä; näkyy, kenestä odotus tai myöhästyminen johtuu) | Ennen 2C-2b:tä |
+| D120 | Riittääkö yksi vahvistettu varaus per Node, vai voiko yhdistelmän kahdella kärryllä olla omat laituriajat (suositus v1: yksi riittää; kaksi aikaa = kaksi peräkkäistä Nodea) | Ennen 2C-2b:tä |
 | D102 | Peruutusmaksun laskutus | Ennen tilakoneita |
 | D101 | Karttanäkymä Ordereille ja Tripeille | Ennen vaihetta 4 |
 | D115 | Käyttöliittymätarkennukset yhtenä päätöksenä (ideapankin D115-merkinnät) | Ennen vaihetta 4 |
