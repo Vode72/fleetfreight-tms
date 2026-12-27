@@ -13,21 +13,28 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, sessionmaker
 
 from db.models import (
+    HandlingEvent,
     Job,
     JobDriver,
     Leg,
     LegTrip,
     Node,
+    NodeAppointment,
     OrderNode,
     RoundTrip,
     Trip,
     TripCodeCounter,
+    TripResponsibility,
     in_list,
 )
 from db.trip_codes import allocate_trip_code
+from domain.appointments import AppointmentChannel, AppointmentStatus
 from domain.carrier_rates import CarrierMarker
+from domain.handling import HandlingEventType, HandlingSource
 from domain.job_states import JobStatus
 from domain.km_types import DriveType
+from domain.orders import PalletType
+from domain.responsibility import ResponsibilityEnd
 from domain.trip_states import CODE_STATES, NO_CODE_STATES, TripStatus
 from domain.trip_vocabulary import (
     HandlingMode,
@@ -35,6 +42,7 @@ from domain.trip_vocabulary import (
     LegPurpose,
     NodeActivity,
     NodeType,
+    NoticeChannel,
     OrderAction,
     RoundTripRole,
     RoundTripStatus,
@@ -50,7 +58,12 @@ pytestmark = pytest.mark.usefixtures("clean_registers")
 MIGRATION = (
     Path(__file__).parents[1] / "migrations/versions/2c8288fbd26c_trips_nodes_legs_and_jobs.py"
 )
+EVENTS_MIGRATION = (
+    Path(__file__).parents[1]
+    / "migrations/versions/a40171232e09_events_responsibilities_and_appointments.py"
+)
 MODELS = (TripCodeCounter, RoundTrip, Trip, Job, JobDriver, Node, Leg, LegTrip, OrderNode)
+EVENT_MODELS = (HandlingEvent, TripResponsibility, NodeAppointment)
 NOW = datetime(2026, 12, 14, 8, tzinfo=UTC)
 
 
@@ -72,6 +85,18 @@ NOW = datetime(2026, 12, 14, 8, tzinfo=UTC)
         (Leg, "ck_legs_drive_type_override", "drive_type_override", DriveType),
         (Leg, "ck_legs_planned_km_source", "planned_km_source", KmSource),
         (OrderNode, "ck_order_nodes_action", "action", OrderAction),
+        (Node, "ck_nodes_notice_channel", "notice_channel", NoticeChannel),
+        (HandlingEvent, "ck_handling_events_event_type", "event_type", HandlingEventType),
+        (HandlingEvent, "ck_handling_events_source", "source", HandlingSource),
+        (HandlingEvent, "ck_handling_events_pallet_type", "pallet_type", PalletType),
+        (
+            TripResponsibility,
+            "ck_trip_responsibilities_end_reason",
+            "end_reason",
+            ResponsibilityEnd,
+        ),
+        (NodeAppointment, "ck_node_appointments_status", "status", AppointmentStatus),
+        (NodeAppointment, "ck_node_appointments_channel", "channel", AppointmentChannel),
     ],
 )
 def test_check_lists_match_the_domain(
@@ -83,8 +108,9 @@ def test_check_lists_match_the_domain(
 
 
 def test_every_check_is_written_out_in_the_migration() -> None:
-    migration = re.sub(r'"\s*"', "", MIGRATION.read_text(encoding="utf-8"))
-    for model in MODELS:
+    texts = [m.read_text(encoding="utf-8") for m in (MIGRATION, EVENTS_MIGRATION)]
+    migration = re.sub(r'"\s*"', "", "\n".join(texts))
+    for model in MODELS + EVENT_MODELS:
         for name, sql in _checks(model).items():
             assert f'"{sql}"' in migration, name
 

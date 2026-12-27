@@ -62,6 +62,8 @@ def lock_price(
     rates: Iterable[CarrierRate],
     day: date,
     agreed: Decimal | None,
+    *,
+    execution_held: bool,
 ) -> LockedPrice:
     """The price of a Job confirmed (or given a new carrier) on `day`.
 
@@ -71,7 +73,7 @@ def lock_price(
     marker = carrier_marker(carrier_type, agreement)
     if marker is not CarrierMarker.SPOT and agreed is not None:
         raise ValueError(f"a {marker.value} Job has no agreed price")
-    blocks = opening_blockers(marker, agreed)
+    blocks = opening_blockers(marker, agreed, execution_held=execution_held)
     if blocks:
         raise JobOpeningBlocked(blocks)
     if marker is CarrierMarker.CONTRACT:

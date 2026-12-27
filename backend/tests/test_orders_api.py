@@ -1508,6 +1508,41 @@ def test_holds_and_a_duplicate_reference_are_warnings(
     assert all(item["has_active_hold"] for item in listed)
 
 
+def test_a_trips_hold_shows_on_the_order_and_in_the_list(
+    client: TestClient, planner: User, world: dict[str, uuid.UUID], test_engine: Engine
+) -> None:
+    order = _confirm(client, _create(client, _example(world))).json()
+    trip = _insert(test_engine, "trips", status="draft")
+    node = _insert(test_engine, "nodes", node_type="loading")
+    _insert(
+        test_engine,
+        "order_nodes",
+        order_id=order["id"],
+        node_id=node,
+        trip_id=trip,
+        action="load",
+        sequence=1,
+    )
+    _hold(test_engine, None, trip_id=trip, source="system", category="customs")
+    read = client.get(f"/orders/{order['id']}").json()
+    assert [(h["origin"], h["category"]) for h in read["holds"]] == [("trip", "customs")]
+    assert "customer_hold_active" not in _codes(read["findings"])
+    assert client.get("/orders").json()["items"][0]["has_active_hold"]
+
+
+def test_the_tail_lift_at_each_end_and_the_notice(
+    client: TestClient, planner: User, world: dict[str, uuid.UUID]
+) -> None:
+    created = _create(client, _example(world, delivery_tail_lift=True))
+    assert (created["pickup_tail_lift"], created["delivery_tail_lift"]) == (False, True)
+    assert created["delivery_notice_required"] is False
+    changes = {"pickup_tail_lift": True, "delivery_notice_required": True}
+    saved = _put(client, created, **changes).json()
+    assert saved["pickup_tail_lift"] and saved["delivery_notice_required"]
+    refused = _put(client, saved, tail_lift=True)  # the old single field is gone
+    assert refused.status_code == 422
+
+
 # --- list
 
 

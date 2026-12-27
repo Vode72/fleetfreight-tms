@@ -164,6 +164,7 @@ def add_user(test_engine: Engine) -> Callable[..., User]:
 
 REGISTER_TABLES = (
     "audit_log, order_code_counters, trip_code_counters, order_nodes, leg_trips, legs, job_drivers,"
+    " handling_events, trip_responsibilities, node_appointments,"
     " jobs, trips, round_trips, nodes, risk_areas, cargo_crime_counts, cargo_crime_reports,"
     " routing_preferences, ltl_linehauls,"
     " line_departure_calls, line_departures, line_schedule_calls, line_schedules,"

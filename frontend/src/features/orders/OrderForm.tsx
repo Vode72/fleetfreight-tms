@@ -561,6 +561,14 @@ export function OrderFormSections({
                 if (v !== "") set({ delivery_instruction_visibility: v });
               }}
             />
+            <CheckInput
+              path="delivery_notice_required"
+              label={label("delivery_notice_required")}
+              checked={form.requirements.delivery_notice_required}
+              onChange={(v) => {
+                set({ requirements: { ...form.requirements, delivery_notice_required: v } });
+              }}
+            />
           </div>
         </div>
       </Section>

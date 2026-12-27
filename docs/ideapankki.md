@@ -13,7 +13,7 @@ käsitellä uudelleen ja jotta sen voi myöhemmin herättää. Idea ei ole pää
 5. Jos idea ohittaa sovitun järjestyksen, sano se ääneen.
 
 Merkintä **D115** tarkoittaa, että idea kuuluu yhteiseen käyttöliittymäpäätökseen (tiekartta, luku 4), ja **Tekoäly**, että se
-kuuluu tekoälykokonaisuuden päätökseen. Seuraava vapaa numero: **I117**.
+kuuluu tekoälykokonaisuuden päätökseen. Seuraava vapaa numero: **I118**.
 
 | # | Idea | Tila | Paikka tai perustelu |
 |---|---|---|---|
@@ -123,10 +123,11 @@ kuuluu tekoälykokonaisuuden päätökseen. Seuraava vapaa numero: **I117**.
 | I107 | Suunnittelulistan luettavuus: puuttuva tieto viivana, summan kattavuus, lämpötila omana sarakkeena, myöhässä olevat ylimpänä | Vaiheeseen 2C-2b | Ohut osa; täysi vaihe 4 |
 | I108 | Kuorma thermossa ilman lämpötilavaatimusta: ohjeessa "ei lämpötilavaatimusta", ei estoa | Hyväksytty (D99) | 2C-2c |
 | I109 | Ilmoitus, kun tripille kytketyn orderin aika tai määrä muuttuu | Vaiheeseen 2C-2b | |
-| I110 | Perälauta erikseen noudolle ja toimitukselle; "ilmoita ennen toimitusta" | Vaiheeseen 2C-2a-2 | D151 |
+| I110 | Perälauta erikseen noudolle ja toimitukselle; "ilmoita ennen toimitusta" | Toteutettu | 2C-2a-2, D151 |
 | I111 | Monistuksen nopeutus: kysytään vain muuttuvat tiedot | Toteutettu | PR #79; useampi kopio kerralla myöhemmin |
 | I112 | Lauttapolttoainelisän taulukko: summa tai prosentti, voimassaolo ja laskentaperuste näkyvissä | Uusi | Vaihe 3 |
 | I113 | Lauttavarauksen lisätiedot: väliaikainen rekisteri, kooste varustamolle ja "odottaa vahvistusta" | Seulottu | Vasta tarpeesta, D147 riittää v1:ssä |
 | I114 | Leveiden kollien lavametrit, kun kollit eivät mahdu rinnakkain | Seulottu | Viimeistään D91:n yhteydessä |
 | I115 | Palvelutuote orderille erillään osastosta, ohjaa hinnastoa ja raportointia | Uusi | Vaihe 3, I38 ja I100 |
 | I116 | Yhteyshenkilölle omat roolit päivystykselle ja reklamaatioille | Seulottu | Vasta tarpeesta, I52 |
+| I117 | Varoitus, kun aikavaraus on voimassa, mutta Node ei ole enää millään tripillä (kuten lautan varoitus 5) | Uusi | 2C-2b, D120, D147 |

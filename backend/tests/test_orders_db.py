@@ -101,7 +101,8 @@ def test_a_draft_needs_only_the_customer(test_engine: Engine, customer: uuid.UUI
         row = conn.execute(
             text(
                 "SELECT status, order_type, source, payer_source, order_code, load_type,"
-                " tail_lift, xl_certified, coil_well, tir_cable, top_loading, customs_required,"
+                " pickup_tail_lift, delivery_tail_lift, delivery_notice_required,"
+                " xl_certified, coil_well, tir_cable, top_loading, customs_required,"
                 " pickup_instruction_visibility, created_at, updated_at FROM orders WHERE id = :i"
             ),
             {"i": order},
@@ -113,7 +114,8 @@ def test_a_draft_needs_only_the_customer(test_engine: Engine, customer: uuid.UUI
         "order_rule",
     )
     assert row.order_code is None and row.load_type is None
-    assert not any([row.tail_lift, row.xl_certified, row.coil_well, row.tir_cable, row.top_loading])
+    assert not any([row.pickup_tail_lift, row.delivery_tail_lift, row.delivery_notice_required])
+    assert not any([row.xl_certified, row.coil_well, row.tir_cable, row.top_loading])
     assert row.customs_required is False and row.pickup_instruction_visibility == "print"
     assert row.created_at.tzinfo is not None and row.updated_at.tzinfo is not None
 

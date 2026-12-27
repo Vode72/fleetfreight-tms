@@ -29,7 +29,9 @@ from db.models import (
     Location,
     Order,
     OrderLine,
+    OrderNode,
     TemperatureRequirement,
+    Trip,
     User,
 )
 from db.order_codes import allocate_order_code
@@ -99,6 +101,7 @@ from domain.payer import (
     suggest_payer,
 )
 from domain.time_types import TimeBound, TimeType
+from domain.trip_states import TripStatus
 
 # --- the writable values ---------------------------------------------------------------------
 
@@ -135,7 +138,8 @@ ORDER_FIELDS: tuple[str, ...] = (
     "incoterm_version",
     "goods_category",
     "high_value_category",
-    "tail_lift",
+    "pickup_tail_lift",
+    "delivery_tail_lift",
     "xl_certified",
     "coil_well",
     "tir_cable",
@@ -151,6 +155,7 @@ ORDER_FIELDS: tuple[str, ...] = (
     "pickup_instruction_visibility",
     "delivery_instruction",
     "delivery_instruction_visibility",
+    "delivery_notice_required",
 )
 LINE_FIELDS: tuple[str, ...] = (
     "description",
@@ -532,26 +537,48 @@ def domain_hold(row: Hold) -> DomainHold:
         customer_id=row.customer_id,
         carrier_id=row.carrier_id,
         order_id=row.order_id,
+        trip_id=row.trip_id,
+        job_id=row.job_id,
         released_at=row.released_at,
     )
+
+
+def trips_of_orders(
+    session: Session, order_ids: Sequence[uuid.UUID]
+) -> dict[uuid.UUID, set[uuid.UUID]]:
+    """The trips each order is on, cancelled trips left out (their holds no longer concern it)."""
+    rows = session.execute(
+        select(OrderNode.order_id, OrderNode.trip_id)
+        .join(Trip, Trip.id == OrderNode.trip_id)
+        .where(OrderNode.order_id.in_(order_ids), Trip.status != TripStatus.CANCELLED.value)
+        .distinct()
+    )
+    result: dict[uuid.UUID, set[uuid.UUID]] = {}
+    for order_id, trip_id in rows:
+        result.setdefault(order_id, set()).add(trip_id)
+    return result
 
 
 def effective_holds(
     session: Session, order_id: uuid.UUID | None, fields: Mapping[str, Any]
 ) -> list[EffectiveHold]:
-    """The active holds that apply to the order: its own and its orderer's and payer's (D117)."""
+    """The active holds that apply to the order: its own, its orderer's and payer's, and those of
+    the trips it is on (D117)."""
     orderer, payer = fields.get("customer_id"), fields.get("payer_customer_id")
     if orderer is None:
         return []
     customers = [c for c in (orderer, payer) if c is not None]
+    trips: set[uuid.UUID] = set()
     targets: list[ColumnElement[bool]] = [Hold.customer_id.in_(customers)]
     if order_id is not None:
         targets.append(Hold.order_id == order_id)
+        trips = trips_of_orders(session, [order_id]).get(order_id, set())
+        targets.append(Hold.trip_id.in_(trips))
     rows = session.scalars(
         select(Hold).where(or_(*targets), Hold.released_at.is_(None)).order_by(Hold.created_at)
     )
     return effective_holds_for_order(
-        order_id or uuid.uuid4(), orderer, payer, [domain_hold(r) for r in rows]
+        order_id or uuid.uuid4(), orderer, payer, [domain_hold(r) for r in rows], trips
     )
 
 
@@ -858,12 +885,14 @@ def _defaults(values: Mapping[str, Any], names: Sequence[str]) -> dict[str, Any]
 
 _BOOLEAN_DEFAULTS: dict[str, Any] = dict.fromkeys(
     (
-        "tail_lift",
+        "pickup_tail_lift",
+        "delivery_tail_lift",
         "xl_certified",
         "coil_well",
         "tir_cable",
         "top_loading",
         "customs_required",
+        "delivery_notice_required",
         "stackable",
         "odour_emitting",
         "odour_sensitive",

@@ -302,6 +302,34 @@ describe.each([
     expect(screen.queryByText(f.hint.poRequired)).not.toBeInTheDocument();
   });
 
+  it("asks for the tail lift at each end and for a notice before the delivery (I110)", async () => {
+    const backend = backendWith(detail(DRAFT));
+    backend.routes[`PUT /orders/${ORDER_ID}`] = () =>
+      json(detail({ ...DRAFT, pickup_tail_lift: true, delivery_tail_lift: false, delivery_notice_required: true, updated_at: SAVED_AT }));
+    await renderApp(`/orders/${ORDER_ID}?edit=1`, { backend });
+    const user = userEvent.setup();
+    const field = en.orders.detail.field;
+
+    const requirements = await screen.findByRole("group", { name: field.requirements });
+    expect(within(requirements).getByLabelText(field.delivery_tail_lift)).toBeChecked();
+    expect(within(requirements).getByLabelText(field.pickup_tail_lift)).not.toBeChecked();
+    await user.click(within(requirements).getByLabelText(field.pickup_tail_lift));
+    await user.click(within(requirements).getByLabelText(field.delivery_tail_lift));
+    // the notice belongs to the delivery, not to the load unit's requirements
+    expect(within(requirements).queryByLabelText(field.delivery_notice_required)).not.toBeInTheDocument();
+    await user.click(screen.getByLabelText(field.delivery_notice_required));
+    await user.click(within(editBar()).getByRole("button", { name: f.save }));
+
+    await screen.findByText(en.orders.notice.saved);
+    expect(body(backend, "PUT", `/orders/${ORDER_ID}`)).toMatchObject({
+      pickup_tail_lift: true,
+      delivery_tail_lift: false,
+      delivery_notice_required: true,
+    });
+    expect(screen.getByText(field.pickup_tail_lift)).toBeInTheDocument();
+    expect(screen.getByText(field.delivery_notice_required).nextElementSibling).toHaveTextContent(en.registers.yes);
+  });
+
   it("ticking Mega opens the height at 3.00 under Requirements; customs stays apart (D139)", async () => {
     const backend = backendWith(detail(DRAFT));
     backend.routes[`PUT /orders/${ORDER_ID}`] = () =>
@@ -330,7 +358,7 @@ describe.each([
     await screen.findByText(en.orders.notice.saved);
     expect(body(backend, "PUT", `/orders/${ORDER_ID}`)).toMatchObject({ min_internal_height_m: "3.20", top_loading: true });
     expect(
-      screen.getByText(`${field.tail_lift}, ${field.top_loading}, ${en.orders.detail.megaWithHeight.replace("{{height}}", "3.20")}`),
+      screen.getByText(`${field.delivery_tail_lift}, ${field.top_loading}, ${en.orders.detail.megaWithHeight.replace("{{height}}", "3.20")}`),
     ).toBeInTheDocument();
   });
 
@@ -341,7 +369,7 @@ describe.each([
     const user = userEvent.setup();
     const field = en.orders.detail.field;
 
-    expect(await screen.findByText(`${field.tail_lift}, ${f.mega}`)).toBeInTheDocument();
+    expect(await screen.findByText(`${field.delivery_tail_lift}, ${f.mega}`)).toBeInTheDocument();
     await user.click(within(actionBar()).getByRole("button", { name: a.edit }));
     const mega = screen.getByLabelText(f.mega);
     expect(mega).toBeChecked();

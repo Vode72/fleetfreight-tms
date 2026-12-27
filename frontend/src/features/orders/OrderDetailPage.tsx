@@ -716,6 +716,7 @@ function ReadSections({ order }: { order: OrderDetail }) {
                   label("delivery_instruction"),
                   instruction(order.delivery_instruction, order.delivery_instruction_visibility),
                 ],
+                [label("delivery_notice_required"), f.yesNo(order.delivery_notice_required)],
               ]}
             />
           </div>

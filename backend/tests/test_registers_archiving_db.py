@@ -70,6 +70,8 @@ def test_every_register_foreign_key_is_restrict(test_engine: Engine) -> None:
     # go with their draft (c), a deleted draft clears the copy and cause references to it (n, D131)
     # and the line of a dangerous goods row is checked at the end of the statement (a).
     assert {r.conname: r.confdeltype for r in rows if r.confdeltype != "r"} == {
+        # the periods of responsibility go with a deleted draft trip (D119)
+        "fk_trip_responsibilities_trip_id": "c",
         "fk_order_lines_order_id": "c",
         "fk_dangerous_goods_order_id": "c",
         "fk_temperature_requirements_order_id": "c",

@@ -202,7 +202,9 @@ class OrderIn(Strict):
     incoterm_version: Literal["2020"] = "2020"
     goods_category: GoodsCategory | None = None
     high_value_category: HighValueCategory | None = None
-    tail_lift: bool = False
+    # I110: at the pickup, at the delivery or at both.
+    pickup_tail_lift: bool = False
+    delivery_tail_lift: bool = False
     xl_certified: bool = False
     coil_well: bool = False
     tir_cable: bool = False
@@ -218,6 +220,8 @@ class OrderIn(Strict):
     pickup_instruction_visibility: InstructionVisibility = InstructionVisibility.PRINT
     delivery_instruction: Note | None = None
     delivery_instruction_visibility: InstructionVisibility = InstructionVisibility.PRINT
+    # I110: the place wants to be told before the delivery arrives.
+    delivery_notice_required: bool = False
     lines: Annotated[list[OrderLineIn], Field(max_length=MAX_LINES)] = []
     dangerous_goods: Annotated[list[DangerousGoodIn], Field(max_length=MAX_DANGEROUS_GOODS)] = []
     temperature: TemperatureIn | None = None
@@ -543,7 +547,8 @@ class OrderDetail(BaseModel):
     freight_terms: FreightTerms | None
     goods_category: GoodsCategory | None
     high_value_category: HighValueCategory | None
-    tail_lift: bool
+    pickup_tail_lift: bool
+    delivery_tail_lift: bool
     xl_certified: bool
     coil_well: bool
     tir_cable: bool
@@ -558,6 +563,7 @@ class OrderDetail(BaseModel):
     pickup_instruction_visibility: InstructionVisibility
     delivery_instruction: str | None
     delivery_instruction_visibility: InstructionVisibility
+    delivery_notice_required: bool
     quote_valid_until: date | None
     caused_by_order_id: UUID | None
     copied_from: OrderRef | None

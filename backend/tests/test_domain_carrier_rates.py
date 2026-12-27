@@ -45,7 +45,7 @@ def test_allowed_values() -> None:
     assert [v.value for v in CarrierMarker] == ["own", "contract", "spot"]
     assert [v.value for v in PriceRule] == ["km", "minimum", "agreed"]
     assert [v.value for v in PriceWarning] == ["rate_missing", "agreed_price_missing"]
-    assert [v.value for v in OpeningBlock] == ["agreed_price_missing"]
+    assert [v.value for v in OpeningBlock] == ["agreed_price_missing", "execution_hold"]
 
 
 def test_model_and_migration_check_lists_match_domain() -> None:
@@ -203,11 +203,21 @@ def test_price_input_must_match_the_marker() -> None:
 
 
 def test_spot_job_cannot_be_opened_without_an_agreed_price() -> None:
-    assert opening_blockers(SPOT, None) == (OpeningBlock.AGREED_PRICE_MISSING,)
-    assert opening_blockers(SPOT, Decimal("420.00")) == ()
+    assert opening_blockers(SPOT, None, execution_held=False) == (
+        OpeningBlock.AGREED_PRICE_MISSING,
+    )
+    assert opening_blockers(SPOT, Decimal("420.00"), execution_held=False) == ()
     # A missing contract rate stays a warning, never blocks opening (rule 8).
-    assert opening_blockers(CONTRACT, None) == ()
-    assert opening_blockers(OWN, None) == ()
+    assert opening_blockers(CONTRACT, None, execution_held=False) == ()
+    assert opening_blockers(OWN, None, execution_held=False) == ()
+
+
+def test_an_execution_hold_blocks_opening_any_job() -> None:
+    assert opening_blockers(OWN, None, execution_held=True) == (OpeningBlock.EXECUTION_HOLD,)
+    assert opening_blockers(SPOT, None, execution_held=True) == (
+        OpeningBlock.AGREED_PRICE_MISSING,
+        OpeningBlock.EXECUTION_HOLD,
+    )
 
 
 def test_contract_rate_is_the_one_valid_on_the_opening_day() -> None:

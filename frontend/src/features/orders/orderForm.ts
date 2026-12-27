@@ -107,9 +107,10 @@ export function formFreightTerms(form: OrderForm): FreightTerms | null {
 export const GOODS_CATEGORIES: readonly GoodsCategory[] = ["food", "feed", "medicine", "chemical", "general"];
 export const HIGH_VALUE_CATEGORIES: readonly HighValueCategory[] = ["alcohol", "tobacco", "electronics", "pharmaceuticals", "valuables"];
 /** Requirements for the load unit (D36, D139), shown together under Requirements. */
-export const LOAD_UNIT_REQUIREMENTS = ["tail_lift", "xl_certified", "coil_well", "tir_cable", "top_loading"] as const;
-/** Every boolean requirement of the order: the load unit's, and customs (D48), which is the order's own. */
-export const REQUIREMENTS = [...LOAD_UNIT_REQUIREMENTS, "customs_required"] as const;
+export const LOAD_UNIT_REQUIREMENTS = ["pickup_tail_lift", "delivery_tail_lift", "xl_certified", "coil_well", "tir_cable", "top_loading"] as const;
+/** Every boolean requirement of the order: the load unit's, and the order's own: customs (D48) and the notice before
+ * the delivery (I110). */
+export const REQUIREMENTS = [...LOAD_UNIT_REQUIREMENTS, "customs_required", "delivery_notice_required"] as const;
 /** Ticking Mega fills in a mega trailer's internal height (D139: no mega flag, D75). */
 export const MEGA_HEIGHT_M = "3.00";
 
@@ -397,12 +398,14 @@ export function emptyTemperature(): TemperatureDraft {
 }
 
 const NO_REQUIREMENTS: Record<Requirement, boolean> = {
-  tail_lift: false,
+  pickup_tail_lift: false,
+  delivery_tail_lift: false,
   xl_certified: false,
   coil_well: false,
   tir_cable: false,
   top_loading: false,
   customs_required: false,
+  delivery_notice_required: false,
 };
 
 /** A blank form for a new order (Luonti tyhjästä, D130). */

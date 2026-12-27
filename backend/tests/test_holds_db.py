@@ -57,6 +57,13 @@ def test_a_hold_has_exactly_one_target(
     _hold(test_engine, user, customer_id=customer)
     _hold(test_engine, user, order_id=order)
     _hold(test_engine, user, carrier_id=carrier, category="insurance")  # D125
+    # a draft trip too: a planning hold stops it from being planned
+    trip = _insert(test_engine, "trips", status="draft")
+    job = _insert(test_engine, "jobs", status="open")
+    _hold(test_engine, user, trip_id=trip)
+    _hold(test_engine, user, job_id=job)
+    _violates("ck_holds_one_target", _hold, test_engine, user, trip_id=trip, job_id=job)
+    _refused(test_engine, "holds", "DELETE FROM trips WHERE id = :i", i=trip)
     _violates("ck_holds_one_target", _hold, test_engine, user)
     _violates("ck_holds_one_target", _hold, test_engine, user, customer_id=customer, order_id=order)
     _violates(

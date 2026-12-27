@@ -80,6 +80,14 @@ class RoundTripRole(StrEnum):
     POSITIONING = "positioning"
 
 
+class NoticeChannel(StrEnum):
+    """How the driver announces the arrival to the place (D99)."""
+
+    WHATSAPP = "whatsapp"
+    CALL = "call"
+    SMS = "sms"
+
+
 class RoundTripStatus(StrEnum):
     OPEN = "open"
     CLOSED = "closed"
