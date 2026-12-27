@@ -3577,8 +3577,9 @@ class Node(Base):
     """One physical stop (D13, D71): it has no trip of its own; trips share it through legs.
 
     The orders' windows and time types stay on the orders and the booked time is in
-    `node_appointments` (D120). The instruction fields (D99) go to the driver's message and the
-    transport order. The pinning of a start (D144) comes in 2C-2a-3.
+    `node_appointments` (D120). The advance notice (D99) concerns the place; what concerns one
+    trailer is in `node_trips`, since several may be handled at one stop. The pinning of a start
+    (D144) comes in 2C-2a-3.
     """
 
     __tablename__ = "nodes"
@@ -3601,7 +3602,6 @@ class Node(Base):
             "planned_handling_minutes IS NULL OR planned_handling_minutes >= 0",
             name="ck_nodes_planned_handling_minutes",
         ),
-        CheckConstraint(_not_blank("parking_spot"), name="ck_nodes_parking_spot_not_blank"),
         CheckConstraint(in_list("notice_channel", NoticeChannel), name="ck_nodes_notice_channel"),
         # A number or a moment without a channel tells nothing; a missing number is a warning
         # when the instructions are sent (D99), so it is not required here.
@@ -3633,19 +3633,68 @@ class Node(Base):
     actual_departure_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     # For the whole stop; an order's own share is on `order_nodes`.
     planned_handling_minutes: Mapped[int | None] = mapped_column(Integer)
-    # D99. Where in the port, terminal or yard the trailer is fetched or left. The return place of
-    # an empty trailer is the Node where it is dropped, so it needs no field of its own.
-    parking_spot: Mapped[str | None] = mapped_column(String(100))
-    # At coupling: the cooling unit runs, its setpoint, and the warmest the goods may be when
-    # loaded. A missing setpoint is read from the orders (D121).
-    cooling_unit_on: Mapped[bool | None] = mapped_column(Boolean)
-    temp_setpoint_c: Mapped[Decimal | None] = mapped_column(Numeric(4, 1))
-    loading_temp_max_c: Mapped[Decimal | None] = mapped_column(Numeric(4, 1))
-    # The advance notice to the place, e.g. a call when leaving the port.
+    # D99. The advance notice to the place, e.g. a call when leaving the port.
     notice_channel: Mapped[str | None] = mapped_column(String(10))
     notice_phone: Mapped[str | None] = mapped_column(String(30))
     notice_when: Mapped[str | None] = mapped_column(String(100))
     note: Mapped[str | None] = mapped_column(Text)
+    created_at: Mapped[datetime] = _created_at()
+    updated_at: Mapped[datetime] = _updated_at()
+
+
+class NodeTrip(Base):
+    """The driver's instructions for one trailer at a Node (D71, D99): the trip tells which load
+    unit it is, also when an empty one is left and a loaded one fetched at the same stop."""
+
+    __tablename__ = "node_trips"
+    __table_args__ = (
+        CheckConstraint(_not_blank("parking_spot"), name="ck_node_trips_parking_spot_not_blank"),
+        Index("ix_node_trips_trip_id", "trip_id"),
+    )
+
+    node_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), _fk("nodes.id", "fk_node_trips_node_id"), primary_key=True
+    )
+    trip_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), _fk("trips.id", "fk_node_trips_trip_id"), primary_key=True
+    )
+    # Where in the port, terminal or yard the trailer is fetched or left. The return place of an
+    # empty trailer is the Node where it is dropped, so it needs no field of its own.
+    parking_spot: Mapped[str | None] = mapped_column(String(100))
+    # At coupling. A trailer has one cooling unit (D76), so this is not per compartment.
+    cooling_unit_on: Mapped[bool | None] = mapped_column(Boolean)
+    created_at: Mapped[datetime] = _created_at()
+    updated_at: Mapped[datetime] = _updated_at()
+
+
+class NodeTripTemperature(Base):
+    """The temperatures of one compartment of the trailer at a Node (D76, D99): front -20, rear
+    +5. A missing setpoint is read from the orders in the compartment (D121)."""
+
+    __tablename__ = "node_trip_temperatures"
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["node_id", "trip_id"],
+            ["node_trips.node_id", "node_trips.trip_id"],
+            ondelete="RESTRICT",
+            name="fk_node_trip_temperatures_node_trip",
+        ),
+        CheckConstraint("compartment_number >= 1", name="ck_node_trip_temperatures_compartment"),
+        CheckConstraint(
+            "num_nonnulls(temp_setpoint_c, loading_temp_max_c) > 0",
+            name="ck_node_trip_temperatures_given",
+        ),
+    )
+
+    node_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True)
+    trip_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True)
+    # As on `order_nodes`: a trailer with one compartment has number 1.
+    compartment_number: Mapped[int] = mapped_column(
+        SmallInteger, primary_key=True, autoincrement=False
+    )
+    temp_setpoint_c: Mapped[Decimal | None] = mapped_column(Numeric(4, 1))
+    # The warmest the goods may be when loaded.
+    loading_temp_max_c: Mapped[Decimal | None] = mapped_column(Numeric(4, 1))
     created_at: Mapped[datetime] = _created_at()
     updated_at: Mapped[datetime] = _updated_at()
 
@@ -4002,7 +4051,7 @@ class TripResponsibility(Base):
         UUID(as_uuid=True), _fk("users.id", "fk_trip_responsibilities_user_id")
     )
     started_at: Mapped[datetime] = _created_at()
-    # Someone else when a supervisor assigns the trip.
+    # Someone else when another planner gives the trip to the user.
     started_by: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True), _fk("users.id", "fk_trip_responsibilities_started_by")
     )
@@ -4014,9 +4063,11 @@ class TripResponsibility(Base):
 
 
 class NodeAppointment(Base):
-    """A booked time slot at a Node (D120). At most one is in force; a move cancels the row and
-    makes a new one. Never deleted, and a cancelled row or a booked slot does not change
-    (triggers)."""
+    """A booked time slot at a Node (D120). At most one is booked. A move is a new row that points
+    at the old one (`replaces_id`): the old booking stays in force until the new one is confirmed
+    and is then cancelled with a reason. So beside the booked row there may be one request, and
+    only one that replaces it. Never deleted, and a cancelled row or a booked slot does not
+    change (triggers)."""
 
     __tablename__ = "node_appointments"
     __table_args__ = (
@@ -4041,18 +4092,27 @@ class NodeAppointment(Base):
             name="ck_node_appointments_cancel_complete",
         ),
         CheckConstraint(_not_blank("cancel_reason"), name="ck_node_appointments_cancel_reason"),
-        Index(
-            "uq_node_appointments_in_force",
-            "node_id",
-            unique=True,
-            postgresql_where=text("status <> 'cancelled'"),
+        CheckConstraint("replaces_id <> id", name="ck_node_appointments_replaces_other"),
+        *(
+            Index(
+                f"uq_node_appointments_{status}",
+                "node_id",
+                unique=True,
+                postgresql_where=text(f"status = '{status}'"),
+            )
+            for status in (AppointmentStatus.BOOKED.value, AppointmentStatus.REQUESTED.value)
         ),
         Index("ix_node_appointments_node_id", "node_id"),
+        Index("ix_node_appointments_replaces_id", "replaces_id"),
     )
 
     id: Mapped[uuid.UUID] = _uuid_pk()
     node_id: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True), _fk("nodes.id", "fk_node_appointments_node_id")
+    )
+    # The booking this one moves.
+    replaces_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), _fk("node_appointments.id", "fk_node_appointments_replaces_id")
     )
     status: Mapped[str] = mapped_column(
         String(10), server_default=AppointmentStatus.REQUESTED.value

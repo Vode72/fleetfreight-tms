@@ -1,9 +1,10 @@
 """Who is responsible for a trip (D119). Pure domain module.
 
-A planner takes a trip, or hands it back to the common queue. Each period is a row of its own
-(`trip_responsibilities`), so the changes stay as history, and the person responsible now is the
-one of the open period; the trip itself has no such column. Taking a trip from someone else asks
-for a confirmation first, and closing or cancelling the trip ends the open period.
+A planner takes a trip, gives it to another planner or hands it back to the common queue. Each
+period is a row of its own (`trip_responsibilities`), so the changes stay as history, and the
+person responsible now is the one of the open period; the trip itself has no such column. Moving a
+trip from someone else asks for a confirmation first (one's own trip is given away without), and
+closing or cancelling the trip ends the open period.
 """
 
 import uuid
@@ -67,13 +68,15 @@ def take(
     trip_status: TripStatus,
     periods: Sequence[ResponsibilityPeriod],
     *,
+    actor_id: uuid.UUID,
     actor_role: Role,
     user_id: uuid.UUID,
     user_role: Role,
     takeover_confirmed: bool = False,
 ) -> ResponsibilityEnd | None:
-    """Check that `user_id` may take the trip; `actor_role` is the person who assigns it (the
-    user or a supervisor). Returns how the open period ends, or None when there is none."""
+    """Check that `user_id` may take the trip. The actor is the user, or any planner who gives
+    the trip to them (D119 as refined on 27.12.2026). Returns how the open period ends, or None
+    when there is none."""
     if not may_be_responsible(actor_role) or not may_be_responsible(user_role):
         raise ResponsibilityNotAllowed(ResponsibilityProblem.ROLE)
     if trip_status in END_BY_TRIP_STATUS:
@@ -83,7 +86,7 @@ def take(
         return None
     if now.user_id == user_id:
         raise ResponsibilityNotAllowed(ResponsibilityProblem.ALREADY_RESPONSIBLE)
-    if not takeover_confirmed:
+    if now.user_id != actor_id and not takeover_confirmed:
         raise ResponsibilityNotAllowed(ResponsibilityProblem.TAKEN)
     return ResponsibilityEnd.TAKEN_OVER
 
